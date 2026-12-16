@@ -72,6 +72,26 @@ With more than one allowed, each ticket's window lets you pick. Without a
 Claude Code uses the model set in `FACTORY_MODEL`, or else the one set in
 that account's `settings.json`. opencode needs a model in its profile.
 
+## Bugs in the factory itself
+
+Problems and ideas about the factory are **not** project tasks. They are filed
+(`factory report`, `/factory-bug`) on the factory's own issue repository, and
+that setting belongs to the machine, not to a project. It is read from
+`~/.config/software-factory/config.yaml`:
+
+```yaml
+factory_issues:
+  type: github            # github | gitlab
+  host: github.com        # omit for github.com
+  repo: arxcruz/software-factory
+```
+
+Without the file, issues go to `arxcruz/software-factory` on GitHub. An empty
+`repo:` switches filing off. Needs `gh` (or `glab`) logged in; the
+`factory-bug` and `factory-improvement` labels are created on first use.
+A `factory_issues:` section in a project's `config.yaml` still works, with a
+warning, and wins over this file.
+
 ## CI
 
 `ci.type`: `zuul`, `github-actions`, `gitlab-ci` or `none`.

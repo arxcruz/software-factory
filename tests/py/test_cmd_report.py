@@ -66,20 +66,38 @@ def test_happy_github_issues_use_gh(cli, sandbox):
     assert not sandbox.tools.calls("glab")
 
 
-def test_error_no_project_configured(cli, sandbox):
+def test_error_issues_switched_off(cli, sandbox):
     sandbox.write_config(open(sandbox.env["FACTORY_CONFIG"]).read().replace("factory_issues: {repo: acme/factory}\n", ""))
+    sandbox.write_engine_config("factory_issues: {repo: ''}\n")
     r = cli.python("report", "T", "b")
     assert r.rc == 1 and "set factory_issues.repo" in r.err and not sandbox.tools.calls("glab")
+    assert not sandbox.tools.calls("gh")
 
 
 def test_error_the_tool_failing_gives_a_hint(cli, sandbox):
     sandbox.tools.reply("glab", "issue create", rc=1)
     r = cli.python("report", "T", "b")
-    assert r.rc == 1 and r.err.strip() == "could not create issue (glab auth?)"
+    assert r.rc == 1 and r.err.strip().splitlines()[-1] == "could not create issue (glab auth?)"
     sandbox.write_config(open(sandbox.env["FACTORY_CONFIG"]).read().replace(
         "factory_issues: {repo: acme/factory}", "factory_issues: {repo: acme/factory, type: github}"))
     sandbox.tools.reply("gh", "issue create", rc=1)
+    sandbox.tools.reply("gh", "label create", rc=1)
     assert "gh auth? does the label exist?" in cli.python("report", "T", "b").err
+
+
+def test_happy_a_missing_github_label_is_made_and_the_issue_filed_again(cli, sandbox):
+    sandbox.write_engine_config("factory_issues: {type: github, repo: acme/factory}\n")
+    sandbox.write_config("repos: []\n")
+    sandbox.tools.reply("gh", "issue create", rc=1, stderr="label not found\n")
+    assert cli.python("report", "T", "b", "factory-improvement").rc == 1  # still failing after the retry
+    verbs = [c[:2] for c in sandbox.tools.calls("gh")]
+    assert verbs == [["issue", "create"], ["label", "create"], ["issue", "create"]]
+    assert sandbox.tools.calls("gh")[1][2] == "factory-improvement"
+
+
+def test_happy_the_project_override_warns(cli, sandbox):
+    r = cli.python("report", "T", "b")
+    assert r.rc == 0 and "deprecated" in r.err
 
 
 def test_parity_with_the_script(cli, sandbox):

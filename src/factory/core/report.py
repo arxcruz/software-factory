@@ -5,18 +5,11 @@ import os
 import sys
 from pathlib import Path
 
-from factory.core import config, paths, proc
+from factory.core import engine_config, proc
 from factory.errors import FactoryError
 
-
-def _repo():
-    repo = config.get("factory_issues.repo")
-    env = paths.factory_dir() / ".env"
-    if not repo and env.is_file():
-        for line in env.read_text().splitlines():
-            if line.startswith("FACTORY_GITLAB_PROJECT="):
-                repo = line.split("=", 1)[1]
-    return repo
+LABEL_HELP = {"factory-bug": "Something is broken in the factory",
+              "factory-improvement": "Something the factory lacks or does badly"}
 
 
 def body_of(source, stdin):
@@ -30,14 +23,18 @@ def body_of(source, stdin):
 
 
 def file_issue(title, source="-", label="factory-bug", stdin=lambda: sys.stdin.read()):
-    """Create the issue; returns the tool's output (it holds the issue's URL)."""
-    host = config.get("factory_issues.host")
-    repo = _repo()
+    """Create the issue; returns the tool's output (it holds the issue's URL).
+    The repository comes from the engine config, not from the project."""
+    settings, where = engine_config.issues_source()
+    host, repo = settings["host"], settings["repo"]
     if not repo:
-        raise FactoryError("bug: set factory_issues.repo in config.yaml")
+        raise FactoryError("bug: set factory_issues.repo in ~/.config/software-factory/config.yaml")
+    if where == "project":
+        print("warning: factory_issues in this project's config.yaml is deprecated; "
+              f"move it to {engine_config.path()}", file=sys.stderr)
     body = body_of(source, stdin)
     env = dict(os.environ)
-    if config.get("factory_issues.type", "gitlab") == "github":
+    if settings["type"] == "github":
         if host:
             env["GH_HOST"] = host
         cmd = ["gh", "issue", "create", "--repo", repo, "--title", title, "--body", body, "--label", label]
@@ -49,6 +46,12 @@ def file_issue(title, source="-", label="factory-bug", stdin=lambda: sys.stdin.r
                "--label", label]
         failure = "could not create issue (glab auth?)"
     p = proc.run(cmd, env=env, input="")
+    if p.returncode != 0 and settings["type"] == "github":
+        # A fresh repository has no such label yet: make it and try once more.
+        made = proc.run(["gh", "label", "create", label, "--repo", repo, "--description",
+                         LABEL_HELP.get(label, "")], env=env, input="")
+        if made.returncode == 0:
+            p = proc.run(cmd, env=env, input="")
     if p.returncode != 0:
         raise FactoryError(failure)
     return p.stdout + p.stderr

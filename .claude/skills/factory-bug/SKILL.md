@@ -1,13 +1,13 @@
 ---
 name: factory-bug
-description: Report a factory problem or improvement — interview the owner, write a spec, file it as a GitLab issue on the factory_issues.repo project. Use when the user runs /factory-bug and describes something wrong with or missing in the factory itself.
+description: Report a factory problem or improvement — interview the owner, write a spec, file it as an issue (GitHub or GitLab) on the factory's own issue repository (`factory_issues`, set once per machine). Use when the user runs /factory-bug and describes something wrong with or missing in the factory itself.
 ---
 
 # bug — report a factory problem or improvement
 
 Usage: `/factory-bug <description>` — the user describes something wrong with,
 or missing from, the factory itself (scripts, dashboard, skill, agents,
-workflow). This skill turns that report into a speced GitLab issue that
+workflow). This skill turns that report into a speced issue that
 `/factory-bugfix <N>` can then execute.
 
 ## Flow
@@ -42,6 +42,11 @@ Write the spec (confirm with the owner before filing):
 - Any risks (e.g. touches hard rules, Jira allowlist, security)
 
 ### 4. file (after the owner approves filing)
+
+Factory issues are about the factory, not about the project you are in. If
+the report came up while working on a project, add a line
+`Reported from project: <name>` (`factory/bin/factory get project.name`) to the
+spec body as context; it does not change where the issue goes.
 
 Confirm with the owner, then run
 `factory/bin/factory report "<title>" <spec-file> [factory-bug|factory-improvement]`.

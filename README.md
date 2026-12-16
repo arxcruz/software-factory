@@ -78,6 +78,10 @@ See [INSTALL.md](INSTALL.md).
 | `.claude/skills/` | optional commands for a Claude session |
 | `tests/`, `factory test` | the test suites (pytest, and the older bash suite) |
 
+Bugs and ideas about the factory itself are filed on this repository's
+[issues](https://github.com/arxcruz/software-factory/issues), separate from
+the tasks of your project (see [INSTALL.md](INSTALL.md#bugs-in-the-factory-itself)).
+
 Not in git: `config.yaml`, `project.md`, `agent.env`, `local/`, `jobs/`,
 `repos/`, `tasks/`, `research/`, `rca/`.
 

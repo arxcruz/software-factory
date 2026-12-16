@@ -30,6 +30,7 @@ export JOBS_DIR="$SBX/jobs"; mkdir -p "$JOBS_DIR"
 # ...or their agent profiles: the suite must never start a real agent.
 export FACTORY_PROFILES_DIR="$SBX/profiles"
 export FACTORY_AGENT_ENV="$SBX/no-agent.env"
+export FACTORY_ENGINE_CONFIG="$SBX/no-engine-config.yaml"
 # Never read the developer's real config.yaml: the suite has its own.
 export FACTORY_CONFIG="$SBX/config.yaml"
 cat > "$FACTORY_CONFIG" <<'EOF'
@@ -609,9 +610,9 @@ t "bug.sh files on factory_issues.repo"
   : > "$GLAB_LOG"
   FACTORY_CONFIG="$FBX/config.yaml" $B "t-cfg" "x" >/dev/null 2>&1
   grep -q -- '--repo alice/imp' "$GLAB_LOG" && ok || fail "glab got: $(grep repo "$GLAB_LOG")"
-t "bug.sh with no project configured fails without calling glab"
-  : > "$GLAB_LOG"
-  env -u FACTORY_CONFIG FACTORY_DIR="$SBX/nocfg" $B "t-none" "x" >/dev/null 2>&1 \
+t "bug.sh with factory issues switched off fails without calling glab"
+  : > "$GLAB_LOG"; printf "factory_issues: {repo: ''}\n" > "$SBX/engine-off.yaml"
+  env -u FACTORY_CONFIG FACTORY_DIR="$SBX/nocfg" FACTORY_ENGINE_CONFIG="$SBX/engine-off.yaml" $B "t-none" "x" >/dev/null 2>&1 \
     && fail "should fail" || { [[ ! -s "$GLAB_LOG" ]] && ok || fail "glab called"; }
 
 t "example config documents tracker.project and is valid"

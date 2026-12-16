@@ -187,16 +187,6 @@ def do_configure(path):
         ci = {"type": ci["type"]}
     cfg["ci"] = ci
 
-    fi = cfg.get("factory_issues") or {}
-    print("\nOptional: where to report bugs in the factory itself. This is NOT your\n"
-          "project's code; your repositories are asked at the end.")
-    fi["repo"] = ask("Factory bug reports go to (owner/name, empty = none)",
-                     fi.get("repo", ""))
-    if fi["repo"]:
-        fi["type"] = choose("  hosted on", ["github", "gitlab"], fi.get("type", "gitlab"))
-        fi["host"] = ask("Its host", fi.get("host", f"{fi['type']}.com"))
-    cfg["factory_issues"] = fi if fi["repo"] else None
-
     policy = dict(POLICY, new_task="show")
     policy.update((raw or {}).get("policy") or {})
     print("\nSafety policy:")

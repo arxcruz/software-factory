@@ -40,6 +40,13 @@ real agent or real `config.yaml` is needed or touched.
 - Use made-up names in tests and examples (`example.com`, `alice`, `PROJ-1`). Never commit
   real hosts, tickets, tokens or logs.
 
+## Reporting and fixing factory bugs
+
+File bugs and improvements about the factory with `factory report "<title>" <spec-file>`
+or `/factory-bug`; fix them with `/factory-bugfix <issue>`. Both use the engine-level
+`factory_issues` setting (see INSTALL.md), not the project's `tracker:`. Fixes are made
+in a clone of this repository, never in a project's checkout.
+
 ## Pull requests
 
 Describe what changed and why, and say how you tested it. One topic per pull request.

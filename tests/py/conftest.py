@@ -127,6 +127,10 @@ class Sandbox:
     def write_config(self, text):
         Path(self.env["FACTORY_CONFIG"]).write_text(text)
 
+    def write_engine_config(self, text):
+        """The engine-level config (~/.config/software-factory/config.yaml)."""
+        Path(self.env["FACTORY_ENGINE_CONFIG"]).write_text(text)
+
 
 @pytest.fixture
 def sandbox(tmp_path):
@@ -140,6 +144,7 @@ def sandbox(tmp_path):
     env.update(
         JOBS_DIR=str(tmp_path / "jobs"),
         FACTORY_PROFILES_DIR=str(tmp_path / "profiles"),
+        FACTORY_ENGINE_CONFIG=str(tmp_path / "engine-config.yaml"),  # absent unless a test writes it
         FACTORY_AGENT_ENV=str(tmp_path / "no-agent.env"),  # never start a real agent
         FACTORY_CONFIG=str(tmp_path / "config.yaml"),
         FACTORY_STUBS=str(stubs),

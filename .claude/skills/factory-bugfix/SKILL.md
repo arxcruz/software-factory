@@ -1,12 +1,22 @@
 ---
 name: factory-bugfix
-description: Work a factory-internal bug from its GitLab issue on the factory_issues.repo project — understand, spec, fix, review, and (after owner approval) land it. Use when the user runs /factory-bugfix <issue-number>.
+description: Work a factory-internal bug from its issue (GitHub or GitLab) on the factory's issue repository — understand, spec, fix, review, and (after owner approval) land it. Use when the user runs /factory-bugfix <issue-number>.
 ---
 
 # bugfix — fixing the factory itself
 
-Usage: `/factory-bugfix <N>` where N is an issue on `the factory_issues.repo project`
-labeled `factory-bug`.
+Usage: `/factory-bugfix <N>` where N is an issue on the factory's issue
+repository (`factory/bin/factory get factory_issues.repo`, with `.type` and
+`.host`; engine-level, set once per machine) labeled `factory-bug` or
+`factory-improvement`.
+
+This skill works in the **factory engine repository** (the `factory/` clone),
+never inside a project's checkout or a job's worktree. Say which directory you
+are working in before you change anything.
+
+Commands below use `gh` when `factory_issues.type` is `github` and `glab` when
+it is `gitlab` (with `GH_HOST` / `GITLAB_HOST` set from `factory_issues.host`
+when it is not the default host).
 
 Factory bugs are fixed as their own changes, from a spec, with review —
 never silently patched inside a ticket job. This skill is that process.
@@ -15,7 +25,7 @@ never silently patched inside a ticket job. This skill is that process.
 
 ### 1. understand
 
-- `glab issue view <N> --repo the factory_issues.repo project` — read the
+- `gh issue view <N> --repo <repo>` (or `glab issue view <N> --repo <repo>`) — read the
   failure, reproduction, workaround, and suspected cause.
 - Create the work dir: `bugs/<N>/` (gitignored). Save the issue text
   there as `issue.md`.
@@ -53,8 +63,8 @@ push, or close the issue yet.**
 - Run `factory/bin/factory test` — must pass (add or extend tests for the
   fixed behavior if missing).
 - Commit with a message referencing the issue
-  (`Closes: #<N>` in the body so GitLab closes it), push to main.
-- `glab issue close <N> --repo the factory_issues.repo project` (or let the
+  (`Closes: #<N>` in the body so the forge closes it), push to main.
+- `gh issue close <N> --repo <repo>` (or `glab issue close ...`; or let the
   Closes reference do it).
 - Note any follow-up issues discovered along the way via `factory report`.
 

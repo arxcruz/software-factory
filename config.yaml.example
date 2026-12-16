@@ -30,10 +30,8 @@ ci:
   tenant: my-tenant
   log_downloader: local/download-logs   # your script; see bin/log-download.sh
 
-factory_issues:               # where bugs in the factory itself are filed
-  type: gitlab
-  host: gitlab.example.com
-  repo: alice/software-factory
+# Bugs in the factory itself are not filed from here: `factory_issues` is an
+# engine-level setting (~/.config/software-factory/config.yaml, see INSTALL.md).
 
 # Which agent profiles this project may use (bin/profile.sh creates them in
 # ~/.config/software-factory/profiles). Without this section the clone's

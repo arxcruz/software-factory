@@ -34,6 +34,12 @@ def repo_names(flag=None):
 
 
 def get(dotted, default=""):
+    """One value of the project's config. `factory_issues.*` is the factory's own
+    setting, so it comes from the engine config (see engine_config)."""
+    head, _, field = dotted.partition(".")
+    if head == "factory_issues" and field in ("type", "host", "repo"):
+        from factory.core import engine_config
+        return engine_config.issues()[field] or default
     node = load()
     for part in dotted.split("."):
         node = node.get(part) if isinstance(node, dict) else None
