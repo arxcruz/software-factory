@@ -1,0 +1,6 @@
+name: curator
+description: "Reads new incidents and proposes lessons for the other agents."
+trigger: {hook: engine}
+inputs: [incidents]
+permissions: read_only
+output: proposal

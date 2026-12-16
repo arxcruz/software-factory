@@ -1,0 +1,6 @@
+name: project
+description: "The project-wide chat: standup, factory problems."
+trigger: {hook: engine}
+inputs: [chat]
+permissions: read_only
+output: proposal

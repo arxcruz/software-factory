@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "software-factory job state",
+  "description": "Per-ticket pipeline state, stored at factory/jobs/<TICKET>/state.json. The dashboard and --check mode read this file directly.",
+  "type": "object",
+  "required": ["ticket", "phase", "created", "updated"],
+  "properties": {
+    "ticket": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$",
+      "description": "Jira ticket key, e.g. PROJ-1874"
+    },
+    "summary": {
+      "type": ["string", "null"],
+      "description": "One-line Jira summary, shown on the dashboard card."
+    },
+    "phase": {
+      "enum": [
+        "fetch",
+        "needs-refinement",
+        "scoping",
+        "spec",
+        "build",
+        "gate",
+        "review",
+        "submitted",
+        "ci-checking",
+        "changes-requested",
+        "needs-human",
+        "done"
+      ]
+    },
+    "created": { "$ref": "#/$defs/timestamp" },
+    "updated": { "$ref": "#/$defs/timestamp" },
+    "last_checked_at": {
+      "type": ["string", "null"],
+      "description": "Timestamp of the last --check run; used for comment deltas."
+    },
+    "jira": {
+      "type": "object",
+      "properties": {
+        "labels_applied": { "type": "array", "items": { "type": "string" } },
+        "comment_ids": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "refinement": {
+      "type": "object",
+      "description": "Present when phase is or was needs-refinement.",
+      "properties": {
+        "required": { "type": "boolean" },
+        "questions_file": { "type": "string", "description": "questions.json" },
+        "answered": { "type": "boolean" },
+        "spec_regenerated": { "type": "boolean" }
+      }
+    },
+    "repos": {
+      "type": "array",
+      "description": "Repos this ticket touches, with per-repo pipeline state.",
+      "items": {
+        "type": "object",
+        "required": ["name", "branch", "status"],
+        "properties": {
+          "name": { "type": "string", "description": "Must match config.yaml repos[].name" },
+          "path": { "type": "string", "description": "Worktree path" },
+          "branch": { "type": "string", "minLength": 1 },
+          "status": {
+            "enum": ["scoped", "building", "checks-failed", "review-changes", "ready", "submitted", "ci-passed", "ci-failed", "merged", "never-merge-submitted"]
+          },
+          "mr": {
+            "type": "object",
+            "properties": {
+              "url": { "type": "string" },
+              "number": { "type": "integer" },
+              "state": { "enum": ["opened", "review", "changes-requested", "merged", "closed"] },
+              "web_url": { "type": "string" }
+            }
+          },
+          "zuul": {
+            "type": "array",
+            "description": "Latest CI result per pipeline, from bin/check.sh.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pipeline": { "type": "string" },
+                "tenant": { "type": "string" },
+                "result": { "enum": ["success", "failure"] },
+                "buildset_url": { "type": ["string", "null"] },
+                "failed_jobs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "job": { "type": "string" },
+                      "url": { "type": "string" },
+                      "result": { "type": "string" }
+                    }
+                  }
+                },
+                "comment_ts": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ts", "from", "to"],
+        "properties": {
+          "ts": { "$ref": "#/$defs/timestamp" },
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "note": { "type": "string" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "timestamp": { "type": "string", "format": "date-time" }
+  }
+}

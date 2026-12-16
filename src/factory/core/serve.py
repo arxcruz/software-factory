@@ -1,0 +1,156 @@
+"""Start and stop the board (dashboard/server.py). Ported from bin/serve.sh.
+
+The board serves http://127.0.0.1:<port>/ with live job state. It is started
+in the background when asked and is never required for jobs to run: stopping
+it warns about jobs in flight but leaves them alone.
+"""
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from factory.core import config, paths
+from factory.core.jsonio import read_json
+from factory.errors import FactoryError
+
+
+def _tries():
+    """How many half-seconds to wait for the board to come up or go down."""
+    return int(os.environ.get("FACTORY_SERVE_TRIES", 20))
+
+
+def port():
+    return int(os.environ.get("FACTORY_PORT") or config.get("project.dashboard_port") or 8765)
+
+
+def _files(p):
+    base = paths.factory_dir() / "dashboard"
+    return base / f"server-{p}.log", base / f"server-{p}.pid"
+
+
+def port_up(p, timeout=1):
+    s = socket.socket()
+    s.settimeout(timeout)
+    try:
+        s.connect(("127.0.0.1", p))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def open_browser(p):
+    url = f"http://127.0.0.1:{p}/"
+    opener = os.environ.get("FACTORY_DASH_OPEN_CMD")
+    if opener:  # tests use it to observe the open without launching a browser
+        subprocess.run(f'{opener} "$url"', shell=True, env=dict(os.environ, url=url), check=True)
+    else:
+        import webbrowser
+        webbrowser.open(url)
+
+
+def run_foreground(extra):
+    """The board in this terminal. Replaces this process."""
+    server = paths.ENGINE / "dashboard" / "server.py"
+    os.environ["FACTORY_PORT"] = str(port())
+    os.execv(sys.executable, [sys.executable, str(server), *extra])
+
+
+def ensure(say, warn):
+    """Start the board in the background unless it is already up."""
+    p = port()
+    if port_up(p):
+        say(f"dashboard already running at http://127.0.0.1:{p}/")
+        return
+    log, pidfile = _files(p)
+    log.parent.mkdir(parents=True, exist_ok=True)
+    server = paths.ENGINE / "dashboard" / "server.py"
+    with open(log, "w") as out:
+        proc = subprocess.Popen([sys.executable, str(server), "--no-open"], stdout=out, stderr=subprocess.STDOUT,
+                                stdin=subprocess.DEVNULL, start_new_session=True,
+                                env=dict(os.environ, FACTORY_PORT=str(p)))
+    pidfile.write_text(f"{proc.pid}\n")
+    for _ in range(_tries()):
+        if port_up(p):
+            say(f"dashboard started at http://127.0.0.1:{p}/ (pid {proc.pid}, log {log})")
+            if os.environ.get("FACTORY_DASH_NO_OPEN") != "1":
+                try:
+                    open_browser(p)
+                except Exception:
+                    warn(f"(could not open the browser — {p} is up though)")
+            return
+        time.sleep(0.5)
+    raise FactoryError(f"dashboard failed to start — see {log}")
+
+
+def _in_flight():
+    found = set()
+    for sf in sorted(paths.jobs_dir().glob("*/state.json")):
+        if sf.parent.name.startswith("."):  # the project's own job is not a ticket
+            continue
+        state = read_json(sf, {}) or {}
+        if state.get("ticket") and state.get("phase") not in ("done", "merged"):
+            found.add(state["ticket"])
+    return sorted(found)
+
+
+def _listeners(p):
+    if not shutil.which("lsof"):
+        return []
+    out = subprocess.run(["lsof", "-ti", f"tcp:{p}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout
+    return [x for x in out.split() if x]
+
+
+def _is_ours(pid):
+    try:
+        os.kill(int(pid), 0)
+    except (OSError, ValueError):
+        return False
+    cmd = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
+    return "server.py" in cmd
+
+
+def stop(say, warn):
+    """Stop the background board. Jobs are untouched."""
+    p = port()
+    log, pidfile = _files(p)
+    if not port_up(p):
+        pidfile.unlink(missing_ok=True)
+        say("dashboard not running")
+        return
+    flying = _in_flight()
+    if flying:
+        warn("warning: jobs still in flight (they keep running without the board):")
+        for t in flying:
+            warn(f"  - {t}")
+    pids = []
+    if pidfile.is_file():
+        cand = pidfile.read_text().strip()
+        if cand and _is_ours(cand):  # a recycled pid must not be trusted
+            pids = [cand]
+    if not pids:
+        pids = _listeners(p)
+    if not pids:
+        raise FactoryError(f"dashboard port {p} is up but no pid found — not stopping")
+    for pid in pids:
+        try:
+            os.kill(int(pid), 15)
+        except OSError:
+            pass
+    shown = pids[0]
+    for _ in range(_tries()):
+        if not port_up(p):
+            pidfile.unlink(missing_ok=True)
+            say(f"dashboard stopped (pid {shown})")
+            return
+        time.sleep(0.5)
+    try:
+        os.kill(int(shown), 9)
+    except OSError:
+        pass
+    pidfile.unlink(missing_ok=True)
+    say(f"dashboard stopped (pid {shown}, forced)")

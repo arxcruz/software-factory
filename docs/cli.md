@@ -1,0 +1,65 @@
+# The `factory` command
+
+One command for every stage of the work. `factory <verb> [<object>] [arguments]`: the verb says what
+to do, the object (when a verb acts on several kinds of thing) says on what. Every command has
+`--help`. The shell scripts this replaced still work; the last column is the script a command took over.
+
+| Command | What it does | Replaces |
+|---|---|---|
+| `factory advance` | Move a job to another phase (recorded in its history). | `bin/job.sh phase` |
+| `factory announce` | Post a message on the board's global feed. | `bin/dash.sh message` |
+| `factory answer` | The owner's answers: save them and continue the job. | `bin/refine.sh answer` |
+| `factory apply` | Carry out the actions the owner has approved. | `bin/run.sh execute` |
+| `factory ask` | Validate a job's questions and park it until the owner answers. | `bin/refine.sh questions` |
+| `factory chat` | Answer the owner's pending messages on a job. | `bin/run.sh chat` |
+| `factory check` | Poll a job's merge requests and CI, then triage anything new. | `bin/run.sh check` |
+| `factory checkout` | Make sure a job has a worktree for a repository. | `bin/worktree.sh create` |
+| `factory clean` | Delete a job's downloaded CI logs. | `bin/log-download.sh --clean` |
+| `factory clone` | Clone the configured repositories, or bring existing clones up to date. | `bootstrap.sh` |
+| `factory create job` | A job: its folder and first state. | `bin/job.sh init` |
+| `factory create profile` | An agent profile (an account and model a run may use). | `bin/profile.sh new` |
+| `factory curate` | Read new incidents and propose lessons (project level). | `bin/run.sh curate .project` |
+| `factory decide` | Approve or decline a request. The owner's action only: never an agent's. | `bin/dash.sh decide` |
+| `factory download` | Download a CI build's logs (needs ci.log_downloader and a kerberos ticket). | `bin/log-download.sh` |
+| `factory get` | Print one value from config.yaml (a list prints one item per line). | `bin/cfg.sh get` |
+| `factory import profile` | A profile made from this clone's agent.env. | `bin/profile.sh import` |
+| `factory init pack` | A private local pack of agents and lessons. | `bin/pack.sh init` |
+| `factory list agents` | Every agent, where it comes from, what is wrong with it. | `bin/pack.sh agents` |
+| `factory list decisions` | Every request and its verdict, as JSON. | `bin/dash.sh decisions` |
+| `factory list jobs` | One line per job: ticket, phase, summary, merge requests. | `bin/run.sh jobs` |
+| `factory list profiles` | The agent profiles on this machine. | `bin/profile.sh list` |
+| `factory list tasks` | Tasks waiting for you in the tracker. | `bin/jira-todos.sh` |
+| `factory list worktrees` | A job's worktrees with branch and uncommitted files. | `bin/worktree.sh list` |
+| `factory note` | Add a line to a job's activity feed. | `bin/dash.sh note` |
+| `factory preflight` | Check that a run could start (profile and agent). | `bin/run.sh preflight` |
+| `factory pull pack` | Clone or fetch the remote pack and check out its pinned ref. | `bin/pack.sh sync` |
+| `factory rca` | Find the root cause of a failed CI build. | `bin/run.sh rca` |
+| `factory recheck` | Post `recheck` on a job's test-only merge request(s). | `bin/recheck.sh` |
+| `factory refresh` | Poll a job's merge requests: state, CI results and new comments (no agent). | `bin/check.sh` |
+| `factory release` | Drop a job's worktree for a repository (the branch stays). | `bin/worktree.sh remove` |
+| `factory report (alias: bug)` | File a factory problem or improvement as an issue. | `bin/bug.sh` |
+| `factory request` | Ask the owner to approve something (an agent's request). | `bin/dash.sh request` |
+| `factory research` | Investigate a task before it is specced. | `bin/run.sh research` |
+| `factory resume` | Continue a parked job once answers.json is complete. | `bin/refine.sh answers` |
+| `factory retry` | Run a failed action of a job again. | `bin/run.sh retry` |
+| `factory run agent` | Run one of the pack's agents on a job. | `bin/run.sh agent` |
+| `factory scope` | Put a repository in a job's scope, or take it out. | `bin/job.sh repo` |
+| `factory serve` | Serve the board at http://127.0.0.1:8765/ (live job state, drag and drop). | `bin/serve.sh` |
+| `factory setup` | Install the factory into its workspace: venv, config, skill link, approval rules. | `bin/setup.sh` |
+| `factory show job` | A job's state, as JSON. | `bin/job.sh show` |
+| `factory show pack` | What the pack of agents and lessons is, and why. | `bin/pack.sh status` |
+| `factory show prompt` | An agent's layered prompt. | `bin/pack.sh prompt` |
+| `factory start` | Start a new job: read the task, then spec it or ask questions. | `bin/run.sh start` |
+| `factory stop` | Stop the background board. Jobs keep running; it only warns about them. | `bin/serve.sh stop` |
+| `factory submit` | Open a merge request for a job's branch (never merges). | `bin/submit.sh` |
+| `factory summarize` | Summarize what the factory did lately (the standup). | `bin/run.sh standup` |
+| `factory sync` | Update repository clones and job worktrees from their remotes. | `bin/update.sh` |
+| `factory test` | Run the factory's test suites (no network; git hosts are faked). | `bin/test.sh` |
+| `factory verify` | Check a job's changes in one repository (YAML, lint, the repo's own checks). | `bin/gate.sh` |
+
+## Conventions
+
+- Exit code 0 is success, 1 a problem you can act on (the message says what), 2 a command used wrongly, 130 interrupted.
+- Errors go to stderr as one line; output meant for another program goes to stdout.
+- Nothing here merges anything, and `decide` refuses to run for an agent (`FACTORY_AGENT` is set in every agent's environment).
+- Tests: `factory test` runs the pytest suite and the older bash suite; `factory test py -k name` runs part of it.

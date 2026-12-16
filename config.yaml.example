@@ -1,0 +1,89 @@
+# config.yaml — SHAPE DOCUMENTATION ONLY.
+#
+# The real config.yaml is written by bin/setup.sh and is yours to edit.
+# It is ignored by git: nothing project-specific is ever committed.
+
+project:
+  name: my-project
+  owner: alice                # your username (reviewer-reply suffix)
+  dashboard_port: 8765
+
+prefixes:
+  label: "factory"            # "" = no prefix
+  branch: "factory/"          # "" = no prefix
+
+tracker:
+  type: jira                  # jira | github | gitlab | local
+  project: PROJ
+  # done_status: Closed       # status used to close a finished task (jira)
+  credentials: ~/.config/software-factory/jira.env   # JIRA_URL, JIRA_USERNAME, JIRA_PASSWORD
+  # github / gitlab issues (jobs are named issue-<number>; gh / glab login):
+  #   repo: team/app
+  #   host: github.com
+  # local spec files (jobs are named after the file; ignored by git):
+  #   dir: tasks
+
+ci:
+  type: zuul                  # zuul | github-actions | gitlab-ci | none
+  bot: zuul
+  api: https://zuul.example.com/zuul/api
+  tenant: my-tenant
+  log_downloader: local/download-logs   # your script; see bin/log-download.sh
+
+factory_issues:               # where bugs in the factory itself are filed
+  type: gitlab
+  host: gitlab.example.com
+  repo: alice/software-factory
+
+# Which agent profiles this project may use (bin/profile.sh creates them in
+# ~/.config/software-factory/profiles). Without this section the clone's
+# agent.env is used.
+profiles:
+  default: work
+  allowed: [work]
+
+runner:
+  timeout: 1800               # seconds per agent run
+  max_log_downloads: 3        # failed builds fetched per check
+
+# The dashboard checks tickets with open merge requests on a timer. Off by
+# default: it spends agent usage and applies your 'auto' policy unattended.
+scheduler:
+  enabled: false
+  interval_minutes: 15
+  max_parallel: 2
+
+# auto | ask | never. Enforced by the headless runner.
+# Merging and pushing to an upstream default branch
+# are always "never" and cannot be configured.
+policy:
+  after_spec_approval: auto
+  auto_fix: ask               # let the builder edit and check locally
+  push: ask
+  open_mr: ask
+  recheck_comment: auto       # 'recheck' on test-only merge requests (Zuul)
+  review_replies: ask
+  tracker_comment: ask
+  push_comment: never         # a tracker comment announcing each push; the merge request shows it already
+  tracker_label: ask
+  tracker_refine_label: ask
+  tracker_transition: ask     # move the task to In Progress
+  tracker_close: ask          # close the task once every merge request is merged
+  tracker_story_points: ask
+  sync_fork: auto             # never = update forks without pushing them
+  log_download: auto          # auto | never (Zuul logs for failed jobs)
+  factory_bug: ask            # filing issues about the factory is always asked
+  new_task: show              # show | start
+
+repos:
+  - name: app
+    forge: gitlab             # gitlab | github
+    host: gitlab.example.com
+    origin: git@gitlab.example.com:alice/app.git
+    upstream: git@gitlab.example.com:team/app.git   # omit if not a fork
+    default_branch: main
+    checks: [tox -e linters]
+  - name: docs
+    origin: https://github.com/team/docs.git
+    checks: []
+    flags: [context-only]     # context-only | never-merge

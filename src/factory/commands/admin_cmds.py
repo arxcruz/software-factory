@@ -1,0 +1,163 @@
+"""Running the factory itself: the board, installation, agent profiles, the
+optional pack of agents and lessons, and the tests."""
+import argparse
+import os
+import subprocess
+import sys
+
+from factory.core import agent_profiles, config, paths, serve, setup
+from factory.errors import FactoryError
+from factory.registry import add_object, command, verb
+
+
+# ---- the board ----------------------------------------------------------------
+
+def _serve_args(parser):
+    parser.add_argument("--background", action="store_true",
+                        help="start it in the background if it is not already up (idempotent)")
+    parser.add_argument("server_args", nargs="*", help="passed to the board (for example --no-open)")
+
+
+@command("serve", "Serve the board at http://127.0.0.1:8765/ (live job state, drag and drop).",
+         arguments=_serve_args)
+def serve_cmd(args):
+    if args.background:
+        serve.ensure(lambda s: print(s), lambda s: print(s, file=sys.stderr))
+    else:
+        serve.run_foreground(args.server_args)
+
+
+@command("stop", "Stop the background board. Jobs keep running; it only warns about them.")
+def stop_cmd(args):
+    serve.stop(lambda s: print(s), lambda s: print(s, file=sys.stderr))
+
+
+# ---- installation -----------------------------------------------------------------
+
+def _setup_args(parser):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--configure", action="store_true", help="run the config interview again")
+    group.add_argument("--import", dest="import_", action="store_true",
+                       help="convert an older config.yaml (keeps a backup)")
+
+
+@command("setup", "Install the factory into its workspace: venv, config, skill link, approval rules.",
+         arguments=_setup_args)
+def setup_cmd(args):
+    mode = "import" if args.import_ else "configure" if args.configure else ""
+    setup.run(mode, sys.stdin.isatty(), lambda s: print(s), lambda s: print(s, file=sys.stderr))
+
+
+# ---- agent profiles ------------------------------------------------------------------
+
+def _profile_new_args(parser):
+    parser.add_argument("name", help="letters, digits, - and _")
+    parser.add_argument("--agent", default="claude", choices=("claude", "opencode"))
+    parser.add_argument("--config-dir", default="", help="Claude's config folder for this account")
+    parser.add_argument("--model", default="", help="a model (opencode: provider/model)")
+
+
+@add_object("create", "profile", "An agent profile (an account and model a run may use).", _profile_new_args)
+def create_profile(args):
+    print(f"wrote {agent_profiles.create(args.name, args.agent, args.config_dir, args.model)}")
+
+
+def _profile_import_args(parser):
+    parser.add_argument("name")
+
+
+verb("import", "Bring something into the factory.")
+
+
+@add_object("import", "profile", "A profile made from this clone's agent.env.", _profile_import_args)
+def import_profile(args):
+    print(f"wrote {agent_profiles.import_current(args.name)}")
+
+
+@add_object("list", "profiles", "The agent profiles on this machine.")
+def list_profiles(args):
+    for name in agent_profiles.names():
+        print(name)
+
+
+# ---- the pack ---------------------------------------------------------------------------
+
+def _pack(argv):
+    """Run the engine's pack module in this process."""
+    from factory import pack
+    try:
+        pack.main(argv)
+    except SystemExit as e:
+        if e.code not in (None, 0):
+            raise FactoryError(str(e.code), code=e.code if isinstance(e.code, int) else 1)
+
+
+verb("init", "Set up something new, such as a pack.")
+verb("pull", "Update something from its remote, such as the pack.")
+
+
+@add_object("show", "pack", "What the pack of agents and lessons is, and why.")
+def show_pack(args):
+    _pack(["status"])
+
+
+def _prompt_args(parser):
+    parser.add_argument("name", help="an agent's name, e.g. rca")
+
+
+@add_object("show", "prompt", "An agent's layered prompt.", _prompt_args)
+def show_prompt(args):
+    _pack(["prompt", args.name])
+
+
+def _init_pack_args(parser):
+    parser.add_argument("directory", help="where the private local pack goes (git init, no remote)")
+
+
+@add_object("init", "pack", "A private local pack of agents and lessons.", _init_pack_args)
+def init_pack(args):
+    _pack(["init", args.directory])
+
+
+def _pull_pack_args(parser):
+    parser.add_argument("--yes", action="store_true", help="accept the change without asking")
+
+
+@add_object("pull", "pack", "Clone or fetch the remote pack and check out its pinned ref.", _pull_pack_args)
+def pull_pack(args):
+    _pack(["sync", *(["--yes"] if args.yes else [])])
+
+
+@add_object("list", "agents", "Every agent, where it comes from, what is wrong with it.")
+def list_agents(args):
+    _pack(["agents"])
+
+
+# ---- reading the config, running the tests -------------------------------------------------
+
+def _get_args(parser):
+    parser.add_argument("key", help="a dotted key, e.g. tracker.project")
+    parser.add_argument("default", nargs="?", default="", help="printed when the key is not set")
+
+
+@command("get", "Print one value from config.yaml (a list prints one item per line).", arguments=_get_args)
+def get_cmd(args):
+    value = config.get(args.key, args.default)
+    if isinstance(value, list):
+        for item in value:
+            print(item)
+    elif isinstance(value, bool):
+        print("true" if value else "false")
+    else:
+        print("" if value is None else value)
+
+
+def _test_args(parser):
+    parser.add_argument("suite", nargs="?", choices=("all", "bash", "py"), default="all")
+    parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="passed to pytest")
+
+
+@command("test", "Run the factory's test suites (no network; git hosts are faked).", arguments=_test_args)
+def test_cmd(args):
+    script = paths.ENGINE / "bin" / "test.sh"
+    return subprocess.run([str(script), args.suite, *args.pytest_args]).returncode

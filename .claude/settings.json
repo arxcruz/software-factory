@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(glab *)"
+    ],
+    "deny": [
+      "Bash(*dash.sh decide*)",
+      "Bash(*factory decide*)"
+    ]
+  }
+}

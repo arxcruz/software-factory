@@ -1,0 +1,6 @@
+name: spec
+description: "Reads the task and writes the spec, or asks the owner questions."
+trigger: {hook: engine}
+inputs: [ticket, research, chat]
+permissions: read_only
+output: report

@@ -1,0 +1,6 @@
+name: fix
+description: "Edits the existing merge request, with the owner's instructions, then the checks run."
+trigger: {hook: engine}
+inputs: [spec, worktree, ci-log]
+permissions: edit_files
+output: diff

@@ -1,0 +1,6 @@
+name: rca
+description: "Root-cause analysis of a failed CI build."
+trigger: {hook: engine}
+inputs: [ci-log]
+permissions: read_only
+output: report

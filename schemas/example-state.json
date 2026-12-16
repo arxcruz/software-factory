@@ -1,0 +1,80 @@
+{
+  "ticket": "PROJ-1874",
+  "phase": "ci-checking",
+  "created": "2026-11-24T10:00:00Z",
+  "updated": "2026-11-24T14:32:00Z",
+  "jira": {
+    "labels_applied": [
+      "factory:in-progress",
+      "factory:in-review"
+    ],
+    "comment_ids": [
+      "10001"
+    ]
+  },
+  "refinement": {
+    "required": false
+  },
+  "repos": [
+    {
+      "name": "app-jobs",
+      "path": "jobs/PROJ-1874/worktrees/app-jobs",
+      "branch": "factory/PROJ-1874",
+      "status": "ci-failed",
+      "mr": {
+        "url": "gitlab.example.com/app/app-jobs/-/merge_requests/1234",
+        "number": 1234,
+        "state": "opened"
+      },
+      "zuul": [
+        {
+          "pipeline": "check",
+          "tenant": "my-tenant",
+          "result": "failure",
+          "buildset_url": "https://zuul.example/tenant/internal/build/abc123",
+          "failed_jobs": [
+            {
+              "job": "app-integration-tests",
+              "url": "https://zuul.example/tenant/internal/build/abc123",
+              "result": "FAILURE"
+            }
+          ],
+          "comment_ts": "2026-11-24T14:30:00Z"
+        }
+      ]
+    },
+    {
+      "name": "testrepo",
+      "path": "jobs/PROJ-1874/worktrees/testrepo",
+      "branch": "factory/PROJ-1874",
+      "status": "never-merge-submitted",
+      "mr": {
+        "url": "gitlab.example.com/zuul/testrepo/-/merge_requests/45",
+        "number": 45,
+        "state": "opened"
+      },
+      "zuul": []
+    }
+  ],
+  "history": [
+    {
+      "ts": "2026-11-24T10:00:00Z",
+      "from": "",
+      "to": "fetch",
+      "note": "job created"
+    },
+    {
+      "ts": "2026-11-24T12:00:00Z",
+      "from": "review",
+      "to": "submitted",
+      "note": "2 MRs opened"
+    },
+    {
+      "ts": "2026-11-24T14:32:00Z",
+      "from": "submitted",
+      "to": "ci-checking",
+      "note": "watching Zuul check pipeline"
+    }
+  ],
+  "last_checked_at": "2026-11-24T14:30:00Z"
+}

@@ -1,0 +1,45 @@
+# Contributing
+
+Thanks for helping. This is an alpha project, so small, focused changes are the easiest to review.
+
+## Set up
+
+```
+git clone <your fork> software-factory && cd software-factory
+python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+bin/factory --help
+```
+
+## Run the tests
+
+```
+bin/factory test        # the bash suite, then pytest with the coverage floor (90%)
+.venv/bin/pytest        # pytest only
+```
+
+Both suites must pass. They use fake `glab`, `gh` and `curl` on `PATH`, so no network,
+real agent or real `config.yaml` is needed or touched.
+
+## Adding or changing a command
+
+- A command is a module in `src/factory/commands/`, registered with `@command` (or
+  `add_object` for `factory <verb> <object>`). Discovery is automatic.
+- Every command needs `tests/py/test_cmd_<verb>.py` with usage, happy-path and error tests.
+  `tests/py/test_meta.py` fails otherwise.
+- Every command is listed in `docs/cli.md`. `tests/py/test_docs.py` checks it.
+- Names are verbs. A verb that acts on several kinds of thing takes an object
+  (`factory list jobs`).
+- Error messages are printed as they are, with exit code 1 (runtime), 2 (usage) or 3 (not approved).
+
+## Ground rules
+
+- Keep behavior changes separate from refactors.
+- The approval guard is a security control: `factory decide` must stay refused for agents
+  (`FACTORY_AGENT=1`, plus the deny rule in `.claude/settings.json`). Changes there need tests
+  for both layers.
+- Use made-up names in tests and examples (`example.com`, `alice`, `PROJ-1`). Never commit
+  real hosts, tickets, tokens or logs.
+
+## Pull requests
+
+Describe what changed and why, and say how you tested it. One topic per pull request.

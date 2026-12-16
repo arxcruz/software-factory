@@ -1,0 +1,273 @@
+"""Apply a proposed fix, then push it once the owner approves.
+
+The builder agent only edits files in one worktree. Everything else is
+done here: preconditions, gate, amending the single commit, pushing.
+"""
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+from factory import config
+from factory import incidents
+from factory import pack
+from factory.core import paths, verify
+from factory.errors import FactoryError
+
+ENGINE = Path(__file__).resolve().parents[2]
+# Files that run code when the repo's checks run. A change here is left for
+# a person to read before anything executes it.
+EXECUTED_BY_CHECKS = ("tox.ini", "setup.py", "setup.cfg", "pyproject.toml", "noxfile.py",
+                      "conftest.py", "Makefile", ".pre-commit-config.yaml")
+ATTEMPTS = 3
+
+
+class FixError(Exception):
+    def __init__(self, message, signal=""):
+        super().__init__(message)
+        self.signal = signal  # what kind of failure, for the incident ledger
+
+
+def git(worktree, *args, check=True):
+    r = subprocess.run(["git", "-C", str(worktree), "-c", "core.hooksPath=/dev/null", *args],
+                       capture_output=True, text=True, timeout=300)
+    if check and r.returncode != 0:
+        raise FixError(f"git {args[0]} failed: {r.stderr.strip()[-300:]}")
+    return r.stdout.strip()
+
+
+def patch_id(worktree, commit):
+    """Identifies a commit's change regardless of what it sits on."""
+    r = subprocess.run(["git", "-C", str(worktree), "patch-id", "--stable"],
+                       input=git(worktree, "show", commit) + "\n",
+                       capture_output=True, text=True, timeout=60)
+    return r.stdout.split()[0] if r.stdout else commit
+
+
+def _heads_file(job):
+    return job / "fixes" / ".heads.json"
+
+
+def _heads(job):
+    try:
+        return json.loads(_heads_file(job).read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def remember_head(job, repo, worktree, pushed=None):
+    """The factory made this unpushed commit on top of the pushed branch (as
+    last fetched). A later fix may build on it, e.g. after the owner declined
+    the push and asked for changes."""
+    heads = _heads(job)
+    heads.setdefault(repo, {})[git(worktree, "rev-parse", "HEAD")] = pushed or git(worktree, "rev-parse", "FETCH_HEAD")
+    (job / "fixes").mkdir(exist_ok=True)
+    _heads_file(job).write_text(json.dumps(heads, indent=2) + "\n")
+
+
+def open_worktree(cfg, job, repo):
+    """The job's worktree, only if it is safe to amend and force-push."""
+    worktree = job / "worktrees" / repo
+    if "/" in repo or ".." in repo or not (worktree / ".git").exists():
+        raise FixError(f"no worktree for {repo}")
+    entry = next((r for r in cfg["repos"] if r["name"] == config.base_name(repo)), {})
+    if "context-only" in entry.get("flags", []):
+        raise FixError(f"{repo} is context-only")
+    base = entry.get("default_branch", "main")
+    branch = git(worktree, "branch", "--show-current")
+    prefix = cfg["prefixes"]["branch"]
+    if branch in ("", base, "main", "master") or (prefix and not branch.startswith(prefix)):
+        raise FixError(f"'{branch}' is not a factory branch")
+    if git(worktree, "status", "--porcelain"):
+        raise FixError(f"{repo} has uncommitted changes")
+    git(worktree, "fetch", "origin", branch)
+    local, pushed = git(worktree, "rev-parse", "HEAD"), git(worktree, "rev-parse", "FETCH_HEAD")
+    # Only rebased onto a newer base (bin/update.sh does that) is fine: the
+    # change is the same, and the approved push takes the rebase with it.
+    # Or our own earlier fix, never pushed, made on this very pushed commit.
+    ours = _heads(job).get(repo, {}).get(local) == pushed
+    if local != pushed and not ours and patch_id(worktree, local) != patch_id(worktree, pushed):
+        raise FixError(f"{repo} differs from the pushed branch")
+    if git(worktree, "rev-list", "--count", "HEAD", "--not", *base_refs(worktree, base)) != "1":
+        raise FixError(f"{repo}: expected exactly one commit on top of {base}")
+    return worktree, branch, base
+
+
+def base_refs(worktree, base):
+    """The base branch as known locally and on each remote."""
+    return [r for r in (base, f"origin/{base}", f"upstream/{base}")
+            if git(worktree, "rev-parse", "--verify", "-q", r, check=False)]
+
+
+def refresh_base(cfg, worktree, repo, base):
+    """Put the merge request's commit on the latest base branch, so the builder
+    sees the repository as it is now (jobs merged since the branch was made).
+    The push is a force-push of one commit anyway. A conflict is left for a person."""
+    entry = next((r for r in cfg["repos"] if r["name"] == config.base_name(repo)), {})
+    remote = "upstream" if entry.get("upstream") else "origin"
+    git(worktree, "fetch", remote, base)
+    latest = git(worktree, "rev-parse", "FETCH_HEAD")
+    if git(worktree, "rev-list", "--count", f"HEAD..{latest}") == "0":
+        return
+    try:
+        git(worktree, "rebase", latest)
+    except FixError as e:
+        git(worktree, "rebase", "--abort", check=False)
+        raise FixError(f"{repo} does not rebase cleanly onto the latest {base}; "
+                       f"resolve it by hand ({e})")
+
+
+def gate(job, repo, base=None):
+    lines = []
+    try:
+        # the checks look at what this change touched, not at what main gained (`base`)
+        with paths.use_jobs_dir(job.parent):
+            passed = verify.run(job.name, repo, lines.append, base=base)
+    except FactoryError as e:
+        return False, str(e) + "\n"
+    output = "\n".join(lines) + "\n"
+    return passed and "GATE: PASS" in output, output
+
+
+def prompt_for(job, repo, instructions, project_rules, failure="", template="fix.md", cfg=None):
+    parts = [pack.prompt(template.removesuffix(".md"), cfg),
+             f"Job {job.name}, repository {repo}. Your working directory is its worktree."]
+    if project_rules.is_file():
+        parts.append("## Project rules\n\n" + project_rules.read_text())
+    if (job / "spec.md").is_file():
+        parts.append("## Spec\n\n" + (job / "spec.md").read_text())
+    parts.append("## What to do now\n\n" + instructions)
+    if failure:
+        parts.append("## The checks failed after your last edit\n\n" + failure[-4000:])
+    return "\n\n".join(parts)
+
+
+def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda step: None,
+         template="build.md", empty_ok=False):
+    """Let the builder edit until the checks pass; the result is left staged.
+    On failure the worktree is restored and the attempt saved as a patch.
+
+    run_builder(prompt, worktree) -> the agent's summary.
+    """
+    start = git(worktree, "rev-parse", "HEAD")
+    # Amending a merge request: its change is the one commit on its parent. (The local
+    # base branch can be far behind after the branch was rebased onto the latest one.)
+    gate_base = git(worktree, "rev-parse", "HEAD~1", check=False) if template == "fix.md" else None
+    pointer = (worktree / ".git").read_text()
+    rules = config.config_path().with_name("project.md")
+    failure = ""
+    try:
+        for attempt in range(1, ATTEMPTS + 1):
+            progress(f"builder is editing (attempt {attempt}/{ATTEMPTS})")
+            summary = run_builder(
+                prompt_for(job, repo, instructions, rules, failure, template, cfg), worktree)
+            if (worktree / ".git").read_text() != pointer:
+                raise FixError("the builder touched .git: refusing to continue", "touched-git")
+            git(worktree, "add", "-A")
+            changed = git(worktree, "diff", "--cached", "--name-only").splitlines()
+            if not changed and empty_ok:
+                return summary
+            if not changed:
+                raise FixError("the builder changed nothing. It said:\n\n" + summary.strip()[:3000], "no-edit")
+            risky = [f for f in changed if Path(f).name in EXECUTED_BY_CHECKS]
+            if risky:
+                raise FixError(f"the change edits {', '.join(risky)}, which the checks execute; "
+                               "review it by hand", "risky-edit")
+            progress(f"running checks (attempt {attempt}/{ATTEMPTS})")
+            passed, output = gate(job, repo, gate_base)
+            if passed:
+                return summary
+            failure = output
+        raise FixError(f"checks still fail after {ATTEMPTS} attempts:\n{failure[-800:]}", "checks-failed")
+    except Exception as e:
+        if getattr(e, "signal", ""):
+            incidents.record_for_job(job, template.removesuffix(".md"), e.signal, str(e), step=repo)
+        patch = git(worktree, "diff", "--cached", start, check=False)
+        if patch:  # keep the attempt, leave the worktree as it was
+            (job / "fixes").mkdir(exist_ok=True)
+            (job / "fixes" / f"failed-{repo}-{int(time.time())}.patch").write_text(patch + "\n")
+        if (worktree / ".git").read_text() == pointer:
+            git(worktree, "reset", "--hard", start, check=False)
+            git(worktree, "clean", "-fd", check=False)
+        raise
+
+
+def keep_trailer(worktree, message):
+    """The new commit message keeps the old Related-Issue line when it has none."""
+    if re.search(r"^Related-Issue:", message, re.M):
+        return message
+    old = re.search(r"^Related-Issue:.*$", git(worktree, "log", "-1", "--format=%B"), re.M)
+    return f"{message.rstrip()}\n\n{old.group(0)}\n" if old else message.rstrip() + "\n"
+
+
+def reword(cfg, job, repo, message):
+    """Only the commit message changes: no edit, no checks (the tree is the
+    same). Returns (sha, report)."""
+    worktree, _, _ = open_worktree(cfg, job, repo)
+    before = git(worktree, "log", "-1", "--format=%B")
+    git(worktree, "commit", "--amend", "-m", keep_trailer(worktree, message))
+    sha = git(worktree, "rev-parse", "HEAD")
+    remember_head(job, repo, worktree)
+    after = git(worktree, "log", "-1", "--format=%B")
+    report = (f"**Commit message changed on {repo}** (`{sha[:10]}`, not pushed). "
+              f"The files are the same.\n\n**Before**\n\n```\n{before}\n```\n\n"
+              f"**After**\n\n```\n{after}\n```\n")
+    return sha, report
+
+
+def apply(cfg, job, repo, instructions, run_builder, progress=lambda step: None, message=None):
+    """Fix an open merge request: edit, gate, amend (with `message` as the new
+    commit message, if given). Returns (sha, report)."""
+    worktree, _, base = open_worktree(cfg, job, repo)
+    pushed, start = git(worktree, "rev-parse", "FETCH_HEAD"), git(worktree, "rev-parse", "HEAD")
+    try:
+        return _apply(cfg, job, repo, instructions, run_builder, progress, message,
+                      worktree, base, pushed)
+    except Exception:
+        # a failed fix leaves the branch as it was, also when it had been rebased
+        if git(worktree, "rev-parse", "HEAD") != start:
+            git(worktree, "reset", "--hard", start, check=False)
+        raise
+
+
+def _apply(cfg, job, repo, instructions, run_builder, progress, message, worktree, base, pushed):
+    if instructions and instructions.strip():
+        refresh_base(cfg, worktree, repo, base)
+    # Without instructions only the message changes. With them, an edit that did not
+    # happen is a failure: the builder's own explanation is shown, nothing is pushed.
+    summary = edit(cfg, job, repo, worktree, instructions, run_builder, progress, "fix.md",
+                   empty_ok=bool(message) and not (instructions or "").strip())
+    if message and not git(worktree, "diff", "--cached", "--name-only"):
+        return reword(cfg, job, repo, message)  # a message-only fix: no edit was asked for
+    stat = git(worktree, "diff", "--cached", "--stat")
+    diff = git(worktree, "diff", "--cached")
+    try:
+        if not git(worktree, "diff", "--cached", "--name-only", "HEAD~1"):
+            raise FixError("this would undo the whole merge request, leaving it empty. "
+                           "If it is already merged, ask for a new merge request instead")
+        git(worktree, "commit", "--amend",
+            *(["-m", keep_trailer(worktree, message)] if message else ["--no-edit"]))
+    except FixError:
+        git(worktree, "reset", "--hard", "HEAD", check=False)  # only our own edit
+        raise
+    sha = git(worktree, "rev-parse", "HEAD")
+    remember_head(job, repo, worktree, pushed)
+    report = (f"**Fix ready on {repo}** (`{sha[:10]}`, not pushed). Checks passed.\n\n"
+              f"{summary.strip()}\n\n```\n{stat}\n```\n\n```diff\n{diff[:30000]}\n```\n")
+    return sha, report
+
+
+def push(cfg, job, repo, sha):
+    """Force-push exactly the commit that was approved."""
+    worktree = job / "worktrees" / repo
+    branch = git(worktree, "branch", "--show-current")
+    if git(worktree, "rev-parse", "HEAD") != sha or git(worktree, "status", "--porcelain"):
+        raise FixError(f"{repo} changed since you approved {sha[:10]}: not pushing")
+    base = next((r.get("default_branch", "main") for r in cfg["repos"]
+                 if r["name"] == config.base_name(repo)), "main")
+    if branch in ("", base, "main", "master"):
+        raise FixError(f"refusing to push '{branch}'")
+    # --force-with-lease: fails if someone else pushed in the meantime.
+    git(worktree, "push", "--force-with-lease", "origin", f"{sha}:refs/heads/{branch}")

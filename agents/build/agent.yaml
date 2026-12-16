@@ -1,0 +1,6 @@
+name: build
+description: "Builds the approved spec in the job's worktrees; also runs a new merge request."
+trigger: {hook: engine}
+inputs: [spec, worktree]
+permissions: edit_files
+output: diff

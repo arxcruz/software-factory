@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# The factory command line. See docs/cli-plan.md.
+#   bin/factory <verb> [...]     bin/factory --help
+set -euo pipefail
+ENGINE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="$ENGINE/.venv/bin/python"
+[[ -x "$PY" ]] || PY=python3
+export PYTHONPATH="$ENGINE/src${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PY" -m factory "$@"

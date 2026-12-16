@@ -1,0 +1,6 @@
+name: chat
+description: "Answers the owner in a job's chat and proposes fixes or replies."
+trigger: {hook: engine}
+inputs: [chat, spec, reviews]
+permissions: read_only
+output: proposal

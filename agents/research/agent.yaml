@@ -1,0 +1,6 @@
+name: research
+description: "Investigates a task and writes notes the spec will use."
+trigger: {hook: engine}
+inputs: [ticket]
+permissions: read_only
+output: report

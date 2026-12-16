@@ -1,0 +1,6 @@
+name: review
+description: "Fresh-eyes review of what the builder produced, before anything is pushed."
+trigger: {hook: engine}
+inputs: [spec, diff]
+permissions: read_only
+output: report

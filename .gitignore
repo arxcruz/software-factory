@@ -1,0 +1,38 @@
+# Runtime job data (state, specs, worktrees) stays local
+/jobs/
+# Research notes saved by /factory-research (read back by refinement) stay local
+/research/
+# Never commit secrets or env files
+.env
+.env.*
+*.key
+*_rsa
+.venv/
+__pycache__/
+.mcp.json
+repos/
+bugs/
+
+# Project-specific files (bin/setup.sh writes them) never get committed
+config.yaml
+config.yaml.bak-*
+/project.md
+/tasks/
+# Your own tools and anything else that must not be published
+/local/
+.claude/settings.local.json
+
+# Background dashboard runtime files (bin/serve.sh ensure)
+dashboard/server-*.log
+dashboard/server-*.pid
+# Ad-hoc RCA logs and reports (no ticket) stay local
+/rca/
+# Claude environment for factory-spawned agents (see agent.env.example)
+/agent.env
+
+# Test and build output
+.coverage
+.pytest_cache/
+*.egg-info/
+build/
+dist/

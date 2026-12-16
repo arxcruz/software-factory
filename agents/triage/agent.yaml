@@ -1,0 +1,6 @@
+name: triage
+description: "Explains new CI failures and reviewer comments, and proposes what to do."
+trigger: {hook: engine}
+inputs: [ci-log, reviews, worktree]
+permissions: read_only
+output: proposal
