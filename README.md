@@ -72,6 +72,7 @@ See [INSTALL.md](INSTALL.md).
 |---|---|
 | `bin/factory`, `src/factory/` | the `factory` command and everything behind it: the runner, the agent and tracker adapters, the checks, submission and CI polling (see [docs/cli.md](docs/cli.md)) |
 | `dashboard/` | the web board |
+| `docs/` | the command list, how projects are chosen ([projects.md](docs/projects.md)) |
 | `bin/*.sh`, `bootstrap.sh` | the old script names, each a few lines that call `factory`; they stay so settings and notes that name them keep working |
 | `agents/` | each agent: `agent.yaml` (what it is) and `prompt.md` (what it is told) |
 | `schemas/` | job state and refinement file formats |

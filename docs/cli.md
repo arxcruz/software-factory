@@ -63,4 +63,5 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 - Errors go to stderr as one line; output meant for another program goes to stdout.
 - Nothing here merges anything, and `decide` refuses to run for an agent (`FACTORY_AGENT` is set in every agent's environment).
 - `factory get factory_issues.<type|host|repo>` answers from the engine config (`~/.config/software-factory/config.yaml`, override with `FACTORY_ENGINE_CONFIG`), not from the project's `config.yaml`, and so does `factory report`. A project's own `factory_issues:` still overrides it, with a warning from `report`.
+- `factory --project <name|directory> <verb>` works on another project; see [projects.md](projects.md) for how a project is chosen when the flag is not given.
 - Tests: `factory test` runs the pytest suite and the older bash suite; `factory test py -k name` runs part of it.

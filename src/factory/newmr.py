@@ -33,8 +33,8 @@ def _entry(cfg, key):
 def _worktree(cfg, job, key, branch):
     """A new branch at the freshest default branch, without pushing anything."""
     entry = _entry(cfg, key)
-    engine = Path(__file__).resolve().parents[2]
-    source = Path(os.environ.get("FACTORY_DIR") or engine) / entry["path"]
+    from factory.core import paths
+    source = paths.factory_dir() / entry["path"]
     base = entry["default_branch"]
     worktree = job / "worktrees" / key
     if not (source / ".git").exists():

@@ -23,7 +23,8 @@ DEFAULT_PREFIX = "factory"
 def config_path():
     if os.environ.get("FACTORY_CONFIG"):
         return Path(os.environ["FACTORY_CONFIG"])
-    return Path(os.environ.get("FACTORY_DIR") or ENGINE) / "config.yaml"
+    from factory.core import paths
+    return paths.factory_dir() / "config.yaml"
 
 
 def host_of(url):
