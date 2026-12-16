@@ -6,9 +6,12 @@ Thanks for helping. This is an alpha project, so small, focused changes are the 
 
 ```
 git clone <your fork> software-factory && cd software-factory
-python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+python3 -m venv .venv && .venv/bin/pip install -U pip && .venv/bin/pip install -e '.[dev]'
 bin/factory --help
 ```
+
+Python 3.9 or newer. The system Python of macOS is 3.9 with an old pip that cannot do
+an editable install, hence the `pip install -U pip`.
 
 ## Run the tests
 

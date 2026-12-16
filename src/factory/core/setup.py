@@ -30,7 +30,7 @@ def make_venv(folder, say):
         say("venv exists")
         return False
     subprocess.run([sys.executable, "-m", "venv", str(folder)], check=True)
-    subprocess.run([str(folder / "bin" / "pip"), "install", "--quiet", "pyyaml", "yamllint"], check=True)
+    subprocess.run([str(folder / "bin" / "pip"), "install", "--quiet", "--upgrade", "pip", "pyyaml", "yamllint"], check=True)
     say("venv created")
     return True
 

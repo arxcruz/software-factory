@@ -9,7 +9,7 @@ description = "Turns a task into reviewed merge requests, then watches CI until 
 readme = "README.md"
 license = {file = "LICENSE"}
 authors = [{name = "Arx Cruz"}]
-requires-python = ">=3.10"
+requires-python = ">=3.9"
 keywords = ["ci", "automation", "agents", "merge-requests", "code-review"]
 classifiers = [
     "Development Status :: 3 - Alpha",
