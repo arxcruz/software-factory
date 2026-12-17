@@ -126,6 +126,15 @@ def repos_dir():
     return factory_dir() / "repos"
 
 
+def repo_dir(name):
+    """Where a configured repository's clone is: its `path:` (relative to the
+    project directory; an absolute path, or one starting with ~, can point
+    anywhere), else repos/<name>. The one place that decides."""
+    from factory.core import config
+    configured = config.repo_field(name, "path")
+    return factory_dir() / Path(configured).expanduser() if configured else repos_dir() / name.split("~", 1)[0]
+
+
 def config_file():
     return Path(os.environ.get("FACTORY_CONFIG") or factory_dir() / "config.yaml")
 

@@ -170,9 +170,25 @@ def _profiles(problems, answers):
     return {"default": default, "allowed": names if default in names else [default, *names]}
 
 
+def _flag(problems, label, value, default):
+    """A yes/no: a real boolean or a word such as yes, no, true, false. "false" must not mean on."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    word = str(value).strip().lower()
+    if word in ("yes", "true", "on", "1"):
+        return True
+    if word in ("no", "false", "off", "0"):
+        return False
+    problems.append(f"{label}: {value!r} is not yes or no")
+    return default
+
+
 def _scheduler(problems, answers):
     sch = answers.get("scheduler") or {}
-    return {"enabled": bool(sch.get("enabled", True)),
+    # unattended work is opt-in, as in the interview
+    return {"enabled": _flag(problems, "scheduler.enabled", sch.get("enabled"), False),
             "interval_minutes": _whole(problems, "scheduler.interval_minutes", sch.get("interval_minutes"), 15)}
 
 

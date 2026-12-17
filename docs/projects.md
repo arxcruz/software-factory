@@ -106,6 +106,21 @@ projects:
   work: ~/projects/work
 ```
 
+## Moving an existing single clone into a project directory
+
+You do not have to: a clone that keeps its own `config.yaml` works as before. To move one:
+
+1. Finish or drop the jobs in flight. A job's `state.json` records the absolute path of its
+   worktrees, and moving does not rewrite it.
+2. Make the project directory and move into it what is specific to your project: `config.yaml`,
+   `project.md`, `tasks/`, `research/`, `local/`, and `repos/` if you want the clones inside it
+   (or leave them where they are and give each repository an absolute `path:`).
+3. `factory create project <name> --dir <directory>`: it sees the `config.yaml`, keeps it, links the
+   skill, adds the approval rules and registers the project.
+4. `git worktree prune` in each moved clone, and check with `factory --project <name> list worktrees <ticket>`.
+
+Nothing is rewritten for you; this has been checked for the adoption step only.
+
 ## Repository paths
 
 A repository's `path:` is relative to the project directory (default `repos/<name>`), so a project

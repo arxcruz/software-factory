@@ -48,7 +48,7 @@ def run(only, say, warn):
         origin = config.repo_field(name, "origin")
         upstream = config.repo_field(name, "upstream")
         base = config.repo_field(name, "default_branch", "main")
-        dest = paths.factory_dir() / config.repo_field(name, "path")
+        dest = paths.repo_dir(name)
         dest.parent.mkdir(parents=True, exist_ok=True)
         if not (dest / ".git").is_dir():
             say(f">> {name}: cloning")
