@@ -99,3 +99,11 @@ def test_happy_an_upstream_is_added_as_a_remote(tmp_path, origin):
                              say=lambda s: None)
     out = subprocess.run(["git", "-C", str(folder / "repos" / "app"), "remote"], capture_output=True, text=True)
     assert "upstream" in out.stdout.split()
+
+
+def test_security_an_origin_that_looks_like_an_option_is_not_taken_as_one(tmp_path):
+    evil = tmp_path / "ran"
+    with pytest.raises(FactoryError):
+        projects.create("p", str(tmp_path / "p"),
+                        answers=answers(f"--upload-pack=touch {evil}"), say=lambda s: None)
+    assert not evil.exists()

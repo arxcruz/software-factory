@@ -130,7 +130,7 @@ def clone_repos(folder, say):
         dest.parent.mkdir(parents=True, exist_ok=True)
         say(f"cloning {name}: {origin}")
         try:
-            done = subprocess.run(["git", "clone", "--quiet", origin, str(dest)], capture_output=True,
+            done = subprocess.run(["git", "clone", "--quiet", "--", origin, str(dest)], capture_output=True,
                                   text=True, timeout=600, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
         except (OSError, subprocess.TimeoutExpired) as e:
             raise FactoryError(f"repo {name}: could not clone {origin}: {e}")
@@ -144,7 +144,7 @@ def clone_repos(folder, say):
                                f"{reason[-1] if reason else 'git failed'}")
         made.append(dest)
         if repo.get("upstream"):
-            subprocess.run(["git", "-C", str(dest), "remote", "add", "upstream", str(repo["upstream"])],
+            subprocess.run(["git", "-C", str(dest), "remote", "add", "upstream", "--", str(repo["upstream"])],
                            capture_output=True)
     return made
 
