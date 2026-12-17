@@ -32,19 +32,55 @@ When a project is chosen by 1, 3 or 4, the factory exports it as `FACTORY_DIR` a
 `FACTORY_CONFIG`, `JOBS_DIR` and `RESEARCH_DIR`, which belong to whichever project they were set
 for.
 
+## Creating and listing projects
+
+```
+factory create project scrubby --dir /Users/alice/projects/scrubby
+factory list projects
+```
+
+`create project` makes the directory (default `~/.software-factory/projects/<name>`), asks the setup
+questions to write its `config.yaml` and `project.md`, links the `/factory` skill into the
+directory's `.claude/`, adds the rules that stop a Claude session from approving anything, and
+registers the project. A directory that already has a `config.yaml` is adopted as it is. A project
+name is letters, digits, `_` and `-`; a directory belongs to one project; the engine's own directory
+cannot be one.
+
+Without a terminal, give the answers in a JSON or YAML file instead of the interview:
+`factory create project scrubby --dir DIR --answers answers.json`. Every key is optional;
+the project's name defaults to the name given on the command line:
+
+```json
+{
+  "project":   {"owner": "alice", "dashboard_port": 8765},
+  "prefixes":  {"label": "factory", "branch": "factory/"},
+  "tracker":   {"type": "github", "repo": "alice/scrubby"},
+  "ci":        {"type": "github-actions"},
+  "policy":    {"push": "ask"},
+  "profiles":  {"default": "work", "allowed": ["work"]},
+  "scheduler": {"enabled": false, "interval_minutes": 15},
+  "repos":     [{"name": "app", "origin": "git@github.com:alice/scrubby.git",
+                 "checks": ["make test"], "flags": []}]
+}
+```
+
+Bad answers are refused with every problem listed, and nothing is created.
+
+`factory setup` prepares the engine only (its venv, and a warning for each of git, `gh`/`glab` and
+Claude Code/opencode that is missing). A single clone that is its own project keeps its config and
+links as before; with projects registered, `setup` run outside one just points at `create project`,
+and `factory --project <name> setup` repeats the link and rules for that project.
+
 ## The registry
 
 `~/.config/software-factory/projects.yaml` (override with `FACTORY_PROJECTS_FILE`) maps names to
-directories:
+directories. `create project` writes it; you can edit it by hand:
 
 ```yaml
 projects:
   scrubby: /Users/alice/projects/scrubby
   work: ~/projects/work
 ```
-
-For now the file is written by hand. Commands to create and list projects, and a way to set one up
-from the board, are planned (issue #1).
 
 ## Repository paths
 

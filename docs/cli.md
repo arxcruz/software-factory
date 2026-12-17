@@ -17,6 +17,7 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 | `factory clean` | Delete a job's downloaded CI logs. | `bin/log-download.sh --clean` |
 | `factory clone` | Clone the configured repositories, or bring existing clones up to date. | `bootstrap.sh` |
 | `factory create job` | A job: its folder and first state. | `bin/job.sh init` |
+| `factory create project` | A project: its directory, config.yaml, skill link and approval rules (`--dir`, `--answers`). | new |
 | `factory create profile` | An agent profile (an account and model a run may use). | `bin/profile.sh new` |
 | `factory curate` | Read new incidents and propose lessons (project level). | `bin/run.sh curate .project` |
 | `factory decide` | Approve or decline a request. The owner's action only: never an agent's. | `bin/dash.sh decide` |
@@ -27,6 +28,7 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 | `factory list agents` | Every agent, where it comes from, what is wrong with it. | `bin/pack.sh agents` |
 | `factory list decisions` | Every request and its verdict, as JSON. | `bin/dash.sh decisions` |
 | `factory list jobs` | One line per job: ticket, phase, summary, merge requests. | `bin/run.sh jobs` |
+| `factory list projects` | The registered projects, with their directories. | new |
 | `factory list profiles` | The agent profiles on this machine. | `bin/profile.sh list` |
 | `factory list tasks` | Tasks waiting for you in the tracker. | `bin/jira-todos.sh` |
 | `factory list worktrees` | A job's worktrees with branch and uncommitted files. | `bin/worktree.sh list` |
@@ -45,7 +47,7 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 | `factory run agent` | Run one of the pack's agents on a job. | `bin/run.sh agent` |
 | `factory scope` | Put a repository in a job's scope, or take it out. | `bin/job.sh repo` |
 | `factory serve` | Serve the board at http://127.0.0.1:8765/ (live job state, drag and drop). | `bin/serve.sh` |
-| `factory setup` | Install the factory into its workspace: venv, config, skill link, approval rules. | `bin/setup.sh` |
+| `factory setup` | Prepare the engine (venv, tools); for a single clone, also its config, skill link and approval rules. | `bin/setup.sh` |
 | `factory show job` | A job's state, as JSON. | `bin/job.sh show` |
 | `factory show pack` | What the pack of agents and lessons is, and why. | `bin/pack.sh status` |
 | `factory show prompt` | An agent's layered prompt. | `bin/pack.sh prompt` |
