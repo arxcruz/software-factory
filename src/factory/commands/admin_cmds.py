@@ -15,21 +15,28 @@ from factory.registry import add_object, command, verb
 def _serve_args(parser):
     parser.add_argument("--background", action="store_true",
                         help="start it in the background if it is not already up (idempotent)")
+    parser.add_argument("--hub", action="store_true",
+                        help="serve the hub (all projects, new project form) at http://127.0.0.1:8760/ "
+                             "instead of one project's board")
     parser.add_argument("server_args", nargs="*", help="passed to the board (for example --no-open)")
 
 
-@command("serve", "Serve the board at http://127.0.0.1:8765/ (live job state, drag and drop).",
+@command("serve", "Serve the board at http://127.0.0.1:8765/ (live job state, drag and drop), or the hub with --hub.",
          arguments=_serve_args)
 def serve_cmd(args):
     if args.background:
-        serve.ensure(lambda s: print(s), lambda s: print(s, file=sys.stderr))
+        serve.ensure(lambda s: print(s), lambda s: print(s, file=sys.stderr), args.hub)
     else:
-        serve.run_foreground(args.server_args)
+        serve.run_foreground(args.server_args, args.hub)
 
 
-@command("stop", "Stop the background board. Jobs keep running; it only warns about them.")
+def _stop_args(parser):
+    parser.add_argument("--hub", action="store_true", help="stop the hub, not a project's board")
+
+
+@command("stop", "Stop the background board. Jobs keep running; it only warns about them.", arguments=_stop_args)
 def stop_cmd(args):
-    serve.stop(lambda s: print(s), lambda s: print(s, file=sys.stderr))
+    serve.stop(lambda s: print(s), lambda s: print(s, file=sys.stderr), args.hub)
 
 
 # ---- installation -----------------------------------------------------------------

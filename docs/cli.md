@@ -46,7 +46,7 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 | `factory retry` | Run a failed action of a job again. | `bin/run.sh retry` |
 | `factory run agent` | Run one of the pack's agents on a job. | `bin/run.sh agent` |
 | `factory scope` | Put a repository in a job's scope, or take it out. | `bin/job.sh repo` |
-| `factory serve` | Serve the board at http://127.0.0.1:8765/ (live job state, drag and drop). | `bin/serve.sh` |
+| `factory serve` | Serve the board at http://127.0.0.1:8765/ (live job state, drag and drop), or the hub with --hub. | `bin/serve.sh` |
 | `factory setup` | Prepare the engine (venv, tools); for a single clone, also its config, skill link and approval rules. | `bin/setup.sh` |
 | `factory show job` | A job's state, as JSON. | `bin/job.sh show` |
 | `factory show pack` | What the pack of agents and lessons is, and why. | `bin/pack.sh status` |
