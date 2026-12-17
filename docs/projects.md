@@ -83,6 +83,8 @@ project chosen:
 - **start board** and **stop**, which run `factory --project <name> serve --background` and
   `factory --project <name> stop`, so each project's board keeps its own port, pid file and log in
   its own directory;
+- a **settings** button: the scheduler (off unless you turn it on), the policy, agent profiles, the
+  tracker and CI of a project; the same as `factory edit project` (below);
 - a **remove** button (and `factory remove project <name>`): takes the project out of the list. Its
   directory is never deleted, and it is refused while the project's board runs;
 - how many approvals are waiting in each project, so you know which board needs you;
@@ -123,6 +125,23 @@ You do not have to: a clone that keeps its own `config.yaml` works as before. To
 4. `git worktree prune` in each moved clone, and check with `factory --project <name> list worktrees <ticket>`.
 
 Nothing is rewritten for you; this has been checked for the adoption step only.
+
+## Changing a project's settings
+
+```
+factory edit project scrubby --set scheduler.enabled=yes --set scheduler.interval_minutes=5 \
+                             --set policy.push=never --set ci.type=none
+```
+
+Sections you can change: `scheduler`, `policy`, `profiles`, `tracker`, `ci` (repositories and the
+project's name and port are edited in `config.yaml` by hand). The values are checked by the same code
+as a new project's answers and every problem is shown at once. Only the text of the sections you
+change is rewritten: comments, the order of the file and sections the factory does not know stay as
+you wrote them (comments *inside* a changed section are lost). The result is read back and compared
+before anything is written, an older copy is kept as `config.yaml.bak-<time>`, and a change that
+would touch anything else is refused. Policy keys you do not mention keep their value; changing the
+kind of tracker or CI starts that section afresh. A board that is already running may need a restart
+to see the change (not checked).
 
 ## Repository paths
 

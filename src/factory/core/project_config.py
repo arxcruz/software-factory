@@ -272,3 +272,115 @@ def write(path, data, say=print):
     if not rules.exists():
         rules.write_text(PROJECT_MD)
         say(f"wrote {rules}")
+
+
+# ---- changing a config.yaml that already exists ---------------------------------------
+# The file is the owner's: comments, key order and sections the form does not know stay as they
+# are. Only the text of the sections being changed is replaced, then the result is read back and
+# checked before anything is written.
+
+EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci")
+
+
+def _load(path):
+    import yaml
+    try:
+        data = yaml.safe_load(Path(path).read_text()) or {}
+    except (OSError, yaml.YAMLError) as e:
+        raise FactoryError(f"{path}: {e}")
+    if not isinstance(data, dict):
+        raise FactoryError(f"{path}: expected a mapping")
+    return data
+
+
+def current(path):
+    """The editable sections as they are now (policy with the defaults filled in)."""
+    data = _load(path)
+    scheduler = {"enabled": False, "interval_minutes": 15}
+    scheduler.update(data.get("scheduler") or {})
+    policy = dict(POLICY, new_task="show")
+    policy.update(data.get("policy") or {})
+    return {"scheduler": scheduler, "policy": policy, "profiles": data.get("profiles") or {},
+            "tracker": data.get("tracker") or {"type": "local"}, "ci": data.get("ci") or {"type": "none"}}
+
+
+def _is_key_line(line):
+    return bool(line) and not line[0].isspace() and line[0] not in "#-"
+
+
+def _splice(text, key, value):
+    """`text` with the top-level section `key` replaced by `value` (removed when None)."""
+    import yaml
+    lines = text.splitlines()
+    start = next((i for i, l in enumerate(lines) if re.match(rf"^{re.escape(key)}\s*:", l)), None)
+    new = [] if value is None else yaml.safe_dump({key: value}, sort_keys=False, width=100).splitlines()
+    if start is None:
+        if value is None:
+            return text
+        while lines and not lines[-1].strip():
+            lines.pop()
+        return "\n".join(lines + ([""] if lines else []) + new) + "\n"
+    end = start + 1
+    last = start
+    while end < len(lines) and not _is_key_line(lines[end]):
+        if lines[end].strip() and not lines[end].lstrip().startswith("#") or lines[end].startswith("-"):
+            last = end
+        end += 1
+    return "\n".join(lines[:start] + new + lines[last + 1:]) + "\n"
+
+
+def edit(path, changes, say=print):
+    """Apply `changes` ({section: {key: value}}, sections from EDITABLE) to the config.yaml at
+    `path`. Values are checked by the same code as a new project's answers and every problem is
+    reported at once. Raises InvalidAnswers; writes a backup first."""
+    path = Path(path)
+    before = _load(path)
+    problems = []
+    unknown = [k for k in changes if k not in EDITABLE]
+    if unknown:
+        raise InvalidAnswers([f"{k}: cannot be edited here (editable: {', '.join(EDITABLE)})" for k in unknown])
+    for key, change in changes.items():
+        if not isinstance(change, dict):
+            problems.append(f"{key}: expected an object")
+    if problems:
+        raise InvalidAnswers(problems)
+    merged = current(path)
+    wanted = {}
+    for key, change in changes.items():
+        answers = dict(merged[key])
+        answers.update(change)
+        if key == "ci" and "type" in change and change["type"] != merged["ci"].get("type"):
+            answers = dict(change)          # another kind of CI: the old one's keys do not carry over
+        if key == "tracker" and "type" in change and change["type"] != merged["tracker"].get("type"):
+            answers = dict(change)
+        if key == "profiles":               # the profiles section is set as a whole; {} switches it off
+            answers = dict(change)
+        builders = {"scheduler": _scheduler, "policy": _policy, "profiles": _profiles,
+                    "tracker": _tracker, "ci": _ci}
+        wanted[key] = builders[key](problems, {key: answers})
+    if problems:
+        raise InvalidAnswers(problems)
+    import yaml
+    text = path.read_text()
+    for key, value in wanted.items():
+        text = _splice(text, key, value)
+    # the result must say exactly what was asked, and leave every other section as it was
+    after = yaml.safe_load(text) or {}
+    expected = dict(before)
+    for key, value in wanted.items():
+        if value is None:
+            expected.pop(key, None)
+        else:
+            expected[key] = value
+    if after != expected:
+        raise FactoryError(f"{path}: the edit would change something else; nothing was written")
+    if text == path.read_text():
+        say("nothing to change")
+        return False
+    backup = path.with_name(f"{path.name}.bak-{int(time.time())}")
+    shutil.copy2(path, backup)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    tmp.replace(path)
+    say(f"backup: {backup}\nwrote {path}")
+    return True

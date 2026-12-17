@@ -5,8 +5,8 @@ import os
 import subprocess
 import sys
 
-from factory.core import agent_profiles, config, paths, projects, serve, setup
-from factory.errors import FactoryError
+from factory.core import agent_profiles, config, paths, project_config, projects, serve, setup
+from factory.errors import FactoryError, UsageError
 from factory.registry import add_object, command, verb
 
 
@@ -68,6 +68,35 @@ def _project_args(parser):
             _project_args)
 def create_project(args):
     projects.create(args.name, args.dir, args.answers, sys.stdin.isatty(), lambda s: print(s))
+
+
+verb("edit", "Change a setting of something that exists.")
+
+
+def _edit_args(parser):
+    parser.add_argument("name", help="a registered project")
+    parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE", dest="sets",
+                        help="repeatable, e.g. scheduler.enabled=yes policy.push=never ci.type=none; "
+                             "sections: " + ", ".join(project_config.EDITABLE))
+
+
+@add_object("edit", "project", "A project's scheduler, policy, profiles, tracker or CI; the rest of its config.yaml is kept.",
+            _edit_args)
+def edit_project(args):
+    import yaml
+    folder = paths.registered_projects().get(args.name)
+    if folder is None:
+        raise FactoryError(f"no such project: {args.name}")
+    if not args.sets:
+        raise UsageError("nothing to change: pass --set SECTION.KEY=VALUE")
+    changes = {}
+    for item in args.sets:
+        key, eq, value = item.partition("=")
+        section, dot, field = key.partition(".")
+        if not (eq and dot and field):
+            raise UsageError(f"--set {item!r}: use SECTION.KEY=VALUE")
+        changes.setdefault(section, {})[field] = yaml.safe_load(value)
+    project_config.edit(folder / "config.yaml", changes, lambda s: print(s))
 
 
 verb("remove", "Take something out of the factory's registry.")
