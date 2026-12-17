@@ -70,6 +70,24 @@ def create_project(args):
     projects.create(args.name, args.dir, args.answers, sys.stdin.isatty(), lambda s: print(s))
 
 
+verb("remove", "Take something out of the factory's registry.")
+
+
+@add_object("remove", "project", "Unregister a project. Its directory and files are kept.",
+            lambda parser: parser.add_argument("name"))
+def remove_project(args):
+    from factory.core import hub
+    folder = paths.registered_projects().get(args.name)
+    if folder is None:
+        raise FactoryError(f"no such project: {args.name}")
+    row = next((r for r in hub.rows() if r["name"] == args.name), None)
+    if row and row["board"] == "running":
+        raise FactoryError(f"the board of {args.name} is running on port {row['port']}: "
+                           f"factory --project {args.name} stop")
+    projects.unregister(args.name)
+    print(f"project {args.name} is no longer registered; {folder} was left as it is")
+
+
 @add_object("list", "projects", "The registered projects, with their directories.")
 def list_projects(args):
     for name, folder, state in projects.listing():

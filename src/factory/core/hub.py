@@ -21,7 +21,7 @@ from factory.core import localonly, paths, project_config, projects, serve
 from factory.errors import FactoryError
 
 DEFAULT_PORT = 8760
-NAME_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/(start|stop)$")
+NAME_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/(start|stop|remove)$")
 
 
 def hub_port():
@@ -48,12 +48,19 @@ def _board(folder, port):
     return "running" if serve._is_ours(pid) else "busy"
 
 
+def _waiting(folder):
+    """How many approvals in this project are waiting for the owner."""
+    from factory.core.jsonio import read_jsonl
+    return sum(1 for d in read_jsonl(folder / "jobs" / ".decisions.json") if d.get("status") == "pending")
+
+
 def rows():
     """One entry per registered project."""
     from factory import config
     out = []
     for name, folder, state in projects.listing():
-        row = {"name": name, "dir": str(folder), "problem": state, "port": None, "board": "stopped", "url": ""}
+        row = {"name": name, "dir": str(folder), "problem": state, "port": None, "board": "stopped", "url": "",
+               "waiting": 0 if state else _waiting(folder)}
         if not state:
             try:
                 row["port"] = int(config.load(folder / "config.yaml")["project"].get("dashboard_port") or 8765)
@@ -80,6 +87,11 @@ def board_action(name, action):
     row = next((r for r in rows() if r["name"] == name), None)
     if row is None:
         raise FactoryError(f"no such project: {name}", code=404)
+    if action == "remove":
+        if row["board"] == "running":
+            raise FactoryError(f"stop the board of {name} first")
+        projects.unregister(name)
+        return f"{name} is no longer registered; {row['dir']} was left as it is"
     if row["problem"]:
         raise FactoryError(f"project {name}: {row['problem']}")
     if action == "start" and row["board"] == "busy":
@@ -295,12 +307,16 @@ async function load() {
     const card = el("div", {className: "card"},
       el("div", {className: "who"}, el("div", {className: "name", textContent: p.name}), el("div", {className: "dir", textContent: p.dir})),
       el("span", {className: "chip " + state, textContent: label}));
+    if (p.waiting) card.append(el("span", {className: "chip busy", textContent: p.waiting + (p.waiting === 1 ? " approval waiting" : " approvals waiting"), title: "decide on this project's board"}));
     if (p.board === "running") {
       card.append(el("button", {textContent: "open", onclick: () => window.open(p.url, "_blank")}));
       card.append(el("button", {textContent: "stop", onclick: () => act(p.name, "stop")}));
     } else if (!p.problem) {
       card.append(el("button", {textContent: "start board", className: "primary", disabled: p.board === "busy", onclick: () => act(p.name, "start")}));
     }
+    if (p.board !== "running") card.append(el("button", {textContent: "remove", title: "unregister; the directory is kept", onclick: () => {
+      if (confirm("Remove " + p.name + " from the list? Its directory " + p.dir + " is not deleted.")) act(p.name, "remove");
+    }}));
     list.append(card);
   }
 }
