@@ -5,6 +5,11 @@ description: List the factory's own open issues (bugs and improvements) as a tab
 
 # factory-bugs — the factory's own issue tracker
 
+> `factory/bin/factory` below is the engine's `bin/factory`. In a project made with
+> `factory create project` there is no `factory/` folder next to this skill: use the full path of
+> the engine clone's `bin/factory` instead. It works on the project whose directory you are in, or
+> the one named with `--project <name>`.
+
 1. Get the tracker. Factory issues belong to the factory, not to a project:
    `factory/bin/factory get factory_issues.repo`, and `factory_issues.type`
    and `factory_issues.host` the same way. They come from the engine config

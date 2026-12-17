@@ -53,30 +53,40 @@ def open_browser(p):
         webbrowser.open(url)
 
 
-def run_foreground(extra):
-    """The board in this terminal. Replaces this process."""
-    server = paths.ENGINE / "dashboard" / "server.py"
-    os.environ["FACTORY_PORT"] = str(port())
+def _target(hub):
+    """(name, port, script, log, pidfile, environment) of the project's board, or of the hub."""
+    if hub:
+        from factory.core import hub as hubmod
+        p, home = hubmod.hub_port(), hubmod.hub_home()
+        return ("hub", p, paths.ENGINE / "dashboard" / "hub.py", home / f"hub-{p}.log",
+                home / f"hub-{p}.pid", {"FACTORY_HUB_PORT": str(p)})
+    p = port()
+    log, pidfile = _files(p)
+    return "dashboard", p, paths.ENGINE / "dashboard" / "server.py", log, pidfile, {"FACTORY_PORT": str(p)}
+
+
+def run_foreground(extra, hub=False):
+    """The board (or the hub) in this terminal. Replaces this process."""
+    _, _, server, _, _, environment = _target(hub)
+    os.environ.update(environment)
     os.execv(sys.executable, [sys.executable, str(server), *extra])
 
 
-def ensure(say, warn):
-    """Start the board in the background unless it is already up."""
-    p = port()
+def ensure(say, warn, hub=False):
+    """Start the board (or the hub) in the background unless it is already up."""
+    name, p, server, log, pidfile, environment = _target(hub)
     if port_up(p):
-        say(f"dashboard already running at http://127.0.0.1:{p}/")
+        say(f"{name} already running at http://127.0.0.1:{p}/")
         return
-    log, pidfile = _files(p)
     log.parent.mkdir(parents=True, exist_ok=True)
-    server = paths.ENGINE / "dashboard" / "server.py"
     with open(log, "w") as out:
         proc = subprocess.Popen([sys.executable, str(server), "--no-open"], stdout=out, stderr=subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, start_new_session=True,
-                                env=dict(os.environ, FACTORY_PORT=str(p)))
+                                env=dict(os.environ, **environment))
     pidfile.write_text(f"{proc.pid}\n")
     for _ in range(_tries()):
         if port_up(p):
-            say(f"dashboard started at http://127.0.0.1:{p}/ (pid {proc.pid}, log {log})")
+            say(f"{name} started at http://127.0.0.1:{p}/ (pid {proc.pid}, log {log})")
             if os.environ.get("FACTORY_DASH_NO_OPEN") != "1":
                 try:
                     open_browser(p)
@@ -84,7 +94,7 @@ def ensure(say, warn):
                     warn(f"(could not open the browser — {p} is up though)")
             return
         time.sleep(0.5)
-    raise FactoryError(f"dashboard failed to start — see {log}")
+    raise FactoryError(f"{name} failed to start — see {log}")
 
 
 def _in_flight():
@@ -111,18 +121,18 @@ def _is_ours(pid):
     except (OSError, ValueError):
         return False
     cmd = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
-    return "server.py" in cmd
+    # the script's own name, not a substring: `github.py` is not `hub.py`
+    return any(os.path.basename(word) in ("server.py", "hub.py") for word in cmd.split())
 
 
-def stop(say, warn):
-    """Stop the background board. Jobs are untouched."""
-    p = port()
-    log, pidfile = _files(p)
+def stop(say, warn, hub=False):
+    """Stop the background board (or the hub). Jobs are untouched."""
+    name, p, _, log, pidfile, _ = _target(hub)
     if not port_up(p):
         pidfile.unlink(missing_ok=True)
-        say("dashboard not running")
+        say(f"{name} not running")
         return
-    flying = _in_flight()
+    flying = [] if hub else _in_flight()
     if flying:
         warn("warning: jobs still in flight (they keep running without the board):")
         for t in flying:
@@ -135,7 +145,7 @@ def stop(say, warn):
     if not pids:
         pids = _listeners(p)
     if not pids:
-        raise FactoryError(f"dashboard port {p} is up but no pid found — not stopping")
+        raise FactoryError(f"{name} port {p} is up but no pid found — not stopping")
     for pid in pids:
         try:
             os.kill(int(pid), 15)
@@ -145,7 +155,7 @@ def stop(say, warn):
     for _ in range(_tries()):
         if not port_up(p):
             pidfile.unlink(missing_ok=True)
-            say(f"dashboard stopped (pid {shown})")
+            say(f"{name} stopped (pid {shown})")
             return
         time.sleep(0.5)
     try:
@@ -153,4 +163,4 @@ def stop(say, warn):
     except OSError:
         pass
     pidfile.unlink(missing_ok=True)
-    say(f"dashboard stopped (pid {shown}, forced)")
+    say(f"{name} stopped (pid {shown}, forced)")

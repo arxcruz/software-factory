@@ -5,6 +5,11 @@ description: Stop the factory dashboard (background HTTP server). Use when the u
 
 # factory-stop — stop the dashboard
 
+> `factory/bin/factory` below is the engine's `bin/factory`. In a project made with
+> `factory create project` there is no `factory/` folder next to this skill: use the full path of
+> the engine clone's `bin/factory` instead. It works on the project whose directory you are in, or
+> the one named with `--project <name>`.
+
 Usage: `/factory stop` — stop the background dashboard server.
 
 ## What to do

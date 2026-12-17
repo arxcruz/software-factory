@@ -5,49 +5,14 @@ Usage (through bin/setup.sh):
   setup_wizard.py configure   # interview; current values are the defaults
   setup_wizard.py import      # convert an older config.yaml, keeping a backup
 """
-import shutil
 import sys
-import time
 from pathlib import Path
 
 import yaml
 
 from factory import config
-
-POLICY = {
-    "after_spec_approval": "auto",
-    "auto_fix": "ask",
-    "push": "ask",
-    "open_mr": "ask",
-    "recheck_comment": "auto",
-    "review_replies": "ask",
-    "tracker_comment": "ask",
-    "push_comment": "never",
-    "tracker_label": "ask",
-    "tracker_refine_label": "ask",
-    "tracker_transition": "ask",
-    "tracker_close": "ask",
-    "tracker_story_points": "ask",
-    "sync_fork": "auto",
-}
-# What the factory did before the policy existed; used by `import`.
-IMPORTED_POLICY = dict(POLICY, review_replies="auto", tracker_comment="auto",
-                       tracker_label="auto", tracker_transition="auto",
-                       tracker_story_points="auto")
-
-HEADER = """\
-# software-factory project config. Yours to edit; ignored by git.
-# Shape documented in config.yaml.example.
-# Policy values: auto | ask | never. Merging, and pushing to an upstream
-# default branch, are always "never" and cannot be configured.
-"""
-
-PROJECT_MD = """\
-# Project rules
-
-Instructions specific to this project, read by the factory's agents.
-Ignored by git.
-"""
+from factory.core.project_config import (HEADER, IMPORTED_POLICY, POLICY, PROJECT_MD,  # noqa: F401
+                                         InvalidAnswers, build_config, ordered, write)
 
 
 DOWNLOADER_HELP = """
@@ -83,38 +48,6 @@ def choose(prompt, options, default):
         print(f"  pick one of: {', '.join(options)}")
 
 
-def ordered(cfg, policy):
-    out = {k: cfg[k] for k in
-           ("project", "prefixes", "tracker", "ci", "factory_issues",
-            "profiles", "runner", "scheduler")
-           if cfg.get(k)}
-    out["policy"] = policy
-    out["repos"] = []
-    for r in cfg["repos"]:
-        entry = {k: r[k] for k in ("name", "forge", "host", "origin", "upstream",
-                                   "default_branch") if r.get(k)}
-        if r.get("path") != "repos/" + r["name"]:
-            entry["path"] = r["path"]
-        entry["checks"] = r.get("checks") or []
-        if r.get("flags"):
-            entry["flags"] = r["flags"]
-        out["repos"].append(entry)
-    return out
-
-
-def write(path, data):
-    if path.is_file():
-        backup = path.with_name(f"{path.name}.bak-{int(time.time())}")
-        shutil.copy2(path, backup)
-        print(f"backup: {backup}")
-    path.write_text(HEADER + "\n" + yaml.safe_dump(data, sort_keys=False, width=100))
-    print(f"wrote {path}")
-    rules = path.with_name("project.md")
-    if not rules.exists():
-        rules.write_text(PROJECT_MD)
-        print(f"wrote {rules}")
-
-
 def dotenv(path):
     if not path.is_file():
         return {}
@@ -138,36 +71,49 @@ def do_import(path):
     write(path, ordered(cfg, dict(IMPORTED_POLICY, new_task="show")))
 
 
-def do_configure(path):
+def required(prompt, default=""):
+    """Ask until there is an answer."""
+    while True:
+        value = ask(prompt, default)
+        if value:
+            return value
+        print("  an answer is needed")
+
+
+def interview(path, name=None, port=None):
+    """Ask the owner about the project. Returns the answers for build_config;
+    what is already in the config at `path` is each question's default."""
     cfg = config.load(path)
-    exists = path.is_file()
-    raw = yaml.safe_load(path.read_text()) if exists else {}
+    raw = yaml.safe_load(path.read_text()) if path.is_file() else {}
+    answers = {}
     print("Press enter to keep the value in brackets; '-' for empty.\n")
 
     p = cfg["project"]
     folder = path.parent.resolve()
     folder = folder.parent if folder.name == "factory" else folder
-    p["name"] = ask("Project name", p.get("name") or folder.name)
+    p["name"] = ask("Project name", p.get("name") or name or folder.name)
     p["owner"] = ask("Your username on the tracker/forge", p.get("owner", ""))
-    p["dashboard_port"] = number("Dashboard port", p.get("dashboard_port", 8765))
+    p["dashboard_port"] = number("Dashboard port", p.get("dashboard_port") or port or 8765)
+    answers["project"] = p
 
     px = cfg["prefixes"]
     px["label"] = ask("Label prefix", px["label"])
     px["branch"] = ask("Branch prefix", px["branch"])
+    answers["prefixes"] = px
 
     t = cfg.get("tracker") or {}
     t["type"] = choose("Tracker", ["local", "github", "gitlab", "jira"],
                        t.get("type", "local"))
     if t["type"] == "jira":
-        t["project"] = ask("Jira project key", t.get("project") or "")
+        t["project"] = required("Jira project key", t.get("project") or "")
         t["credentials"] = ask("Jira credentials file",
                                t.get("credentials", "~/.config/software-factory/jira.env"))
     elif t["type"] == "local":
         t["dir"] = ask("Folder with one <name>.md file per task", t.get("dir", "tasks"))
     else:
-        t["repo"] = ask("Repository with the issues (owner/name)", t.get("repo") or "")
+        t["repo"] = required("Repository with the issues (owner/name)", t.get("repo") or "")
         t["host"] = ask("Its host", t.get("host", f"{t['type']}.com"))
-    cfg["tracker"] = t
+    answers["tracker"] = t
 
     ci = cfg.get("ci") or {}
     ci["type"] = choose("CI", ["zuul", "github-actions", "gitlab-ci", "none"],
@@ -183,9 +129,7 @@ def do_configure(path):
         if script and not (path.parent / script).is_file():
             print(f"  note: {path.parent / script} does not exist yet; "
                   "put your script there before using RCA")
-    if ci["type"] in ("github-actions", "gitlab-ci"):
-        ci = {"type": ci["type"]}
-    cfg["ci"] = ci
+    answers["ci"] = ci
 
     policy = dict(POLICY, new_task="show")
     policy.update((raw or {}).get("policy") or {})
@@ -195,29 +139,27 @@ def do_configure(path):
     policy["log_download"] = choose("  log_download", ["auto", "never"],
                                     policy.get("log_download", "auto"))
     policy["new_task"] = choose("  new_task", ["show", "start"], policy["new_task"])
+    answers["policy"] = policy
 
     pr = cfg.get("profiles") or {}
     print("\nAgent profiles (create them with bin/profile.sh):")
     default = ask("  default profile (empty = use agent.env)", pr.get("default", ""))
+    answers["profiles"] = {"default": default}
     if default:
-        allowed = ask("  allowed profiles, comma separated",
-                      ",".join(pr.get("allowed") or [default]))
-        names = [n.strip() for n in allowed.split(",") if n.strip()]
-        cfg["profiles"] = {"default": default,
-                           "allowed": names if default in names else [default, *names]}
-    else:
-        cfg["profiles"] = None
+        answers["profiles"]["allowed"] = ask(
+            "  allowed profiles, comma separated", ",".join(pr.get("allowed") or [default]))
 
     sch = cfg.get("scheduler") or {}
     print("\nScheduler (the dashboard checks tickets on a timer):")
     on = choose("  enabled", ["yes", "no"], "yes" if sch.get("enabled") else "no")
-    cfg["scheduler"] = {"enabled": on == "yes",
-                        "interval_minutes": number("  every how many minutes",
-                                                    sch.get("interval_minutes", 15))}
+    answers["scheduler"] = {"enabled": on == "yes",
+                            "interval_minutes": number("  every how many minutes",
+                                                       sch.get("interval_minutes", 15))}
 
     print("\nYour project's repositories, the code the factory works on "
           "(empty name to finish):")
-    for r in cfg["repos"]:
+    repos = list(cfg["repos"])
+    for r in repos:
         print(f"  already configured: {r['name']}")
     while True:
         name = ask("Repo name", "")
@@ -229,14 +171,22 @@ def do_configure(path):
         checks = ask("  check commands, comma separated", "")
         flags = ask("  flags: context-only, never-merge (comma separated)", "")
         repo = {"name": name, "origin": origin, "upstream": upstream,
-                "default_branch": branch,
-                "checks": [c.strip() for c in checks.split(",") if c.strip()],
-                "flags": [f.strip() for f in flags.split(",") if f.strip()]}
-        cfg["repos"] = [r for r in cfg["repos"] if r["name"] != name]
-        cfg["repos"] += config.normalize({"repos": [repo]})["repos"]
+                "default_branch": branch, "checks": checks, "flags": flags}
+        repos = [r for r in repos if r["name"] != name] + [repo]
+    answers["repos"] = repos
+    for kept in ("runner", "factory_issues"):
+        answers[kept] = cfg.get(kept)
+    return answers
 
-    write(path, ordered(cfg, policy))
-    if not cfg["repos"]:
+
+def do_configure(path, name=None, port=None):
+    answers = interview(path, name, port)
+    try:
+        data = build_config(answers)
+    except InvalidAnswers as e:
+        sys.exit(str(e))
+    write(path, data)
+    if not data["repos"]:
         print("warning: no repositories configured, so the factory has no code to work on.\n"
               "Add them with: bin/setup.sh --configure")
 

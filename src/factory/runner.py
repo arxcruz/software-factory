@@ -52,7 +52,7 @@ from factory.core import state as jobstate
 from factory.errors import FactoryError, UsageError
 
 ENGINE = Path(__file__).resolve().parents[2]
-FACTORY_DIR = Path(os.environ.get("FACTORY_DIR") or ENGINE)
+FACTORY_DIR = paths.factory_dir()
 JOBS_DIR = Path(os.environ.get("JOBS_DIR") or FACTORY_DIR / "jobs")
 
 
@@ -313,7 +313,21 @@ def other_jobs(job):
 def read_dirs(job):
     """Folders a read-only agent may read besides its job: other jobs, repos."""
     folders = [p.parent for p in JOBS_DIR.glob("*/state.json") if p.parent != job]
-    return sorted(folders) + [d for d in [FACTORY_DIR / "repos"] if d.is_dir()]
+    clones = [paths.repos_dir()]
+    try:
+        clones += [paths.repo_dir(name) for name in cfg_repo_names()]
+    except Exception:  # an unreadable config must not stop an agent from reading its job
+        pass
+    seen, found = set(), []
+    for d in clones:
+        if d.is_dir() and d not in seen:
+            seen.add(d)
+            found.append(d)
+    return sorted(folders) + found
+
+
+def cfg_repo_names():
+    return [r["name"] for r in config.load().get("repos") or []]
 
 
 def propose_fixes(cfg, job, fixes, stamp):
@@ -614,7 +628,7 @@ def write_spec(cfg, job, requested, feedback=""):
     if rules.is_file():
         parts.append("## Project rules\n\n" + rules.read_text())
     repos = [f"- {r['name']}" + (f" ({', '.join(r['flags'])})" if r["flags"] else "")
-             + f": {FACTORY_DIR / r['path']}" for r in cfg["repos"]]
+             + f": {paths.repo_dir(r['name'])}" for r in cfg["repos"]]
     parts.append("## Repositories\n\n" + "\n".join(repos))
     parts.append("## Task\n\n" + (job / "ticket.md").read_text())
     for title, path in (("The owner's answers", job / "answers.json"),
@@ -852,7 +866,7 @@ def research(ticket, job, requested):
     if rules.is_file():
         parts.append("## Project rules\n\n" + rules.read_text())
     parts.append("## Repositories\n\n" + "\n".join(
-        f"- {r['name']}: {FACTORY_DIR / r['path']}" for r in cfg["repos"]))
+        f"- {r['name']}: {paths.repo_dir(r['name'])}" for r in cfg["repos"]))
     parts.append("## Task\n\n" + (job / "ticket.md").read_text())
     parts.append(other_jobs(job))
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())

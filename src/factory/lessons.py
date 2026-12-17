@@ -38,7 +38,8 @@ FILE_MAX = 6000      # characters in one lessons file: an agent should not read 
 
 
 def _jobs_dir():
-    base = Path(os.environ.get("FACTORY_DIR") or ENGINE)
+    from factory.core import paths
+    base = paths.factory_dir()
     return Path(os.environ.get("JOBS_DIR") or base / "jobs")
 
 

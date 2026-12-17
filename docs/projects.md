@@ -1,0 +1,128 @@
+# Projects
+
+One factory install can serve several projects. The **engine** is this repository: the code, the
+built-in agents and the schemas. A **project** is a directory of data the engine works on: its
+`config.yaml`, `project.md`, `jobs/`, `repos/`, `tasks/`, `research/`, `local/` and `agent.env`.
+
+A project is the **group of repositories that must work in harmony**, not one repository. Its
+`config.yaml` lists them under `repos:`, each with its own forge, host, checks and flags
+(`context-only`, `never-merge`). A job's scope picks the repositories it touches, with one worktree
+and branch each. A monorepo is a project with a single entry. A task that spans repositories of two
+different projects is not supported: put those repositories in one project.
+
+Two projects share nothing: they can use the same ticket key and the same repository name.
+
+## Choosing the project
+
+The first rule that applies wins:
+
+1. `factory --project <name|directory> <verb> ...` (the flag goes before the verb).
+2. `FACTORY_DIR=<directory>` in the environment (what the factory sets for the agents and
+   background processes it starts, so they stay on the project that started them).
+3. `FACTORY_PROJECT=<name|directory>` in the environment.
+4. The registered project whose directory contains the current directory (the deepest one, if
+   projects are nested).
+5. The engine's own directory, as before. A single clone that holds its own `config.yaml` keeps
+   working with nothing registered and nothing set.
+
+A name must be in the registry; a directory is used as it is. An unknown name or a missing
+directory stops the command with a message that lists the registered projects.
+
+When a project is chosen by 1, 3 or 4, the factory exports it as `FACTORY_DIR` and drops
+`FACTORY_CONFIG`, `JOBS_DIR` and `RESEARCH_DIR`, which belong to whichever project they were set
+for.
+
+## Creating and listing projects
+
+```
+factory create project scrubby --dir /Users/alice/projects/scrubby
+factory list projects
+```
+
+`create project` makes the directory (default `~/.software-factory/projects/<name>`), asks the setup
+questions to write its `config.yaml` and `project.md`, links the `/factory` skill into the
+directory's `.claude/`, adds the rules that stop a Claude session from approving anything, and
+registers the project. A directory that already has a `config.yaml` is adopted as it is. A project
+name is letters, digits, `_` and `-`; a directory belongs to one project; the engine's own directory
+cannot be one.
+
+Without a terminal, give the answers in a JSON or YAML file instead of the interview:
+`factory create project scrubby --dir DIR --answers answers.json`. Every key is optional;
+the project's name defaults to the name given on the command line:
+
+```json
+{
+  "project":   {"owner": "alice", "dashboard_port": 8765},
+  "prefixes":  {"label": "factory", "branch": "factory/"},
+  "tracker":   {"type": "github", "repo": "alice/scrubby"},
+  "ci":        {"type": "github-actions"},
+  "policy":    {"push": "ask"},
+  "profiles":  {"default": "work", "allowed": ["work"]},
+  "scheduler": {"enabled": false, "interval_minutes": 15},
+  "repos":     [{"name": "app", "origin": "git@github.com:alice/scrubby.git",
+                 "checks": ["make test"], "flags": []}]
+}
+```
+
+Bad answers are refused with every problem listed, and nothing is created.
+
+`factory setup` prepares the engine only (its venv, and a warning for each of git, `gh`/`glab` and
+Claude Code/opencode that is missing). A single clone that is its own project keeps its config and
+links as before; with projects registered, `setup` run outside one just points at `create project`,
+and `factory --project <name> setup` repeats the link and rules for that project.
+
+## The hub
+
+`factory serve --hub` (add `--background` to leave it running; `factory stop --hub` stops it) serves
+one page at http://127.0.0.1:8760/ (`FACTORY_HUB_PORT` changes the port) that works without a
+project chosen:
+
+- the registered projects, each with the state of its board: stopped, running (with an `open`
+  button), or busy when its dashboard port is taken by something else, for example another project
+  set to the same port;
+- **start board** and **stop**, which run `factory --project <name> serve --background` and
+  `factory --project <name> stop`, so each project's board keeps its own port, pid file and log in
+  its own directory;
+- **new project**, a form that makes a project like `factory create project --answers`: name, owner,
+  directory, where tasks come from, CI and the repositories. It is checked by the same code as the
+  command line, and every problem is shown at once.
+
+Every project gets the first dashboard port (from 8765) that no other registered project uses, so
+boards can run side by side.
+
+Like a project's board, the hub has no login. It binds 127.0.0.1 only and answers only requests
+whose `Host` and `Origin` are this machine's, so a web page on another site cannot make it create
+projects. A directory typed in the form must be new or empty, inside your home directory and not
+inside the factory's own; to adopt an existing directory use the command line.
+
+## The registry
+
+`~/.config/software-factory/projects.yaml` (override with `FACTORY_PROJECTS_FILE`) maps names to
+directories. `create project` writes it; you can edit it by hand:
+
+```yaml
+projects:
+  scrubby: /Users/alice/projects/scrubby
+  work: ~/projects/work
+```
+
+## Moving an existing single clone into a project directory
+
+You do not have to: a clone that keeps its own `config.yaml` works as before. To move one:
+
+1. Finish or drop the jobs in flight. A job's `state.json` records the absolute path of its
+   worktrees, and moving does not rewrite it.
+2. Make the project directory and move into it what is specific to your project: `config.yaml`,
+   `project.md`, `tasks/`, `research/`, `local/`, and `repos/` if you want the clones inside it
+   (or leave them where they are and give each repository an absolute `path:`).
+3. `factory create project <name> --dir <directory>`: it sees the `config.yaml`, keeps it, links the
+   skill, adds the approval rules and registers the project.
+4. `git worktree prune` in each moved clone, and check with `factory --project <name> list worktrees <ticket>`.
+
+Nothing is rewritten for you; this has been checked for the adoption step only.
+
+## Repository paths
+
+A repository's `path:` is relative to the project directory (default `repos/<name>`), so a project
+directory holds all its repositories and worktrees. An absolute `path:` points at a clone that
+already exists elsewhere.

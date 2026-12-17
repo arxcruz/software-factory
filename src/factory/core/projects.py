@@ -1,0 +1,173 @@
+"""Projects: create one, register it, list them.
+
+A project is a directory (config.yaml, project.md, jobs/, repos/, ...) named in
+`~/.config/software-factory/projects.yaml`. See docs/projects.md.
+"""
+import os
+import re
+import sys
+from pathlib import Path
+
+from factory.core import paths, project_config, setup
+from factory.errors import FactoryError, UsageError
+
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+
+def default_dir(name):
+    """Where a project goes when no directory is given."""
+    home = os.environ.get("FACTORY_PROJECTS_HOME") or Path.home() / ".software-factory" / "projects"
+    return Path(home) / name
+
+
+def check_name(name):
+    if not NAME.match(name or ""):
+        raise UsageError("project names are letters, digits, '_' and '-', starting with a letter or digit")
+
+
+def register(name, folder):
+    """Add `name` to the registry, keeping everything else in the file. Two
+    creations at once (two tabs of the hub, or the hub and the command line)
+    each keep their entry: the read and the write happen under a lock."""
+    import fcntl
+    file = paths.projects_file()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    with open(file.with_name(file.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _register(name, folder, file)
+
+
+def _register(name, folder, file):
+    import tempfile
+    import yaml
+    data = {}
+    if file.is_file():
+        try:
+            data = yaml.safe_load(file.read_text()) or {}
+        except yaml.YAMLError as e:
+            raise FactoryError(f"{file} is not valid YAML: {e}")
+        if not isinstance(data, dict):
+            raise FactoryError(f"{file}: expected a mapping with a 'projects' section")
+    entries = data.get("projects")
+    if not isinstance(entries, dict):
+        entries = {}
+    entries[name] = str(folder)
+    data["projects"] = entries
+    fd, tmp = tempfile.mkstemp(dir=file.parent, prefix=file.name + ".", suffix=".tmp")
+    with os.fdopen(fd, "w") as out:
+        out.write("# software-factory projects: name -> directory\n" + yaml.safe_dump(data, sort_keys=False))
+    os.replace(tmp, file)
+
+
+def _read_answers(file):
+    import yaml
+    path = Path(file)
+    if not path.is_file():
+        raise FactoryError(f"no such file: {file}")
+    try:
+        data = yaml.safe_load(path.read_text())  # JSON is YAML
+    except yaml.YAMLError as e:
+        raise FactoryError(f"{file} is not valid YAML or JSON: {e}")
+    if not isinstance(data, dict):
+        raise FactoryError(f"{file}: expected a mapping of answers")
+    return data
+
+
+def used_ports():
+    """The dashboard ports the registered projects are configured for."""
+    from factory import config
+    ports = set()
+    for _, folder, state in listing():
+        if not state:
+            try:
+                ports.add(int(config.load(folder / "config.yaml")["project"].get("dashboard_port") or 8765))
+            except Exception:  # a project with a broken config must not stop another from being made
+                continue
+    return ports
+
+
+def next_port(start=8765):
+    """The first dashboard port from `start` that no registered project uses."""
+    taken = used_ports()
+    port = start
+    while port in taken:
+        port += 1
+    return port
+
+
+def create(name, directory=None, answers_file=None, interactive=False, say=print, answers=None):
+    """Make the project's directory, its config.yaml (from answers, an answers
+    file, the interview, or the one already there), the skill link and the
+    approval rules, and register it. Returns the directory.
+
+    A project that does not say which dashboard port it wants gets the first
+    one no other project uses, so their boards can run side by side."""
+    check_name(name)
+    known = paths.registered_projects()
+    if name in known:
+        raise FactoryError(f"project {name} already exists: {known[name]}")
+    folder = Path(directory).expanduser() if directory else default_dir(name)
+    folder = folder.resolve() if folder.is_absolute() else (Path.cwd() / folder).resolve()
+    if folder.exists() and not folder.is_dir():
+        raise FactoryError(f"{folder} is not a directory")
+    if folder == paths.ENGINE.resolve():
+        raise FactoryError("the engine's own directory is not a project directory (use a separate one)")
+    for other, where in known.items():
+        if where.resolve() == folder:
+            raise FactoryError(f"{folder} is already the project {other}")
+    if answers_file:
+        answers = _read_answers(answers_file)
+    config = folder / "config.yaml"
+    if not config.is_file() and answers is None and not interactive:
+        raise FactoryError("no terminal to ask on: pass --answers <file> (JSON or YAML)")
+    # what this call makes, to take away again if it fails: the folders that did not exist and the
+    # entries that were not in a folder that did
+    top = folder
+    while not top.exists() and not top.parent.exists():
+        top = top.parent
+    existed = {p.name for p in folder.iterdir()} if folder.exists() else None
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        if config.is_file():
+            say("config.yaml exists: using it")
+        elif answers is not None:
+            answers = dict(answers)
+            answers["project"] = dict(answers.get("project") or {})
+            answers["project"].setdefault("name", name)
+            answers["project"].setdefault("dashboard_port", next_port())
+            project_config.write(config, project_config.build_config(answers), say)
+        else:
+            from factory import setup_wizard
+            try:
+                setup_wizard.do_configure(config, name, next_port())
+            except SystemExit as e:
+                raise FactoryError(str(e.code))
+        setup.link_skill(say, folder, paths.ENGINE)
+        setup.add_deny_rules(folder)
+        register(name, folder)
+    except BaseException:
+        import shutil
+        if existed is None:
+            shutil.rmtree(top, ignore_errors=True)
+        else:
+            for entry in folder.iterdir():
+                if entry.name not in existed:
+                    shutil.rmtree(entry, ignore_errors=True) if entry.is_dir() and not entry.is_symlink() \
+                        else entry.unlink()
+        raise
+    say(f"project {name}: {folder}\nnext: factory --project {name} clone")
+    return folder
+
+
+def listing():
+    """[(name, directory, state)] of the registered projects; state is "" or what is wrong."""
+    rows = []
+    for name, folder in sorted(paths.registered_projects().items()):
+        if not folder.is_dir():
+            state = "directory is missing"
+        elif not (folder / "config.yaml").is_file():
+            state = "no config.yaml"
+        else:
+            state = ""
+        rows.append((name, folder, state))
+    return rows

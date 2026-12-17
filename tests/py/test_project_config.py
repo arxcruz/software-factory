@@ -1,0 +1,182 @@
+"""answers in, config.yaml out: the core the interview and the board share."""
+import pytest
+import yaml
+
+from factory import setup_wizard
+from factory.core import project_config as pc
+
+FULL = {
+    "project": {"name": "Demo", "owner": "alice", "dashboard_port": 9000},
+    "prefixes": {"label": "lbl", "branch": "br/"},
+    "tracker": {"type": "jira", "project": "ABC", "credentials": "~/creds.env"},
+    "ci": {"type": "zuul", "bot": "zuul-bot", "api": "https://zuul.example/api", "tenant": "t1",
+           "log_downloader": "local/dl"},
+    "policy": {"push": "never"},
+    "profiles": {"default": "work", "allowed": "work, oc"},
+    "scheduler": {"enabled": True, "interval_minutes": 10},
+    "repos": [
+        {"name": "app", "origin": "git@gitlab.example.com:alice/app.git",
+         "upstream": "git@gitlab.example.com:team/app.git", "default_branch": "develop",
+         "checks": "tox -e linters, tox -e docs", "flags": "never-merge"},
+        {"name": "docs", "origin": "https://github.com/team/docs.git", "flags": ["context-only"]},
+    ],
+}
+
+
+def test_happy_full_answers_make_the_config():
+    data = pc.build_config(FULL)
+    assert list(data) == ["project", "prefixes", "tracker", "ci", "profiles", "scheduler", "policy", "repos"]
+    assert data["project"] == {"name": "Demo", "owner": "alice", "dashboard_port": 9000}
+    assert data["profiles"] == {"default": "work", "allowed": ["work", "oc"]}
+    assert data["policy"]["push"] == "never" and data["policy"]["open_mr"] == "ask"
+    app, docs = data["repos"]
+    assert app["forge"] == "gitlab" and app["host"] == "gitlab.example.com"
+    assert app["checks"] == ["tox -e linters", "tox -e docs"] and app["flags"] == ["never-merge"]
+    assert docs["forge"] == "github" and docs["default_branch"] == "main" and "path" not in docs
+
+
+def test_happy_the_same_answers_make_the_same_file():
+    assert pc.render(pc.build_config(FULL)) == pc.render(pc.build_config(dict(FULL)))
+
+
+def test_happy_the_file_reads_back_into_the_same_settings(tmp_path):
+    path = tmp_path / "config.yaml"
+    pc.write(path, pc.build_config(FULL), say=lambda s: None)
+    from factory import config
+    cfg = config.load(path)
+    assert cfg["tracker"]["project"] == "ABC" and cfg["repos"][0]["name"] == "app"
+    assert cfg["policy"]["push"] == "never"
+    assert (tmp_path / "project.md").read_text() == pc.PROJECT_MD
+
+
+def test_happy_the_smallest_answers_work():
+    data = pc.build_config({"project": {"name": "x"}})
+    assert data["tracker"] == {"type": "local", "dir": "tasks"} and data["ci"] == {"type": "none"}
+    assert data["repos"] == [] and "profiles" not in data
+    assert data["policy"]["new_task"] == "show" and data["policy"]["log_download"] == "auto"
+
+
+def test_happy_the_scheduler_is_off_unless_asked_for():
+    """Unattended work spends agent usage and applies the auto policy while the owner is away."""
+    assert pc.build_config({"project": {"name": "x"}})["scheduler"] == {"enabled": False, "interval_minutes": 15}
+    on = pc.build_config({"project": {"name": "x"}, "scheduler": {"enabled": True, "interval_minutes": 5}})
+    assert on["scheduler"] == {"enabled": True, "interval_minutes": 5}
+
+
+def test_happy_empty_prefixes_stay_empty():
+    data = pc.build_config({"project": {"name": "x"}, "prefixes": {"label": "", "branch": ""}})
+    assert data["prefixes"] == {"label": "", "branch": ""}
+
+
+def test_happy_ci_for_the_forges_is_just_its_type():
+    data = pc.build_config({"project": {"name": "x"}, "ci": {"type": "github-actions", "bot": "left over"}})
+    assert data["ci"] == {"type": "github-actions"}
+
+
+def test_happy_runner_and_old_factory_issues_are_kept():
+    data = pc.build_config({"project": {"name": "x"}, "runner": {"timeout": 60},
+                            "factory_issues": {"repo": "a/b"}})
+    assert data["runner"] == {"timeout": 60} and data["factory_issues"] == {"repo": "a/b"}
+
+
+def test_happy_a_repo_with_its_own_path_keeps_it():
+    data = pc.build_config({"project": {"name": "x"}, "repos": [{"name": "app", "path": "/abs/app"}]})
+    assert data["repos"][0]["path"] == "/abs/app"
+
+
+@pytest.mark.parametrize("answers,fragment", [
+    ({}, "project.name: required"),
+    ({"project": {"name": "x", "dashboard_port": "abc"}}, "dashboard_port"),
+    ({"project": {"name": "x", "dashboard_port": 70000}}, "is not a port"),
+    ({"project": {"name": "x"}, "tracker": {"type": "trello"}}, "tracker.type"),
+    ({"project": {"name": "x"}, "tracker": {"type": "jira"}}, "tracker.project: required"),
+    ({"project": {"name": "x"}, "tracker": {"type": "github"}}, "tracker.repo"),
+    ({"project": {"name": "x"}, "ci": {"type": "jenkins"}}, "ci.type"),
+    ({"project": {"name": "x"}, "policy": {"push": "sometimes"}}, "policy.push"),
+    ({"project": {"name": "x"}, "policy": {"log_download": "ask"}}, "policy.log_download"),
+    ({"project": {"name": "x"}, "policy": {"new_task": "later"}}, "policy.new_task"),
+    ({"project": {"name": "x"}, "scheduler": {"interval_minutes": 0}}, "interval_minutes"),
+    ({"project": {"name": "x"}, "repos": [{"name": "bad name"}]}, "repos[0] (bad name): name must be"),
+    ({"project": {"name": "x"}, "repos": [{"name": "a"}, {"name": "a"}]}, "name is used twice"),
+    ({"project": {"name": "x"}, "repos": [{"name": "a", "flags": "sometimes"}]}, "flag 'sometimes'"),
+])
+def test_error_bad_answers_are_refused_with_the_reason(answers, fragment):
+    with pytest.raises(pc.InvalidAnswers) as e:
+        pc.build_config(answers)
+    assert any(fragment in p for p in e.value.problems) and fragment in str(e.value)
+
+
+def test_error_every_problem_is_listed_at_once():
+    with pytest.raises(pc.InvalidAnswers) as e:
+        pc.build_config({"tracker": {"type": "trello"}, "ci": {"type": "jenkins"}})
+    assert len(e.value.problems) == 3 and e.value.code == 1
+
+
+def test_write_keeps_a_backup_of_an_older_file(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text("old: true\n")
+    said = []
+    pc.write(path, pc.build_config({"project": {"name": "x"}}), say=said.append)
+    assert list(tmp_path.glob("config.yaml.bak-*"))[0].read_text() == "old: true\n"
+    assert said[0].startswith("backup: ") and yaml.safe_load(path.read_text())["project"]["name"] == "x"
+
+
+# ---- the interview: the same file as the answers it collects ---------------
+
+def scripted(monkeypatch, lines):
+    it = iter(lines)
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(it, ""))
+
+
+def test_happy_the_interview_makes_what_its_answers_make(monkeypatch, tmp_path, capsys):
+    scripted(monkeypatch, [
+        "Demo", "alice", "9000", "lbl", "br/", "jira", "ABC", "~/creds.env", "zuul", "zuul-bot",
+        "https://zuul.example/api", "t1", "local/dl",
+        "auto", "ask", "never", "ask", "auto", "ask", "ask", "never", "ask", "ask", "ask", "ask", "ask", "auto",
+        "auto", "show", "work", "work,oc", "yes", "10",
+        "app", "git@gitlab.example.com:alice/app.git", "git@gitlab.example.com:team/app.git", "develop",
+        "tox -e linters, tox -e docs", "never-merge",
+        "docs", "https://github.com/team/docs.git", "", "", "", "context-only", ""])
+    path = tmp_path / "config.yaml"
+    setup_wizard.do_configure(path)
+    expected = pc.build_config(FULL)
+    assert path.read_text() == pc.render(expected)
+    assert "wrote" in capsys.readouterr().out
+
+
+def test_happy_running_the_interview_again_with_enter_changes_nothing(monkeypatch, tmp_path):
+    path = tmp_path / "config.yaml"
+    pc.write(path, pc.build_config(FULL), say=lambda s: None)
+    before = path.read_text()
+    scripted(monkeypatch, [])
+    setup_wizard.do_configure(path)
+    assert path.read_text() == before
+
+
+def test_happy_the_interview_asks_again_for_a_missing_required_answer(monkeypatch, tmp_path, capsys):
+    scripted(monkeypatch, ["x", "", "", "", "", "github", "", "acme/issues"])
+    answers = None
+
+    def stop(path):
+        nonlocal answers
+        answers = setup_wizard.interview(path)
+    stop(tmp_path / "config.yaml")
+    assert answers["tracker"]["repo"] == "acme/issues"
+    assert "an answer is needed" in capsys.readouterr().out
+
+
+def test_happy_a_blank_interview_writes_a_usable_config(monkeypatch, tmp_path):
+    scripted(monkeypatch, [])
+    path = tmp_path / "proj" / "config.yaml"
+    path.parent.mkdir()
+    setup_wizard.do_configure(path)
+    data = yaml.safe_load(path.read_text())
+    assert data["project"]["name"] == "proj" and data["tracker"]["type"] == "local"
+    assert data["policy"]["push"] == "ask"
+
+
+def test_error_an_interview_that_ends_with_bad_answers_stops(monkeypatch, tmp_path):
+    monkeypatch.setattr(setup_wizard, "interview", lambda path, name=None, port=None: {"tracker": {"type": "trello"}})
+    with pytest.raises(SystemExit) as e:
+        setup_wizard.do_configure(tmp_path / "config.yaml")
+    assert "invalid answers" in str(e.value) and not (tmp_path / "config.yaml").exists()

@@ -31,6 +31,17 @@ pushes it to your fork, each time you run it. The board's **refresh repos**
 button does the same. Set `policy.sync_fork: never` to update without
 pushing.
 
+## More than one project
+
+The engine can serve several projects, each in its own directory with its own `config.yaml`.
+Create one with `factory create project <name> --dir <directory>` (it asks the same questions as
+`factory setup` does for a single clone), list them with `factory list projects`, and see
+[docs/projects.md](docs/projects.md) for how the factory chooses one
+(`factory --project <name>`, `FACTORY_PROJECT`, or the directory you are in).
+
+The hub, `factory serve --hub`, lists the projects, starts and stops each one's board and has a
+form for a new project.
+
 ## Tasks
 
 `tracker.type` in `config.yaml`:

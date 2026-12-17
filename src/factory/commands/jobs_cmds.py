@@ -2,7 +2,7 @@
 from factory.core import paths, state
 from factory.registry import add_object, command, verb
 
-verb("create", "Create a job or an agent profile.")
+verb("create", "Create a job, a project or an agent profile.")
 verb("show", "Show a job, the pack, or a layered prompt.")
 
 
