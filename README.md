@@ -9,8 +9,13 @@ local web board. It never merges anything.
 - **CI** results from Zuul, GitHub Actions or GitLab CI
 - **Agents**: Claude Code or opencode, with one or more accounts
 
-One clone is one project. Everything specific to your project stays in
-files that git ignores.
+One install can serve several projects. The clone you are reading is the
+**engine** (code, agents, schemas); a **project** is a directory of its own
+holding what is specific to it: its `config.yaml`, `project.md`, `jobs/`,
+`repos/`, `tasks/` and the like, all ignored by git. A project is the group of
+repositories that must work together, one or many. See
+[docs/projects.md](docs/projects.md). A single clone that keeps its own
+`config.yaml` works as before.
 
 ## How a task flows
 
@@ -72,7 +77,7 @@ See [INSTALL.md](INSTALL.md).
 |---|---|
 | `bin/factory`, `src/factory/` | the `factory` command and everything behind it: the runner, the agent and tracker adapters, the checks, submission and CI polling (see [docs/cli.md](docs/cli.md)) |
 | `dashboard/` | the web board |
-| `docs/` | the command list, how projects are chosen ([projects.md](docs/projects.md)) |
+| `docs/` | the command list, projects and the hub ([projects.md](docs/projects.md)), running agents in a sandbox ([sandbox.md](docs/sandbox.md)) |
 | `bin/*.sh`, `bootstrap.sh` | the old script names, each a few lines that call `factory`; they stay so settings and notes that name them keep working |
 | `agents/` | each agent: `agent.yaml` (what it is) and `prompt.md` (what it is told) |
 | `schemas/` | job state and refinement file formats |

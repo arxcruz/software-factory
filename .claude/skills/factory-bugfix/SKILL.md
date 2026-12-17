@@ -5,6 +5,11 @@ description: Work a factory-internal bug from its issue (GitHub or GitLab) on th
 
 # bugfix — fixing the factory itself
 
+> `factory/bin/factory` below is the engine's `bin/factory`. In a project made with
+> `factory create project` there is no `factory/` folder next to this skill: use the full path of
+> the engine clone's `bin/factory` instead. It works on the project whose directory you are in, or
+> the one named with `--project <name>`.
+
 Usage: `/factory-bugfix <N>` where N is an issue on the factory's issue
 repository (`factory/bin/factory get factory_issues.repo`, with `.type` and
 `.host`; engine-level, set once per machine) labeled `factory-bug` or

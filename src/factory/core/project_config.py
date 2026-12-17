@@ -172,7 +172,8 @@ def _profiles(problems, answers):
 
 def _scheduler(problems, answers):
     sch = answers.get("scheduler") or {}
-    return {"enabled": bool(sch.get("enabled", True)),
+    # unattended work is opt-in, as in the interview
+    return {"enabled": bool(sch.get("enabled", False)),
             "interval_minutes": _whole(problems, "scheduler.interval_minutes", sch.get("interval_minutes"), 15)}
 
 

@@ -1,0 +1,56 @@
+# Running agents in a sandbox
+
+Planned, not built: issue #13. This page is the design brief and says what the factory already
+guarantees and what still stands in the way. A sandbox such as NVIDIA OpenShell would hold the
+**agent process** only. The factory itself (the orchestrator) stays on the host.
+
+## The split
+
+| Part | Where | Why |
+|---|---|---|
+| The orchestrator: `factory`, the runner, the board, the hub | host | it holds the credentials (forge and tracker logins, Kerberos, profiles) and does everything that leaves the machine: push, merge request, comment, label, transition |
+| The agent: Claude Code or opencode, started by `runner.run_agent` | sandbox | it only reads, or edits files in a job's worktree, and **proposes**; it cannot push or post |
+
+The factory already works this way: an agent has no way to push, and each proposal is carried out
+under the `auto` / `ask` / `never` policy. `FACTORY_AGENT` is set in every agent's environment and
+the owner-only `decide` command refuses to run for it (see CONTRIBUTING.md). A sandbox adds a wall
+around what the agent can reach; it does not replace these rules.
+
+## What a sandbox would mount
+
+- the **project directory**, writable: `config.yaml`, `project.md`, `jobs/`, `repos/`, `research/`
+- the **engine**, read-only: code, `agents/`, `schemas/`
+- the agent's **profile** (its account and model), injected for the run and not stored in the project
+- repositories whose `path:` points outside the project directory (see docs/projects.md), if the job uses them
+
+It would **not** get: the owner's `gh` / `glab` logins, Kerberos tickets, the rest of the home
+directory, other projects' directories, or `~/.config/software-factory/`.
+
+## Network
+
+The agent needs its provider's API and, to read a task or a merge request through a fetch the
+factory has already made, nothing else: the factory fetches tracker, forge and CI data on the host
+and hands the agent files. So the allow list for the agent is the provider's API only. The
+orchestrator needs the tracker, the forge hosts and the CI API of the project.
+
+## What stands in the way today
+
+- **`state.json` holds absolute paths.** A job's repositories record their worktree path
+  (`schemas/state.schema.json`, `repos[].path`). A project directory mounted at a different path
+  inside the sandbox would see wrong paths. They would have to be stored relative to the project.
+- **`agent.env` is read from the engine directory** when a project has no `profiles:` section. With
+  profiles, the account lives in `~/.config/software-factory/profiles/`, outside the project; that
+  is the arrangement to keep.
+- **Read-only agents are given a list of folders to read** (other jobs, every clone: see
+  `runner.read_dirs`), as absolute host paths.
+- **The agent is started in one place** (`runner.run_agent`), which is where a sandbox launcher
+  would plug in. Nothing chooses a launcher yet.
+- **The board and the hub write into the project** (pid files, logs under `dashboard/`) and the hub
+  into `~/.config/software-factory/hub/`; they are orchestrator parts and stay outside the sandbox.
+
+## Order of work
+
+1. Make a project relocatable: relative worktree paths in `state.json`, no host paths in `config.yaml`.
+2. A launcher interface behind `run_agent`, with the current direct start as the default.
+3. A first sandboxed run of the build agent; check the approval guard still holds (the tests in
+   `tests/py/test_project_guard.py` must pass unchanged).

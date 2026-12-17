@@ -31,7 +31,7 @@ def targets(given):
     found = [paths.factory_dir()]
     if paths.config_file().is_file():
         for name in config.repo_names():
-            found.append(paths.factory_dir() / config.repo_field(name, "path"))
+            found.append(paths.repo_dir(name))
     return found
 
 

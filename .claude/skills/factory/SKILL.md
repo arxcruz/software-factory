@@ -5,6 +5,11 @@ description: Drive the software factory from a Claude session with the same runn
 
 # software-factory (session wrapper)
 
+> `factory/bin/factory` below is the engine's `bin/factory`. In a project made with
+> `factory create project` there is no `factory/` folder next to this skill: use the full path of
+> the engine clone's `bin/factory` instead. It works on the project whose directory you are in, or
+> the one named with `--project <name>`.
+
 The pipeline lives in the `factory` command (`factory/bin/factory`). You run it and report what
 happened. You do not implement, push, comment or merge yourself.
 

@@ -24,12 +24,12 @@ def _update_clone(clone, base):
 
 def create(ticket, repo):
     """Make sure the repo's worktree exists for the job. Returns (path, created)."""
-    src = paths.repos_dir() / repo
+    src = paths.repo_dir(repo)
     branch = config.branch_for(ticket)
     base = config.repo_field(repo, "default_branch", "main")
     wt = worktree_path(ticket, repo)
     if not (src / ".git").is_dir():
-        raise FactoryError(f"repo {repo} not found in {paths.repos_dir()} — run factory clone {repo} first")
+        raise FactoryError(f"repo {repo} not found in {src} — run factory clone {repo} first")
     if wt.is_dir():
         return wt, False
     _update_clone(src, base)
@@ -56,5 +56,5 @@ def remove(ticket, repo):
     wt = worktree_path(ticket, repo)
     if not wt.is_dir():
         raise FactoryError("no such worktree")
-    gitx.git(paths.repos_dir() / repo, "worktree", "remove", "--force", wt)
+    gitx.git(paths.repo_dir(repo), "worktree", "remove", "--force", wt)
     return wt

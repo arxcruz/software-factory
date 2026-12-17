@@ -5,6 +5,11 @@ description: Report a factory problem or improvement — interview the owner, wr
 
 # bug — report a factory problem or improvement
 
+> `factory/bin/factory` below is the engine's `bin/factory`. In a project made with
+> `factory create project` there is no `factory/` folder next to this skill: use the full path of
+> the engine clone's `bin/factory` instead. It works on the project whose directory you are in, or
+> the one named with `--project <name>`.
+
 Usage: `/factory-bug <description>` — the user describes something wrong with,
 or missing from, the factory itself (scripts, dashboard, skill, agents,
 workflow). This skill turns that report into a speced issue that

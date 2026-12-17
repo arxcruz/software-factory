@@ -56,6 +56,13 @@ def test_happy_the_smallest_answers_work():
     assert data["policy"]["new_task"] == "show" and data["policy"]["log_download"] == "auto"
 
 
+def test_happy_the_scheduler_is_off_unless_asked_for():
+    """Unattended work spends agent usage and applies the auto policy while the owner is away."""
+    assert pc.build_config({"project": {"name": "x"}})["scheduler"] == {"enabled": False, "interval_minutes": 15}
+    on = pc.build_config({"project": {"name": "x"}, "scheduler": {"enabled": True, "interval_minutes": 5}})
+    assert on["scheduler"] == {"enabled": True, "interval_minutes": 5}
+
+
 def test_happy_empty_prefixes_stay_empty():
     data = pc.build_config({"project": {"name": "x"}, "prefixes": {"label": "", "branch": ""}})
     assert data["prefixes"] == {"label": "", "branch": ""}
