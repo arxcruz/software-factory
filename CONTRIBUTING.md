@@ -34,6 +34,15 @@ real agent or real `config.yaml` is needed or touched.
   (`factory list jobs`).
 - Error messages are printed as they are, with exit code 1 (runtime), 2 (usage) or 3 (not approved).
 
+## Changing what a project's `config.yaml` can hold
+
+The file is made in one place: `build_config(answers)` in `src/factory/core/project_config.py`
+checks the answers and returns the config; `render` and `write` put it on disk. The terminal
+interview (`factory.setup_wizard`) only collects answers, and anything else that sets a project
+up (the board's form) must do the same, so the same answers always make the same file. A new
+setting goes into `build_config`, its test in `tests/py/test_project_config.py`, and
+`config.yaml.example`.
+
 ## Ground rules
 
 - Keep behavior changes separate from refactors.
