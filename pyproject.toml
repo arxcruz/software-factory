@@ -37,6 +37,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests/py"]
 addopts = "-q"
+markers = ["real_clone: creating a project really clones its repos"]
 
 [tool.coverage.run]
 source = ["factory"]

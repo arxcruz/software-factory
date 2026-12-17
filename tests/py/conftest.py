@@ -323,3 +323,13 @@ def executed(monkeypatch):
         return 0
     monkeypatch.setattr(runner, "execute", fake)
     return calls
+
+
+@pytest.fixture(autouse=True)
+def no_real_clones(monkeypatch, request):
+    """Creating a project clones its repos. Most tests name made-up origins, so they skip the
+    clone; tests that mean it (marked `real_clone`) get the real step."""
+    if request.node.get_closest_marker("real_clone"):
+        return
+    from factory.core import projects
+    monkeypatch.setattr(projects, "clone_repos", lambda folder, say: [])

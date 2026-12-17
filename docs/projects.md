@@ -66,6 +66,11 @@ the project's name defaults to the name given on the command line:
 
 Bad answers are refused with every problem listed, and nothing is created.
 
+Creating a project also **clones every repository** in `repos:` (into `repos/<name>`, or its
+`path:`). A repository that cannot be cloned (wrong address, no access, does not exist) refuses the
+whole creation with git's reason, and nothing is left behind. A project with no repositories has
+nothing to clone. Later, `factory clone` brings the clones up to date.
+
 `factory setup` prepares the engine only (its venv, and a warning for each of git, `gh`/`glab` and
 Claude Code/opencode that is missing). A single clone that is its own project keeps its config and
 links as before; with projects registered, `setup` run outside one just points at `create project`,
