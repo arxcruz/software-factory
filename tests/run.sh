@@ -2592,7 +2592,7 @@ esac
 EOF
 chmod +x "$TR/stubs/gh"; export TRK_CALLS="$TR/calls"; : > "$TRK_CALLS"
 t "github: waiting issues without pull requests, one entry each"
-  got=$(PATH="$TR/stubs:$PATH" tk "$TR/gh.yaml" '[(x["ticket"], x["matched"]) for x in tracker._forge_todos(cfg)]')
+  got=$(PATH="$TR/stubs:$PATH" tk "$TR/gh.yaml" '[(x["ticket"], x["matched"]) for x in tracker.todos(cfg)]')
   assert_eq "[('issue-7', 'assigned'), ('issue-9', 'labeled')]" "$got" "todos" && ok || :
 t "github: reads an issue, comments, labels, links"
   got=$(PATH="$TR/stubs:$PATH" tk "$TR/gh.yaml" '(lambda t: (t["assigned_to_me"], "fix it" in t["markdown"], "**bob**" in t["markdown"], tracker.url_template(cfg)))(tracker.task(cfg, "issue-7"))')
