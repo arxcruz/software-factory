@@ -238,7 +238,7 @@ button:disabled { opacity:.5; cursor:default; }
 .chip.running { color:var(--ok); border-color:var(--ok); } .chip.busy, .chip.problem { color:var(--bad); border-color:var(--bad); }
 .empty { color:var(--mute); text-align:center; padding:32px 0; }
 form { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
-form[hidden] { display:none; }
+[hidden] { display:none !important; }   /* a class that sets display (.row) must not show a hidden field */
 label { display:block; font-size:13px; color:var(--mute); margin:10px 0 3px; }
 input, select { font:inherit; width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); }
 .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .repo { display:grid; grid-template-columns:1fr 2fr 1fr; gap:8px; margin-bottom:6px; }

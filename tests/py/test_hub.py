@@ -360,3 +360,10 @@ def test_happy_a_broken_config_does_not_stop_a_new_project(box):
     (box.root / "a" / "config.yaml").write_text("project: [unclosed\n")
     projects.create("b", str(box.root / "b"), answers={}, say=lambda s: None)
     assert yaml.safe_load((box.root / "b" / "config.yaml").read_text())["project"]["dashboard_port"] == 8765
+
+
+def test_happy_a_hidden_field_stays_hidden_whatever_its_class_sets(server):
+    """Found in a browser: `.row {display:grid}` beat the hidden attribute, so the Zuul fields always showed."""
+    text = call(server, "/")[1]
+    assert "[hidden] { display:none !important; }" in text
+    assert 'id="c-zuul" hidden class="row"' in text   # the case that needs the rule
