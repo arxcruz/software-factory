@@ -152,3 +152,36 @@ def test_happy_the_agents_may_read_every_clone_wherever_it_is(box):
     assert p.returncode == 0, p.stderr
     shown = [Path(x).resolve() for x in json.loads(p.stdout)]
     assert outside.resolve() in shown and (folder / "repos").resolve() in shown
+
+
+def test_happy_a_jobs_own_files_hold_no_host_path_so_the_project_can_move(cli, box):
+    """What a sandbox that mounts the project somewhere else relies on (docs/sandbox.md)."""
+    folder = project(box, "work", {"app": {"remote": remote_with(box, "app")}})
+    assert run(cli, "work", "clone").rc == 0
+    job(cli, box, "work")
+    assert run(cli, "work", "checkout", "T-1", "app").rc == 0
+    job_dir = folder / "jobs" / "T-1"
+    holding = [str(p.relative_to(job_dir)) for p in job_dir.rglob("*")
+               if p.is_file() and "worktrees" not in p.parts and str(box.root) in p.read_text(errors="ignore")]
+    assert holding == []
+
+
+def test_happy_after_the_project_moves_the_factory_finds_its_worktrees_and_git_is_repaired(cli, box):
+    """Only git's own worktree files hold host paths; `git worktree repair` rewrites them."""
+    folder = project(box, "work", {"app": {"remote": remote_with(box, "app")}})
+    assert run(cli, "work", "clone").rc == 0
+    job(cli, box, "work")
+    assert run(cli, "work", "checkout", "T-1", "app").rc == 0
+    moved = box.root / "elsewhere" / "work"
+    moved.parent.mkdir()
+    folder.rename(moved)
+    box.registry["work"] = str(moved)
+    Path(box.env["FACTORY_PROJECTS_FILE"]).write_text(yaml.safe_dump({"projects": box.registry}))
+    # the factory finds the worktree by where it should be, but git cannot read it yet: no branch
+    assert run(cli, "work", "list", "worktrees", "T-1").out.splitlines() == ["app  branch=  dirty-files=0"]
+    wt = moved / "jobs" / "T-1" / "worktrees" / "app"
+    with pytest.raises(Exception):
+        git("status", cwd=wt)  # git still points at the old place
+    git("worktree", "repair", wt, cwd=moved / "repos" / "app")
+    assert git("branch", "--show-current", cwd=wt) == "factory/T-1"
+    assert run(cli, "work", "list", "worktrees", "T-1").out.splitlines() == ["app  branch=factory/T-1  dirty-files=0"]
