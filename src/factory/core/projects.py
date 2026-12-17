@@ -62,10 +62,35 @@ def _read_answers(file):
     return data
 
 
-def create(name, directory=None, answers_file=None, interactive=False, say=print):
-    """Make the project's directory, its config.yaml (from an answers file, or
-    the interview, or the one already there), the skill link and the approval
-    rules, and register it. Returns the directory."""
+def used_ports():
+    """The dashboard ports the registered projects are configured for."""
+    from factory import config
+    ports = set()
+    for _, folder, state in listing():
+        if not state:
+            try:
+                ports.add(int(config.load(folder / "config.yaml")["project"].get("dashboard_port") or 8765))
+            except Exception:  # a project with a broken config must not stop another from being made
+                continue
+    return ports
+
+
+def next_port(start=8765):
+    """The first dashboard port from `start` that no registered project uses."""
+    taken = used_ports()
+    port = start
+    while port in taken:
+        port += 1
+    return port
+
+
+def create(name, directory=None, answers_file=None, interactive=False, say=print, answers=None):
+    """Make the project's directory, its config.yaml (from answers, an answers
+    file, the interview, or the one already there), the skill link and the
+    approval rules, and register it. Returns the directory.
+
+    A project that does not say which dashboard port it wants gets the first
+    one no other project uses, so their boards can run side by side."""
     check_name(name)
     known = paths.registered_projects()
     if name in known:
@@ -79,7 +104,8 @@ def create(name, directory=None, answers_file=None, interactive=False, say=print
     for other, where in known.items():
         if where.resolve() == folder:
             raise FactoryError(f"{folder} is already the project {other}")
-    answers = _read_answers(answers_file) if answers_file else None
+    if answers_file:
+        answers = _read_answers(answers_file)
     config = folder / "config.yaml"
     if not config.is_file() and answers is None and not interactive:
         raise FactoryError("no terminal to ask on: pass --answers <file> (JSON or YAML)")
@@ -87,14 +113,17 @@ def create(name, directory=None, answers_file=None, interactive=False, say=print
     folder.mkdir(parents=True, exist_ok=True)
     try:
         if config.is_file():
-            say(f"config.yaml exists: using it")
+            say("config.yaml exists: using it")
         elif answers is not None:
-            answers.setdefault("project", {}).setdefault("name", name)
+            answers = dict(answers)
+            answers["project"] = dict(answers.get("project") or {})
+            answers["project"].setdefault("name", name)
+            answers["project"].setdefault("dashboard_port", next_port())
             project_config.write(config, project_config.build_config(answers), say)
         else:
             from factory import setup_wizard
             try:
-                setup_wizard.do_configure(config, name)
+                setup_wizard.do_configure(config, name, next_port())
             except SystemExit as e:
                 raise FactoryError(str(e.code))
         setup.link_skill(say, folder, paths.ENGINE)

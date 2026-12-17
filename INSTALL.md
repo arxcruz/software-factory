@@ -39,6 +39,9 @@ Create one with `factory create project <name> --dir <directory>` (it asks the s
 [docs/projects.md](docs/projects.md) for how the factory chooses one
 (`factory --project <name>`, `FACTORY_PROJECT`, or the directory you are in).
 
+The hub, `factory serve --hub`, lists the projects, starts and stops each one's board and has a
+form for a new project.
+
 ## Tasks
 
 `tracker.type` in `config.yaml`:

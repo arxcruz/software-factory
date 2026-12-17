@@ -174,7 +174,7 @@ def test_error_a_registry_that_is_not_a_mapping(box, monkeypatch):
 def test_error_an_interview_that_cannot_finish_is_reported(box, monkeypatch):
     monkeypatch.setattr(os, "environ", dict(box.env))
     from factory import setup_wizard
-    monkeypatch.setattr(setup_wizard, "interview", lambda path, name=None: {"tracker": {"type": "x"}})
+    monkeypatch.setattr(setup_wizard, "interview", lambda path, name=None, port=None: {"tracker": {"type": "x"}})
     with pytest.raises(Exception) as e:
         projects.create("p", str(box.root / "w"), interactive=True, say=lambda s: None)
     assert "invalid answers" in str(e.value) and not (box.root / "w").exists()

@@ -71,6 +71,30 @@ Claude Code/opencode that is missing). A single clone that is its own project ke
 links as before; with projects registered, `setup` run outside one just points at `create project`,
 and `factory --project <name> setup` repeats the link and rules for that project.
 
+## The hub
+
+`factory serve --hub` (add `--background` to leave it running; `factory stop --hub` stops it) serves
+one page at http://127.0.0.1:8760/ (`FACTORY_HUB_PORT` changes the port) that works without a
+project chosen:
+
+- the registered projects, each with the state of its board: stopped, running (with an `open`
+  button), or busy when its dashboard port is taken by something else, for example another project
+  set to the same port;
+- **start board** and **stop**, which run `factory --project <name> serve --background` and
+  `factory --project <name> stop`, so each project's board keeps its own port, pid file and log in
+  its own directory;
+- **new project**, a form that makes a project like `factory create project --answers`: name, owner,
+  directory, where tasks come from, CI and the repositories. It is checked by the same code as the
+  command line, and every problem is shown at once.
+
+Every project gets the first dashboard port (from 8765) that no other registered project uses, so
+boards can run side by side.
+
+Like a project's board, the hub has no login. It binds 127.0.0.1 only and answers only requests
+whose `Host` and `Origin` are this machine's, so a web page on another site cannot make it create
+projects. A directory typed in the form must be new or empty, inside your home directory and not
+inside the factory's own; to adopt an existing directory use the command line.
+
 ## The registry
 
 `~/.config/software-factory/projects.yaml` (override with `FACTORY_PROJECTS_FILE`) maps names to

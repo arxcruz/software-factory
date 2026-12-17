@@ -73,6 +73,7 @@ from factory import incidents  # noqa: E402
 from factory import lessons  # noqa: E402
 from factory import pack  # noqa: E402
 from factory.core import decisions as board  # noqa: E402
+from factory.core import localonly  # noqa: E402
 from factory.core import refine as refinement  # noqa: E402
 from factory.core import download  # noqa: E402
 from factory.core import refresh as repo_refresh  # noqa: E402
@@ -2065,15 +2066,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _local_request(self, post):
-        """Only the owner's own page may talk to the board. A page on another
-        site (a form post, or DNS rebinding that points its name at 127.0.0.1)
-        carries a Host or Origin that is not this machine's."""
-        host = (self.headers.get("Host") or "").lower()
-        name = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"
-        if name not in ("127.0.0.1", "localhost", "[::1]"):
-            return False
-        origin = self.headers.get("Origin")
-        return not post or origin is None or origin.lower() == f"http://{host}"
+        return localonly.local_request(self.headers, post)
 
     def do_GET(self):
         if not self._local_request(False):
