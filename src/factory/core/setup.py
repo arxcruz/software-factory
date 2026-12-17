@@ -43,7 +43,8 @@ def _env():
 def configure(mode, interactive, say, warn):
     """config.yaml: write it with the wizard, or say how."""
     config = paths.factory_dir() / "config.yaml"
-    venv_python = paths.factory_dir() / ".venv" / "bin" / "python"
+    venv_python = (paths.factory_dir() if paths.project_source()[1] in ("engine", "FACTORY_DIR")
+                   else paths.ENGINE) / ".venv" / "bin" / "python"
     wizard = [str(venv_python), "-m", "factory.setup_wizard"]
     if mode in ("import", "configure"):
         code = proc.stream([*wizard, mode], env=_env())
@@ -59,23 +60,24 @@ def configure(mode, interactive, say, warn):
         warn("no config.yaml — run bin/setup.sh from a terminal")
 
 
-def link_skill(say):
-    claude = workspace() / ".claude"
+def link_skill(say, folder=None, source=None):
+    """Link the /factory skill into <folder>/.claude (default: the workspace)."""
+    claude = (folder or workspace()) / ".claude"
     (claude / "skills").mkdir(parents=True, exist_ok=True)
     (claude / "agents").mkdir(parents=True, exist_ok=True)
     link = claude / "skills" / "factory"
     if link.is_symlink() or link.exists():
         link.unlink()
-    link.symlink_to(paths.factory_dir() / ".claude" / "skills" / "factory")
+    link.symlink_to((source or paths.factory_dir()) / ".claude" / "skills" / "factory")
     for agent in OLD_AGENT_LINKS:  # older installs linked sub-agents that no longer exist
         for name in (agent, f"{agent}.md"):
             (claude / "agents" / name).unlink(missing_ok=True)
     say("linked: /factory skill")
 
 
-def add_deny_rules():
+def add_deny_rules(folder=None):
     """Merge the approval rules into settings.json; never clobber the rest."""
-    path = workspace() / ".claude" / "settings.json"
+    path = (folder or workspace()) / ".claude" / "settings.json"
     settings = {}
     if path.exists():
         try:
@@ -90,10 +92,41 @@ def add_deny_rules():
     path.write_text(json.dumps(settings, indent=2) + "\n")
 
 
+TOOLS = (("git", "git"), ("gh or glab", ("gh", "glab")), ("claude or opencode", ("claude", "opencode")))
+
+
+def check_tools(warn):
+    """Say which of the programs the factory drives are missing (never fatal)."""
+    import shutil
+    for label, names in TOOLS:
+        names = (names,) if isinstance(names, str) else names
+        if not any(shutil.which(n) for n in names):
+            warn(f"missing: {label} (the factory needs it to work on a project)")
+
+
 def run(mode, interactive, say, warn):
-    say(f"workspace: {workspace()}")
-    make_venv(paths.factory_dir() / ".venv", say)
+    """Prepare the engine; then, for a single clone that is its own project,
+    its config, skill link and approval rules as always.
+
+    With projects registered, the engine is prepared for all of them. A project
+    chosen by --project, FACTORY_PROJECT or the current directory is set up
+    too; with none chosen, `factory create project` is the next step."""
+    folder, where = paths.project_source()
+    legacy = where in ("engine", "FACTORY_DIR")
+    venv = (paths.factory_dir() if legacy else paths.ENGINE) / ".venv"
+    if legacy:
+        say(f"workspace: {workspace()}")
+    make_venv(venv, say)
+    check_tools(warn)
+    if where == "engine" and paths.registered_projects():
+        say("done. next: factory create project <name> --dir <directory>")
+        return
     configure(mode, interactive, say, warn)
-    link_skill(say)
-    add_deny_rules()
-    say("done. next: factory clone, then /factory run <TICKET>")
+    if legacy:
+        link_skill(say)
+        add_deny_rules()
+        say("done. next: factory clone, then /factory run <TICKET>")
+    else:
+        link_skill(say, folder, paths.ENGINE)
+        add_deny_rules(folder)
+        say(f"project: {folder}\ndone. next: factory --project {folder.name} clone")

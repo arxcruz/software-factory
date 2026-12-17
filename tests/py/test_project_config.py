@@ -169,7 +169,7 @@ def test_happy_a_blank_interview_writes_a_usable_config(monkeypatch, tmp_path):
 
 
 def test_error_an_interview_that_ends_with_bad_answers_stops(monkeypatch, tmp_path):
-    monkeypatch.setattr(setup_wizard, "interview", lambda path: {"tracker": {"type": "trello"}})
+    monkeypatch.setattr(setup_wizard, "interview", lambda path, name=None: {"tracker": {"type": "trello"}})
     with pytest.raises(SystemExit) as e:
         setup_wizard.do_configure(tmp_path / "config.yaml")
     assert "invalid answers" in str(e.value) and not (tmp_path / "config.yaml").exists()

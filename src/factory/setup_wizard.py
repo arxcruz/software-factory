@@ -80,7 +80,7 @@ def required(prompt, default=""):
         print("  an answer is needed")
 
 
-def interview(path):
+def interview(path, name=None):
     """Ask the owner about the project. Returns the answers for build_config;
     what is already in the config at `path` is each question's default."""
     cfg = config.load(path)
@@ -91,7 +91,7 @@ def interview(path):
     p = cfg["project"]
     folder = path.parent.resolve()
     folder = folder.parent if folder.name == "factory" else folder
-    p["name"] = ask("Project name", p.get("name") or folder.name)
+    p["name"] = ask("Project name", p.get("name") or name or folder.name)
     p["owner"] = ask("Your username on the tracker/forge", p.get("owner", ""))
     p["dashboard_port"] = number("Dashboard port", p.get("dashboard_port", 8765))
     answers["project"] = p
@@ -179,8 +179,8 @@ def interview(path):
     return answers
 
 
-def do_configure(path):
-    answers = interview(path)
+def do_configure(path, name=None):
+    answers = interview(path, name)
     try:
         data = build_config(answers)
     except InvalidAnswers as e:

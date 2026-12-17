@@ -60,6 +60,9 @@ def _project_around(folder):
     return best
 
 
+_chosen = None  # the directory select_project exported, so it is not mistaken for a plain FACTORY_DIR
+
+
 def project_source():
     """(directory, where it came from) for the project this process works on.
 
@@ -67,7 +70,8 @@ def project_source():
     a path), the registered project the current directory is inside, and
     last the engine's own directory, so a single clone keeps working."""
     if os.environ.get("FACTORY_DIR"):
-        return Path(os.environ["FACTORY_DIR"]), "FACTORY_DIR"
+        folder = Path(os.environ["FACTORY_DIR"])
+        return folder, "chosen" if _chosen is not None and folder == _chosen else "FACTORY_DIR"
     if os.environ.get("FACTORY_PROJECT"):
         return find_project(os.environ["FACTORY_PROJECT"]), "FACTORY_PROJECT"
     around = _project_around(Path.cwd())
@@ -91,6 +95,8 @@ def select_project(name=None):
     The choice is exported as FACTORY_DIR. FACTORY_CONFIG, JOBS_DIR and
     RESEARCH_DIR belong to whichever project they were set for, so a chosen
     project drops them rather than mix two projects. Returns the directory."""
+    global _chosen
+    _chosen = None
     if name:
         folder, where = find_project(name), "--project"
     else:
@@ -98,6 +104,7 @@ def select_project(name=None):
         if where in ("FACTORY_DIR", "engine"):
             return folder
     os.environ["FACTORY_DIR"] = str(folder)
+    _chosen = folder
     for stale in ("FACTORY_CONFIG", "JOBS_DIR", "RESEARCH_DIR"):
         os.environ.pop(stale, None)
     return folder

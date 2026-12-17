@@ -1,0 +1,122 @@
+"""Projects: create one, register it, list them.
+
+A project is a directory (config.yaml, project.md, jobs/, repos/, ...) named in
+`~/.config/software-factory/projects.yaml`. See docs/projects.md.
+"""
+import os
+import re
+import sys
+from pathlib import Path
+
+from factory.core import paths, project_config, setup
+from factory.errors import FactoryError, UsageError
+
+NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+
+
+def default_dir(name):
+    """Where a project goes when no directory is given."""
+    home = os.environ.get("FACTORY_PROJECTS_HOME") or Path.home() / ".software-factory" / "projects"
+    return Path(home) / name
+
+
+def check_name(name):
+    if not NAME.match(name or ""):
+        raise UsageError("project names are letters, digits, '_' and '-', starting with a letter or digit")
+
+
+def register(name, folder):
+    """Add `name` to the registry, keeping everything else in the file."""
+    import yaml
+    file = paths.projects_file()
+    data = {}
+    if file.is_file():
+        try:
+            data = yaml.safe_load(file.read_text()) or {}
+        except yaml.YAMLError as e:
+            raise FactoryError(f"{file} is not valid YAML: {e}")
+        if not isinstance(data, dict):
+            raise FactoryError(f"{file}: expected a mapping with a 'projects' section")
+    entries = data.get("projects")
+    if not isinstance(entries, dict):
+        entries = {}
+    entries[name] = str(folder)
+    data["projects"] = entries
+    file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = file.with_name(file.name + ".tmp")
+    tmp.write_text("# software-factory projects: name -> directory\n" + yaml.safe_dump(data, sort_keys=False))
+    os.replace(tmp, file)
+
+
+def _read_answers(file):
+    import yaml
+    path = Path(file)
+    if not path.is_file():
+        raise FactoryError(f"no such file: {file}")
+    try:
+        data = yaml.safe_load(path.read_text())  # JSON is YAML
+    except yaml.YAMLError as e:
+        raise FactoryError(f"{file} is not valid YAML or JSON: {e}")
+    if not isinstance(data, dict):
+        raise FactoryError(f"{file}: expected a mapping of answers")
+    return data
+
+
+def create(name, directory=None, answers_file=None, interactive=False, say=print):
+    """Make the project's directory, its config.yaml (from an answers file, or
+    the interview, or the one already there), the skill link and the approval
+    rules, and register it. Returns the directory."""
+    check_name(name)
+    known = paths.registered_projects()
+    if name in known:
+        raise FactoryError(f"project {name} already exists: {known[name]}")
+    folder = Path(directory).expanduser() if directory else default_dir(name)
+    folder = folder.resolve() if folder.is_absolute() else (Path.cwd() / folder).resolve()
+    if folder.exists() and not folder.is_dir():
+        raise FactoryError(f"{folder} is not a directory")
+    if folder == paths.ENGINE.resolve():
+        raise FactoryError("the engine's own directory is not a project directory (use a separate one)")
+    for other, where in known.items():
+        if where.resolve() == folder:
+            raise FactoryError(f"{folder} is already the project {other}")
+    answers = _read_answers(answers_file) if answers_file else None
+    config = folder / "config.yaml"
+    if not config.is_file() and answers is None and not interactive:
+        raise FactoryError("no terminal to ask on: pass --answers <file> (JSON or YAML)")
+    made = not folder.exists()
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        if config.is_file():
+            say(f"config.yaml exists: using it")
+        elif answers is not None:
+            answers.setdefault("project", {}).setdefault("name", name)
+            project_config.write(config, project_config.build_config(answers), say)
+        else:
+            from factory import setup_wizard
+            try:
+                setup_wizard.do_configure(config, name)
+            except SystemExit as e:
+                raise FactoryError(str(e.code))
+        setup.link_skill(say, folder, paths.ENGINE)
+        setup.add_deny_rules(folder)
+        register(name, folder)
+    except BaseException:
+        if made and not any(folder.iterdir()):
+            folder.rmdir()
+        raise
+    say(f"project {name}: {folder}\nnext: factory --project {name} clone")
+    return folder
+
+
+def listing():
+    """[(name, directory, state)] of the registered projects; state is "" or what is wrong."""
+    rows = []
+    for name, folder in sorted(paths.registered_projects().items()):
+        if not folder.is_dir():
+            state = "directory is missing"
+        elif not (folder / "config.yaml").is_file():
+            state = "no config.yaml"
+        else:
+            state = ""
+        rows.append((name, folder, state))
+    return rows

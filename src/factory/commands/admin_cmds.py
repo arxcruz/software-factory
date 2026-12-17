@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-from factory.core import agent_profiles, config, paths, serve, setup
+from factory.core import agent_profiles, config, paths, projects, serve, setup
 from factory.errors import FactoryError
 from factory.registry import add_object, command, verb
 
@@ -41,11 +41,32 @@ def _setup_args(parser):
                        help="convert an older config.yaml (keeps a backup)")
 
 
-@command("setup", "Install the factory into its workspace: venv, config, skill link, approval rules.",
+@command("setup", "Prepare the engine (venv, tools); for a single clone, also its config, skill link and approval rules.",
          arguments=_setup_args)
 def setup_cmd(args):
     mode = "import" if args.import_ else "configure" if args.configure else ""
     setup.run(mode, sys.stdin.isatty(), lambda s: print(s), lambda s: print(s, file=sys.stderr))
+
+
+# ---- projects ---------------------------------------------------------------------------
+
+def _project_args(parser):
+    parser.add_argument("name", help="letters, digits, - and _")
+    parser.add_argument("--dir", help="the project's directory (default: ~/.software-factory/projects/<name>)")
+    parser.add_argument("--answers", metavar="FILE",
+                        help="a JSON or YAML file of answers instead of the interview (see docs/projects.md)")
+
+
+@add_object("create", "project", "A project: its directory, config.yaml, skill link and approval rules.",
+            _project_args)
+def create_project(args):
+    projects.create(args.name, args.dir, args.answers, sys.stdin.isatty(), lambda s: print(s))
+
+
+@add_object("list", "projects", "The registered projects, with their directories.")
+def list_projects(args):
+    for name, folder, state in projects.listing():
+        print(f"{name}  {folder}" + (f"  ({state})" if state else ""))
 
 
 # ---- agent profiles ------------------------------------------------------------------

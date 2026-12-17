@@ -34,7 +34,9 @@ pushing.
 ## More than one project
 
 The engine can serve several projects, each in its own directory with its own `config.yaml`.
-See [docs/projects.md](docs/projects.md) for the registry and how the factory chooses one
+Create one with `factory create project <name> --dir <directory>` (it asks the same questions as
+`factory setup` does for a single clone), list them with `factory list projects`, and see
+[docs/projects.md](docs/projects.md) for how the factory chooses one
 (`factory --project <name>`, `FACTORY_PROJECT`, or the directory you are in).
 
 ## Tasks
