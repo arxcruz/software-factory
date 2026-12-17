@@ -52,7 +52,7 @@ from factory.core import state as jobstate
 from factory.errors import FactoryError, UsageError
 
 ENGINE = Path(__file__).resolve().parents[2]
-FACTORY_DIR = Path(os.environ.get("FACTORY_DIR") or ENGINE)
+FACTORY_DIR = paths.factory_dir()
 JOBS_DIR = Path(os.environ.get("JOBS_DIR") or FACTORY_DIR / "jobs")
 
 
