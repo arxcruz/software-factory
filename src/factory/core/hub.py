@@ -83,8 +83,8 @@ def board_action(name, action):
     if row["problem"]:
         raise FactoryError(f"project {name}: {row['problem']}")
     if action == "start" and row["board"] == "busy":
-        raise FactoryError(f"port {row['port']} is used by something else; give {name} its own "
-                           "dashboard_port in its config.yaml")
+        raise FactoryError(f"port {row['port']} is used by something else (or by a board of this project "
+                           f"started in a terminal); stop it, or give {name} its own dashboard_port in its config.yaml")
     ok, output = run_factory("--project", name, "serve" if action == "start" else "stop",
                              *(["--background"] if action == "start" else []))
     if not ok:
@@ -119,6 +119,11 @@ def answers_of(form):
     """The setup answers a form carries (only the keys the form has)."""
     def text(value):
         return value.strip() if isinstance(value, str) else ""
+    for section in ("tracker", "ci"):
+        if form.get(section) is not None and not isinstance(form[section], dict):
+            raise FactoryError(f"{section}: expected an object")
+    if form.get("repos") is not None and not isinstance(form["repos"], list):
+        raise FactoryError("repos: expected a list")
     tracker = {k: text(v) for k, v in (form.get("tracker") or {}).items() if text(v)}
     ci = {k: text(v) for k, v in (form.get("ci") or {}).items() if text(v)}
     repos = [{k: text(v) for k, v in r.items() if k in ("name", "origin", "upstream", "default_branch", "checks")}
@@ -191,6 +196,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": "some answers are not valid", "problems": e.problems})
         except FactoryError as e:
             return self._json(404 if e.code == 404 else 400, {"error": str(e)})
+        except Exception as e:  # e.g. a folder that cannot be written: say so, do not drop the connection
+            return self._json(500, {"error": f"{type(e).__name__}: {e}"})
         self._json(404, {"error": "not found"})
 
 
@@ -284,7 +291,7 @@ async function load() {
   if (!data.projects.length) list.append(el("div", {className: "empty", textContent: "No projects yet. Make one with \"new project\"."}));
   for (const p of data.projects) {
     const state = p.problem ? "problem" : p.board;
-    const label = p.problem ? p.problem : p.board === "running" ? "board running on " + p.port : p.board === "busy" ? "port " + p.port + " is used by something else" : "board stopped";
+    const label = p.problem ? p.problem : p.board === "running" ? "board running on " + p.port : p.board === "busy" ? "port " + p.port + " is in use (another program, or a board started in a terminal)" : "board stopped";
     const card = el("div", {className: "card"},
       el("div", {className: "who"}, el("div", {className: "name", textContent: p.name}), el("div", {className: "dir", textContent: p.dir})),
       el("span", {className: "chip " + state, textContent: label}));

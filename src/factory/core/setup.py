@@ -118,7 +118,9 @@ def run(mode, interactive, say, warn):
         say(f"workspace: {workspace()}")
     make_venv(venv, say)
     check_tools(warn)
-    if where == "engine" and paths.registered_projects():
+    # With projects registered, a bare engine has nothing of its own to set up. A clone that keeps
+    # its own config.yaml (the single-clone layout), or was asked for --configure/--import, does.
+    if where == "engine" and paths.registered_projects() and not mode and not paths.config_file().is_file():
         say("done. next: factory create project <name> --dir <directory>")
         return
     configure(mode, interactive, say, warn)

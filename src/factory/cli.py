@@ -23,6 +23,7 @@ def leading_project(argv):
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="factory",
+        allow_abbrev=False,   # `--proj x` would be parsed but never reach project selection
         description="Turns a task into reviewed merge requests, then watches CI "
                     "and review comments until they merge.")
     parser.add_argument("--version", action="version", version=f"factory {__version__}")

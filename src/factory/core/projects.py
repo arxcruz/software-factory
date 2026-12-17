@@ -26,9 +26,20 @@ def check_name(name):
 
 
 def register(name, folder):
-    """Add `name` to the registry, keeping everything else in the file."""
-    import yaml
+    """Add `name` to the registry, keeping everything else in the file. Two
+    creations at once (two tabs of the hub, or the hub and the command line)
+    each keep their entry: the read and the write happen under a lock."""
+    import fcntl
     file = paths.projects_file()
+    file.parent.mkdir(parents=True, exist_ok=True)
+    with open(file.with_name(file.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        _register(name, folder, file)
+
+
+def _register(name, folder, file):
+    import tempfile
+    import yaml
     data = {}
     if file.is_file():
         try:
@@ -42,9 +53,9 @@ def register(name, folder):
         entries = {}
     entries[name] = str(folder)
     data["projects"] = entries
-    file.parent.mkdir(parents=True, exist_ok=True)
-    tmp = file.with_name(file.name + ".tmp")
-    tmp.write_text("# software-factory projects: name -> directory\n" + yaml.safe_dump(data, sort_keys=False))
+    fd, tmp = tempfile.mkstemp(dir=file.parent, prefix=file.name + ".", suffix=".tmp")
+    with os.fdopen(fd, "w") as out:
+        out.write("# software-factory projects: name -> directory\n" + yaml.safe_dump(data, sort_keys=False))
     os.replace(tmp, file)
 
 
@@ -109,7 +120,12 @@ def create(name, directory=None, answers_file=None, interactive=False, say=print
     config = folder / "config.yaml"
     if not config.is_file() and answers is None and not interactive:
         raise FactoryError("no terminal to ask on: pass --answers <file> (JSON or YAML)")
-    made = not folder.exists()
+    # what this call makes, to take away again if it fails: the folders that did not exist and the
+    # entries that were not in a folder that did
+    top = folder
+    while not top.exists() and not top.parent.exists():
+        top = top.parent
+    existed = {p.name for p in folder.iterdir()} if folder.exists() else None
     folder.mkdir(parents=True, exist_ok=True)
     try:
         if config.is_file():
@@ -130,8 +146,14 @@ def create(name, directory=None, answers_file=None, interactive=False, say=print
         setup.add_deny_rules(folder)
         register(name, folder)
     except BaseException:
-        if made and not any(folder.iterdir()):
-            folder.rmdir()
+        import shutil
+        if existed is None:
+            shutil.rmtree(top, ignore_errors=True)
+        else:
+            for entry in folder.iterdir():
+                if entry.name not in existed:
+                    shutil.rmtree(entry, ignore_errors=True) if entry.is_dir() and not entry.is_symlink() \
+                        else entry.unlink()
         raise
     say(f"project {name}: {folder}\nnext: factory --project {name} clone")
     return folder

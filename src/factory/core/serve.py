@@ -121,7 +121,8 @@ def _is_ours(pid):
     except (OSError, ValueError):
         return False
     cmd = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
-    return "server.py" in cmd or "hub.py" in cmd
+    # the script's own name, not a substring: `github.py` is not `hub.py`
+    return any(os.path.basename(word) in ("server.py", "hub.py") for word in cmd.split())
 
 
 def stop(say, warn, hub=False):
