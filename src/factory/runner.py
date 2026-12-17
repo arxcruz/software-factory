@@ -932,11 +932,32 @@ def build_prompt(ticket, job, report, failures, comments):
     return "\n\n".join(parts + [other_jobs(job)])
 
 
+def agent_launcher():
+    """The program that starts every agent inside a sandbox, as a list; empty (the default)
+    starts the agent directly. `FACTORY_AGENT_LAUNCHER` or `agent.launcher` in config.yaml, for
+    example `openshell run --`: the agent's own command line is appended to it."""
+    import shlex
+    text = os.environ.get("FACTORY_AGENT_LAUNCHER")
+    if not text:
+        try:
+            text = str((config.load().get("agent") or {}).get("launcher") or "")
+        except Exception:  # no config.yaml here (a test, a fresh engine): start the agent directly
+            text = ""
+    try:
+        return shlex.split(text)
+    except ValueError as e:
+        raise RunnerError(f"agent launcher is not a valid command line: {e}")
+
+
 def run_agent(adapter, env, prompt, cwd, log, timeout, permissions="read_only", **options):
     env = adapter.environment(env, Path(log).parent.parent / ".agent-config",
                               permissions=permissions, read_dirs=options.get("read_dirs", ()))
     env["FACTORY_AGENT"] = "1"  # `factory decide` refuses to run for an agent
     cmd = adapter.command(env, prompt, permissions=permissions, **options)
+    launcher = agent_launcher()
+    if launcher:
+        # the marker is set again inside, in case the sandbox cleans the environment it passes on
+        cmd = [*launcher, "env", "FACTORY_AGENT=1", *cmd]
     # so the board shows what is being paid for
     job = next((p for p in Path(log).parents if (p / "state.json").is_file()), None)
     if job:
