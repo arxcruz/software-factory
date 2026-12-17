@@ -21,6 +21,7 @@ from factory.core import localonly, paths, project_config, projects, serve
 from factory.errors import FactoryError
 
 DEFAULT_PORT = 8760
+SETTINGS_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/settings$")
 NAME_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/(start|stop|remove)$")
 
 
@@ -104,6 +105,29 @@ def board_action(name, action):
     return output
 
 
+# ---- a project's settings --------------------------------------------------------------
+
+def _config_file(name):
+    folder = paths.registered_projects().get(name)
+    if folder is None:
+        raise FactoryError(f"no such project: {name}", code=404)
+    file = Path(folder) / "config.yaml"
+    if not file.is_file():
+        raise FactoryError(f"project {name}: no config.yaml")
+    return file
+
+
+def settings(name):
+    return project_config.current(_config_file(name))
+
+
+def save_settings(name, form):
+    if not isinstance(form, dict):
+        raise FactoryError("expected an object")
+    project_config.edit(_config_file(name), form, say=lambda s: None)
+    return project_config.current(_config_file(name))
+
+
 # ---- making a project from the form ---------------------------------------------------
 
 def web_dir(text):
@@ -182,6 +206,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/projects":
             return self._json(200, {"projects": rows(), "projects_file": str(paths.projects_file()),
                                     "home": str(Path.home())})
+        match = SETTINGS_PATH.match(path)
+        if match:
+            try:
+                return self._json(200, {"settings": settings(match.group(1))})
+            except FactoryError as e:
+                return self._json(404 if e.code == 404 else 400, {"error": str(e)})
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -201,6 +231,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/projects":
                 folder = create_project(form)
                 return self._json(200, {"ok": True, "dir": str(folder)})
+            match = SETTINGS_PATH.match(path)
+            if match:
+                return self._json(200, {"ok": True, "settings": save_settings(match.group(1), form)})
             match = NAME_PATH.match(path)
             if match:
                 return self._json(200, {"ok": True, "output": board_action(*match.groups())})
@@ -281,6 +314,13 @@ input, select { font:inherit; width:100%; padding:6px 8px; border:1px solid var(
   <div class="err" id="form-err"></div>
   <p><button class="primary" type="submit" id="create">create project</button> <button type="button" id="cancel">cancel</button></p>
 </form>
+<form id="settings" hidden autocomplete="off">
+  <h2 id="s-title" style="margin:0 0 4px;font-size:16px"></h2>
+  <div class="note">Only these sections are changed; everything else in config.yaml, comments included, stays as it is. A backup is kept.</div>
+  <div id="s-fields"></div>
+  <div class="err" id="s-err"></div>
+  <p><button type="submit" class="primary">save</button> <button type="button" id="s-cancel">cancel</button></p>
+</form>
 <div id="list"></div>
 </main>
 <script>
@@ -296,6 +336,65 @@ async function api(path, body) {
   if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), {problems: data.problems});
   return data;
 }
+const POLICY_CHOICES = {new_task: ["show", "start"], log_download: ["auto", "never"]};
+let editing = null;
+function field(label, node) { return el("div", {}, el("label", {textContent: label}), node); }
+function choice(options, value) {
+  const s = el("select", {});
+  for (const o of options) s.append(el("option", {textContent: o, selected: o === value}));
+  return s;
+}
+async function openSettings(name) {
+  let data;
+  try { data = (await api("/api/projects/" + encodeURIComponent(name) + "/settings")).settings; }
+  catch (e) { alert(e.message); return; }
+  editing = {name, data, inputs: {}};
+  const box = $("s-fields");
+  box.replaceChildren();
+  const add = (key, node, label) => { editing.inputs[key] = node; box.append(field(label || key, node)); };
+  $("s-title").textContent = "Settings of " + name;
+  box.append(el("h3", {textContent: "Scheduler (unattended work: off unless you turn it on)"}));
+  const on = el("input", {type: "checkbox", checked: !!data.scheduler.enabled, style: "width:auto"});
+  add("scheduler.enabled", on, "enabled");
+  add("scheduler.interval_minutes", el("input", {type: "number", min: "1", value: data.scheduler.interval_minutes}), "every (minutes)");
+  box.append(el("h3", {textContent: "Policy (what the factory may do without asking)"}));
+  for (const [k, v] of Object.entries(data.policy)) add("policy." + k, choice(POLICY_CHOICES[k] || ["auto", "ask", "never"], v), k);
+  box.append(el("h3", {textContent: "Agent profiles"}));
+  const pr = data.profiles || {};
+  add("profiles.default", el("input", {value: pr.default || "", placeholder: "none"}), "default profile (empty = the agent's own login)");
+  add("profiles.allowed", el("input", {value: (pr.allowed || []).join(", ")}), "allowed profiles (comma separated)");
+  box.append(el("h3", {textContent: "Tracker and CI"}));
+  add("tracker.type", choice(["local", "github", "gitlab", "jira"], data.tracker.type), "tracker");
+  add("tracker.repo", el("input", {value: data.tracker.repo || "", placeholder: "owner/name (github, gitlab)"}), "tracker repository");
+  add("tracker.project", el("input", {value: data.tracker.project || "", placeholder: "KEY (jira)"}), "jira project key");
+  add("ci.type", choice(["none", "github-actions", "gitlab-ci", "zuul"], data.ci.type), "CI");
+  add("ci.api", el("input", {value: data.ci.api || ""}), "Zuul API URL");
+  add("ci.tenant", el("input", {value: data.ci.tenant || ""}), "Zuul tenant");
+  $("s-err").textContent = "";
+  $("settings").hidden = false;
+  $("settings").scrollIntoView();
+}
+function settingsChanges() {
+  const get = k => { const n = editing.inputs[k]; return n.type === "checkbox" ? n.checked : n.value; };
+  const changes = {scheduler: {enabled: get("scheduler.enabled"), interval_minutes: get("scheduler.interval_minutes")},
+    policy: {}, ci: {type: get("ci.type")}, tracker: {type: get("tracker.type")}};
+  for (const k of Object.keys(editing.data.policy)) changes.policy[k] = get("policy." + k);
+  const dflt = get("profiles.default").trim();
+  changes.profiles = dflt ? {default: dflt, allowed: get("profiles.allowed")} : {};
+  if (changes.ci.type === "zuul") { changes.ci.api = get("ci.api"); changes.ci.tenant = get("ci.tenant"); }
+  if (["github", "gitlab"].includes(changes.tracker.type)) changes.tracker.repo = get("tracker.repo");
+  if (changes.tracker.type === "jira") changes.tracker.project = get("tracker.project");
+  return changes;
+}
+$("settings").onsubmit = async ev => {
+  ev.preventDefault();
+  try {
+    await api("/api/projects/" + encodeURIComponent(editing.name) + "/settings", settingsChanges());
+    $("settings").hidden = true;
+    load();
+  } catch (e) { $("s-err").textContent = [e.message, ...(e.problems || [])].join("\n"); }
+};
+$("s-cancel").onclick = () => { $("settings").hidden = true; };
 async function load() {
   const data = await api("/api/projects");
   const list = $("list");
@@ -314,6 +413,7 @@ async function load() {
     } else if (!p.problem) {
       card.append(el("button", {textContent: "start board", className: "primary", disabled: p.board === "busy", onclick: () => act(p.name, "start")}));
     }
+    if (!p.problem) card.append(el("button", {textContent: "settings", onclick: () => openSettings(p.name)}));
     if (p.board !== "running") card.append(el("button", {textContent: "remove", title: "unregister; the directory is kept", onclick: () => {
       if (confirm("Remove " + p.name + " from the list? Its directory " + p.dir + " is not deleted.")) act(p.name, "remove");
     }}));
