@@ -21,6 +21,8 @@ def box(sandbox, monkeypatch):
     sandbox.env["FACTORY_HUB_HOME"] = str(sandbox.root / "hubhome")
     monkeypatch.setattr(os, "environ", dict(sandbox.env))
     monkeypatch.setattr(setup, "make_venv", lambda folder, say: False)
+    # no test depends on what really listens on this machine (a board on 8765 made three of them fail)
+    monkeypatch.setattr(serve, "port_up", lambda port, timeout=1: False)
     return sandbox
 
 
