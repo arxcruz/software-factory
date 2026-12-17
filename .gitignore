@@ -32,6 +32,7 @@ dashboard/server-*.pid
 
 # Test and build output
 .coverage
+.coverage.*
 .pytest_cache/
 *.egg-info/
 build/

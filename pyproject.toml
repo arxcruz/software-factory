@@ -22,7 +22,7 @@ classifiers = [
 dependencies = ["pyyaml"]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-cov", "yamllint"]
+dev = ["pytest", "pytest-cov", "coverage>=7.10", "yamllint"]
 
 [project.urls]
 Homepage = "https://github.com/arxcruz/software-factory"
@@ -41,7 +41,12 @@ addopts = "-q"
 [tool.coverage.run]
 source = ["factory"]
 omit = ["*/__main__.py"]
+patch = ["subprocess"]
+parallel = true
 
 [tool.coverage.report]
 fail_under = 90
 show_missing = true
+
+[tool.coverage.paths]
+source = ["src/factory", "*/engine/src/factory"]
