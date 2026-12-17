@@ -109,12 +109,20 @@ projects:
   work: ~/projects/work
 ```
 
+## Moving a project
+
+Move the directory, change its entry in `~/.config/software-factory/projects.yaml` (or remove it and
+`create project --dir <new>`, which keeps the `config.yaml`), then for each job with worktrees run
+`git worktree repair <worktree>` in the clone (`repos/<name>`). Until then git cannot read the
+worktree and `list worktrees` shows no branch for it.
+
 ## Moving an existing single clone into a project directory
 
 You do not have to: a clone that keeps its own `config.yaml` works as before. To move one:
 
-1. Finish or drop the jobs in flight. A job's `state.json` records the absolute path of its
-   worktrees, and moving does not rewrite it.
+1. Finish or drop the jobs in flight, or expect to repair them: a job's own files hold no host
+   path, and the factory finds a worktree by where it should be, but git's own worktree files do
+   (see "Moving a project" below).
 2. Make the project directory and move into it what is specific to your project: `config.yaml`,
    `project.md`, `tasks/`, `research/`, `local/`, and `repos/` if you want the clones inside it
    (or leave them where they are and give each repository an absolute `path:`).

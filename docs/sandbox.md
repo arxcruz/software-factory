@@ -35,9 +35,13 @@ orchestrator needs the tracker, the forge hosts and the CI API of the project.
 
 ## What stands in the way today
 
-- **`state.json` holds absolute paths.** A job's repositories record their worktree path
-  (`schemas/state.schema.json`, `repos[].path`). A project directory mounted at a different path
-  inside the sandbox would see wrong paths. They would have to be stored relative to the project.
+- **A job's files hold no host path** (checked, and kept so by `test_project_repos.py`): the factory
+  works out where a worktree is from the project directory, so moving the project does not break
+  `state.json`. **Git's own worktree files do hold them**: a worktree's `.git` file points at the
+  clone's absolute `.git/worktrees/<name>`, and the clone points back. Mounted at a different path,
+  `git` inside the sandbox fails until `git worktree repair <worktree>` is run in the clone. An agent
+  that only edits files is not affected; one that runs git is. Mounting the project at the same path
+  inside the sandbox avoids the question.
 - **`agent.env` is read from the engine directory** when a project has no `profiles:` section. With
   profiles, the account lives in `~/.config/software-factory/profiles/`, outside the project; that
   is the arrangement to keep.
@@ -67,7 +71,8 @@ passes). This repository does not ship one, and no sandbox has been run with it 
 
 ## Order of work
 
-1. Make a project relocatable: relative worktree paths in `state.json`, no host paths in `config.yaml`.
+1. Decide: mount the project at the same path (nothing to repair), or at another path and run
+   `git worktree repair` for each job's worktrees at start. `state.json` needs no change.
 2. ~~A launcher interface behind `run_agent`~~ (done, above).
 3. A first sandboxed run of the build agent; check the approval guard still holds (the tests in
    `tests/py/test_project_guard.py` must pass unchanged).
