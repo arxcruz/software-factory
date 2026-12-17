@@ -853,7 +853,7 @@ details.out summary { cursor: pointer; font: 700 calc(12px * var(--mz)) var(--mo
   border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 #toasts { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; flex-direction: column; gap: 8px; max-width: 380px; }
-.toast { background: var(--surface); border: 2px solid var(--accent); border-radius: 8px; padding: 10px 12px; font-size: 13px; cursor: pointer; }
+.toast { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--surface); border: 2px solid var(--accent); border-radius: 8px; padding: 10px 12px; font-size: 13px; cursor: pointer; }
 .detail { display: none; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .card.open .detail { display: block; }
 .dline { font-size: 12.5px; margin: 3px 0; min-width: 0; overflow-wrap: anywhere; }
@@ -974,6 +974,8 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
     return req;
   };
 })();
+// An error as a toast (never a browser dialog); it stays until dismissed.
+function showError(text) { flash(String(text), true); }
 // A short confirmation of what an action did; failures stay until dismissed.
 function flash(text, bad) {
   const t = document.createElement("div");
@@ -1199,7 +1201,7 @@ let DEC_OPEN = null;
 let LES_TTL = 90, AGENTS_OPEN = false, LESSONS_PENDING = 0, LESSONS_OPEN = false, LES_FILTER = {agent: "", signal: ""};
 async function viewDecisions(ticket, update) {
   const r = await fetch("/api/decisions/" + encodeURIComponent(ticket));
-  if (!r.ok) { alert((await r.text()) || "no decisions"); return; }
+  if (!r.ok) { showError((await r.text()) || "no decisions"); return; }
   const list = await r.json();
   if (update && DEC_OPEN !== ticket) return;
   const keep = new Set([...document.querySelectorAll("#modal details[data-dec][open]")].map(d => d.dataset.dec));
@@ -1236,7 +1238,7 @@ async function viewDecisions(ticket, update) {
 // the owner. Nothing here is on a job card.
 async function viewLessons(update) {
   const r = await fetch("/api/lessons");
-  if (!r.ok) { alert((await r.text()) || "no lessons"); return; }
+  if (!r.ok) { showError((await r.text()) || "no lessons"); return; }
   const d = await r.json();
   if (update && !LESSONS_OPEN) return;
   const editing = update && document.querySelector("#modal textarea[data-lesson]:focus");
@@ -1333,7 +1335,7 @@ async function viewLessons(update) {
 // The Agents view: the engine's own agents and the ones a pack adds. Not on cards.
 async function viewAgents(update) {
   const r = await fetch("/api/agents");
-  if (!r.ok) { alert((await r.text()) || "no agents"); return; }
+  if (!r.ok) { showError((await r.text()) || "no agents"); return; }
   const d = await r.json();
   if (update && !AGENTS_OPEN) return;
   if (update && document.querySelector("#modal select:focus")) return;
@@ -1415,7 +1417,7 @@ async function decide(id, verdict, note) {
   });
   if (r.ok) { flash(verdict === "approved" ? "approved: the runner picks it up now" : "declined"); refresh(); setTimeout(refresh, 1500); }  // the runner needs a moment
   if (r.ok && DEC_OPEN) { viewDecisions(DEC_OPEN, true); setTimeout(() => viewDecisions(DEC_OPEN, true), 1800); }
-  else alert((await r.text()) || "decision failed");
+  else showError((await r.text()) || "decision failed");
 }
 
 // minimal markdown → HTML for the spec modal. Security: the
@@ -1515,7 +1517,7 @@ function md(src) {
 async function viewSpec(ticket) {
   OUTPUT_OPEN = null;
   const r = await fetch("/api/spec/" + ticket);
-  if (!r.ok) { alert((await r.text()) || "no spec"); return; }
+  if (!r.ok) { showError((await r.text()) || "no spec"); return; }
   const d = await r.json();
   const j = JOBS_BY_TICKET[ticket];
   const pend = decisionsFor(ticket).find(
@@ -1538,7 +1540,7 @@ async function viewSpec(ticket) {
 async function decideSpecNote(id, ticket) {
   const ta = document.getElementById("specnote-" + ticket);
   const note = (ta.value || "").trim();
-  if (!note) { alert("describe what should change"); return; }
+  if (!note) { showError("describe what should change"); return; }
   await decide(id, "declined", note);
   closeModal();
 }
@@ -1546,7 +1548,7 @@ async function decideSpecNote(id, ticket) {
 // Per-ticket output: reports and messages rendered, then the activity log.
 async function viewOutput(ticket, update) {
   const r = await fetch("/api/output/" + ticket);
-  if (!r.ok) { alert((await r.text()) || "no output"); return; }
+  if (!r.ok) { showError((await r.text()) || "no output"); return; }
   const d = await r.json();
   if (update && OUTPUT_OPEN !== ticket) return;  // closed while loading
   if (!update) {
@@ -1668,30 +1670,30 @@ function showDefaultProfile(p) {
 async function setDefaultProfile(profile) {
   const r = await fetch("/api/default-profile", {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({profile})});
-  if (!r.ok) alert((await r.text()) || "could not switch");
+  if (!r.ok) showError((await r.text()) || "could not switch");
 }
 async function retryStep(ticket, key) {
   const r = await fetch("/api/retry/" + ticket, {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key})});
-  if (r.ok) setTimeout(refresh, 1000); else alert((await r.text()) || "could not retry");
+  if (r.ok) setTimeout(refresh, 1000); else showError((await r.text()) || "could not retry");
 }
 async function dismissStep(ticket, key) {
   const r = await fetch("/api/dismiss/" + ticket, {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key})});
-  if (r.ok) viewOutput(ticket, true); else alert((await r.text()) || "could not remove");
+  if (r.ok) viewOutput(ticket, true); else showError((await r.text()) || "could not remove");
 }
 async function startTodo(ticket) {
   if (!confirm(`Start ${ticket}? It fetches the task, updates the tracker per your policy and writes a spec.`)) return;
   askNotifications();
   const r = await fetch("/api/jira-start/" + ticket, {method: "POST"});
-  if (!r.ok) alert((await r.text()) || "could not start");
+  if (!r.ok) showError((await r.text()) || "could not start");
   setTimeout(refresh, 1000);
 }
 async function researchTask(ticket) {
   if (!confirm(`Research ${ticket}? An agent investigates and writes notes the spec will use.`)) return;
   askNotifications();
   const r = await fetch("/api/research/" + ticket, {method: "POST"});
-  if (r.ok) setTimeout(refresh, 1000); else alert((await r.text()) || "could not start");
+  if (r.ok) setTimeout(refresh, 1000); else showError((await r.text()) || "could not start");
 }
 
 async function setProfile(ticket, profile) {
@@ -1699,7 +1701,7 @@ async function setProfile(ticket, profile) {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({profile})
   });
-  if (!r.ok) alert((await r.text()) || "could not switch");
+  if (!r.ok) showError((await r.text()) || "could not switch");
   viewOutput(ticket, true);
 }
 
@@ -1707,7 +1709,7 @@ async function startWork(ticket) {
   if (!confirm(`Start headless work on ${ticket}? It continues from the current phase.`)) return;
   askNotifications();
   const r = await fetch("/api/start/" + ticket, {method: "POST"});
-  if (r.ok) setTimeout(refresh, 1000); else alert((await r.text()) || "could not start");
+  if (r.ok) setTimeout(refresh, 1000); else showError((await r.text()) || "could not start");
 }
 
 async function follow(ticket, repo, wanted) {
@@ -1715,14 +1717,14 @@ async function follow(ticket, repo, wanted) {
   const r = await fetch("/api/follow/" + ticket, {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({repo, follow: wanted})});
-  if (!r.ok) { alert((await r.text()) || "could not change"); return; }
+  if (!r.ok) { showError((await r.text()) || "could not change"); return; }
   refresh();
 }
 
 async function clearChat(ticket) {
   if (!confirm("Start a new conversation? The agent forgets this one. The job's spec, reports and files stay.")) return;
   const r = await fetch("/api/chat-clear/" + ticket, {method: "POST"});
-  if (!r.ok) { alert((await r.text()) || "could not clear"); return; }
+  if (!r.ok) { showError((await r.text()) || "could not clear"); return; }
   viewOutput(ticket, true);
 }
 
@@ -1735,7 +1737,7 @@ async function sendChat(ticket) {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({text})
   });
-  if (!r.ok) { alert((await r.text()) || "could not send"); return; }
+  if (!r.ok) { showError((await r.text()) || "could not send"); return; }
   box.value = "";
   await viewOutput(ticket, true);
   setTimeout(refresh, 1000);
@@ -1752,13 +1754,13 @@ async function requestRca(ticket, job) {
     body: JSON.stringify({job})
   });
   if (r.ok) { notify(`${ticket}: RCA started for ${job}`); setTimeout(refresh, 1000); }
-  else alert((await r.text()) || "rca request failed");
+  else showError((await r.text()) || "rca request failed");
 }
 
 async function viewRca(ticket) {
   OUTPUT_OPEN = null;
   const r = await fetch("/api/rca/" + ticket);
-  if (!r.ok) { alert((await r.text()) || "no report"); return; }
+  if (!r.ok) { showError((await r.text()) || "no report"); return; }
   const d = await r.json();
   setModalTitle(ticket, " — RCA");
   document.getElementById("modal-body").innerHTML =
@@ -1840,7 +1842,7 @@ async function viewBuildRca(id) {
 async function cleanRca(ticket) {
   if (!confirm(`Delete all downloaded RCA logs for ${ticket}?`)) return;
   const r = await fetch("/api/rca-clean/" + ticket, {method: "POST"});
-  if (r.ok) refresh(); else alert((await r.text()) || "delete failed");
+  if (r.ok) refresh(); else showError((await r.text()) || "delete failed");
 }
 
 // check buttons — confirm, then check one job, or every job.
@@ -1849,15 +1851,15 @@ async function requestCheck(ticket) {
   askNotifications();
   const r = await fetch("/api/check/" + ticket, {method: "POST"});
   if (r.ok) { notify(`${ticket}: check started`); setTimeout(refresh, 1000); }
-  else alert((await r.text()) || "check request failed");
+  else showError((await r.text()) || "check request failed");
 }
 async function requestCheckAll() {
-  if (Object.keys(JOBS_BY_TICKET).length === 0) { alert("no job tickets to check"); return; }
+  if (Object.keys(JOBS_BY_TICKET).length === 0) { showError("no job tickets to check"); return; }
   if (!confirm("Check all jobs with a merge request?")) return;
   askNotifications();
   const r = await fetch("/api/check-all", {method: "POST"});
   if (r.ok) { notify(`checks started: ${(await r.json()).checked.join(", ")}`); setTimeout(refresh, 1000); }
-  else alert((await r.text()) || "check-all request failed");
+  else showError((await r.text()) || "check-all request failed");
 }
 
 function render(jobs) {
@@ -1928,7 +1930,7 @@ function wire() {
       // A ticket that gained a job since the last poll is a regular card.
       if (JIRA_TODO.has(ticket) && !JOBS_BY_TICKET[ticket]) {
         const r = await fetch("/api/jira-start/" + ticket, {method: "POST"});
-        if (r.ok) refresh(); else alert((await r.text()) || "start failed");
+        if (r.ok) refresh(); else showError((await r.text()) || "start failed");
         return;
       }
       const phase = {todo: "spec", progress: "build", review: "review",
@@ -1938,7 +1940,7 @@ function wire() {
         method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({phase})
       });
-      if (r.ok) refresh(); else alert((await r.text()) || "phase change failed");
+      if (r.ok) refresh(); else showError((await r.text()) || "phase change failed");
     });
   });
 }
@@ -1972,8 +1974,8 @@ document.getElementById("update-repos").addEventListener("click", async e => {
   try {
     const r = await fetch("/api/update-repos", {method: "POST"});
     const j = await r.json();
-    alert((j.output || "no output") + (j.ok ? "" : "\\n(exit nonzero — see failures above)"));
-  } catch (err) { alert("update failed: " + err); }
+    flash((j.output || "repos are up to date").trim(), !j.ok);
+  } catch (err) { showError("update failed: " + err); }
   b.disabled = false; b.textContent = "refresh repos";
   refresh();
 });
