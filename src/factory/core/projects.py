@@ -113,6 +113,42 @@ def next_port(start=8765):
     return port
 
 
+def clone_repos(folder, say):
+    """Clone every repo the new project's config.yaml lists, so a wrong or missing repository
+    fails creation now, with git's reason, and not on first use. A clone that is already there is
+    kept. Returns the clone directories this call made (to take away again if creation fails)."""
+    import subprocess
+    made = []
+    for repo in project_config._load(folder / "config.yaml").get("repos") or []:
+        name, origin = str(repo.get("name") or ""), str(repo.get("origin") or "")
+        if not name or not origin:
+            continue
+        configured = repo.get("path")
+        dest = folder / Path(str(configured)).expanduser() if configured else folder / "repos" / name.split("~", 1)[0]
+        if (dest / ".git").exists():
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        say(f"cloning {name}: {origin}")
+        try:
+            done = subprocess.run(["git", "clone", "--quiet", "--", origin, str(dest)], capture_output=True,
+                                  text=True, timeout=600, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise FactoryError(f"repo {name}: could not clone {origin}: {e}")
+        if done.returncode != 0:
+            import shutil
+            shutil.rmtree(dest, ignore_errors=True)
+            for path in made:
+                shutil.rmtree(path, ignore_errors=True)
+            reason = (done.stderr or done.stdout).strip().splitlines()
+            raise FactoryError(f"repo {name}: could not clone {origin}: "
+                               f"{reason[-1] if reason else 'git failed'}")
+        made.append(dest)
+        if repo.get("upstream"):
+            subprocess.run(["git", "-C", str(dest), "remote", "add", "upstream", "--", str(repo["upstream"])],
+                           capture_output=True)
+    return made
+
+
 def create(name, directory=None, answers_file=None, interactive=False, say=print, answers=None):
     """Make the project's directory, its config.yaml (from answers, an answers
     file, the interview, or the one already there), the skill link and the
@@ -145,6 +181,7 @@ def create(name, directory=None, answers_file=None, interactive=False, say=print
         top = top.parent
     existed = {p.name for p in folder.iterdir()} if folder.exists() else None
     folder.mkdir(parents=True, exist_ok=True)
+    clones = []
     try:
         if config.is_file():
             say("config.yaml exists: using it")
@@ -162,9 +199,12 @@ def create(name, directory=None, answers_file=None, interactive=False, say=print
                 raise FactoryError(str(e.code))
         setup.link_skill(say, folder, paths.ENGINE)
         setup.add_deny_rules(folder)
+        clones.extend(clone_repos(folder, say))
         register(name, folder)
     except BaseException:
         import shutil
+        for path in clones:
+            shutil.rmtree(path, ignore_errors=True)
         if existed is None:
             shutil.rmtree(top, ignore_errors=True)
         else:
@@ -173,7 +213,7 @@ def create(name, directory=None, answers_file=None, interactive=False, say=print
                     shutil.rmtree(entry, ignore_errors=True) if entry.is_dir() and not entry.is_symlink() \
                         else entry.unlink()
         raise
-    say(f"project {name}: {folder}\nnext: factory --project {name} clone")
+    say(f"project {name}: {folder}")
     return folder
 
 

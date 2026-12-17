@@ -50,7 +50,7 @@ def test_happy_create_makes_the_directory_the_config_the_link_and_the_rules(cli,
     deny = json.loads((folder / ".claude" / "settings.json").read_text())["permissions"]["deny"]
     assert deny == list(setup.DENY_RULES)
     assert registry(box) == {"scrubby": str(folder.resolve())}
-    assert "project scrubby:" in r.out and "factory --project scrubby clone" in r.out
+    assert "project scrubby:" in r.out
 
 
 def test_happy_the_config_is_what_build_config_makes_from_the_answers(cli, box):
