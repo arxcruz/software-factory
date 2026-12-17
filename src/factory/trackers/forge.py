@@ -54,15 +54,15 @@ class Forge(Backend):
         user = self.api(cfg, "user") or {}
         return user.get("login") or user.get("username")
 
-    def todo_label(self, cfg):
-        prefix = cfg["prefixes"]["label"]
-        return f"{prefix}:todo" if prefix else "todo"
-
     def todos(self, cfg):
         host, repo = self.repo(cfg)
-        me = self.me(cfg)
+        rules = self.todo_rules(cfg)
+        wanted = []
+        if rules["assigned"]:
+            wanted.append(("assigned", "assignee", self.me(cfg)))
+        wanted += [("labeled", "labels", label) for label in rules["labels"]]
         found = {}
-        for matched, key, value in (("assigned", "assignee", me), ("labeled", "labels", self.todo_label(cfg))):
+        for matched, key, value in wanted:
             for issue in self.api(cfg, self.list_path(repo, key, value)) or []:
                 if "pull_request" in issue:
                     continue  # github lists pull requests as issues

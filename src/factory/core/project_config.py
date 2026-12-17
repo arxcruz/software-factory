@@ -124,6 +124,7 @@ def _tracker(problems, answers):
     t["type"] = _one_of(problems, "tracker.type", t.get("type", "local"), trackers.types())
     if t["type"] in trackers.REGISTRY:
         trackers.REGISTRY[t["type"]].validate(problems, t)
+        trackers.REGISTRY[t["type"]].validate_todo(problems, t)
     return t
 
 

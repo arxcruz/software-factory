@@ -20,6 +20,7 @@ def _title(text, fallback):
 class Local(Backend):
     name = "local"
     id_pattern = r"[A-Za-z0-9][\w.-]*"
+    filter_keys = ()                                  # every task file is waiting
 
     def validate(self, problems, section):
         section["dir"] = (str(section.get("dir") or "")).strip() or "tasks"

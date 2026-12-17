@@ -20,11 +20,35 @@ except the places that explain a tracker to the owner (the hub form's fields, th
 | `name`, `id_pattern` | the `tracker.type` value; what a task id looks like (also a safe file name) |
 | `validate(problems, section)` | check and complete the `tracker:` answers of a new or edited project; one text per problem |
 | `task(cfg, id)` | the task as `{summary, status, assigned_to_me, assignee, markdown}` |
-| `todos(cfg)` | waiting tasks, `[{ticket, summary, project, status, matched}]` |
+| `todos(cfg)` | waiting tasks, `[{ticket, summary, project, status, matched}]`, by the `tracker.todo` rules (`todo_rules`, `filter_keys`, `validate_todo`, `todo_rule_text` in the base class) |
 | `comment`, `add_label`, `remove_label` | the only writes (the runner applies the `ask` / `auto` / `never` policy first) |
 | `transition(cfg, id, status)` | move through a workflow; trackers with none do nothing |
 | `set_points` | story points; refused unless the tracker has them |
 | `url_template(cfg)` | link to a task (`{id}` the job name, `{n}` the issue number); empty for none |
+
+## Which tasks wait for you
+
+The board's To do column lists the tasks that are **waiting**: by default, those assigned to you
+**or** carrying the label `<label prefix>:todo` (`factory:todo` with the default prefix). A project
+can change that with a `todo:` block in `tracker:`; a task waits if it matches **any** enabled rule:
+
+```yaml
+tracker:
+  type: github
+  repo: team/app
+  todo:
+    assigned: true            # assigned to me (default yes)
+    labels: [factory:todo, ready]   # or carrying any of these (default: the one label above)
+    # query: ...              # Jira only: your own JQL; replaces the two rules above
+```
+
+- `assigned: false` turns the assignee rule off; `labels: []` turns the label rule off. At least one
+  rule must stay on.
+- Local task files have no filter: every file is waiting.
+- Change it with `factory edit project NAME --set 'tracker.todo={assigned: false, labels: [ready]}'`
+  or in the hub's settings panel. No block means the default rule, so projects made earlier behave
+  as before.
+- When the column is empty the board says which rule it used.
 
 ## Adding a tracker
 

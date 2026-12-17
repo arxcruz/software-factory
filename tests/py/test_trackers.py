@@ -169,3 +169,97 @@ def test_happy_jira_ids_and_missing_credentials(monkeypatch, tmp_path):
         tracker.comment(cfg, "ABC-1", "x")
     with pytest.raises(TrackerError, match="no story points"):
         tracker.set_points({"tracker": {"type": "github", "repo": "o/r"}}, "issue-1", 3)
+
+
+# ---- which tasks are waiting: tracker.todo (issue #35) ------------------------------------
+
+def test_happy_without_a_todo_block_the_rule_is_assigned_or_the_default_label():
+    rules = trackers.REGISTRY["github"].todo_rules(forge("github"))
+    assert rules == {"assigned": True, "labels": ["factory:todo"], "query": ""}
+
+
+def test_happy_assigned_can_be_turned_off_and_several_labels_listed(calls):
+    cfg = forge("github")
+    cfg["tracker"]["todo"] = {"assigned": False, "labels": ["a", "b"]}
+    calls.answers["repos/o/r/issues?state=open&per_page=50&labels=a"] = [{"number": 1, "title": "x", "state": "open"}]
+    calls.answers["repos/o/r/issues?state=open&per_page=50&labels=b"] = [
+        {"number": 1, "title": "x", "state": "open"}, {"number": 2, "title": "y", "state": "open"}]
+    assert [t["ticket"] for t in tracker.todos(cfg)] == ["issue-1", "issue-2"]
+    assert not any("user" == c[4] for c in calls)           # never asked who "me" is
+
+
+def test_happy_labels_only_and_assigned_only(calls):
+    calls.answers["user"] = {"login": "me"}
+    cfg = forge("github")
+    cfg["tracker"]["todo"] = {"labels": []}
+    calls.answers["repos/o/r/issues?state=open&per_page=50&assignee=me"] = [{"number": 9, "title": "m", "state": "open"}]
+    assert [(t["ticket"], t["matched"]) for t in tracker.todos(cfg)] == [("issue-9", "assigned")]
+    assert len(calls) == 2                                   # who am I, then one list
+
+
+def test_happy_the_rule_in_words():
+    cfg = forge("github")
+    assert trackers.REGISTRY["github"].todo_rule_text(cfg, " in o/r") == \
+        "no open issues in o/r assigned to you or labeled factory:todo"
+    cfg["tracker"]["todo"] = {"assigned": False, "labels": ["a", "b"]}
+    assert trackers.REGISTRY["github"].todo_rule_text(cfg) == "no open issues labeled a or b"
+
+
+def ok_answers(**todo):
+    return {"project": {"name": "p"}, "tracker": {"type": "github", "repo": "o/r", "todo": todo}}
+
+
+def test_happy_the_wizard_keeps_a_valid_block_and_drops_an_empty_one():
+    cfg = project_config.build_config(ok_answers(assigned="no", labels="ready"))
+    assert cfg["tracker"]["todo"] == {"assigned": False, "labels": ["ready"]}
+    assert "todo" not in project_config.build_config(ok_answers())["tracker"]
+
+
+@pytest.mark.parametrize("todo,message", [
+    ({"assigned": "maybe"}, "tracker.todo.assigned: 'maybe' is not yes or no"),
+    ({"labels": ["a b"]}, "tracker.todo.labels"),
+    ({"labels": 3}, "tracker.todo.labels"),
+    ({"assigned": False, "labels": []}, "turn on at least one rule"),
+    ({"query": "x"}, "tracker.todo.query: not one of assigned, labels"),
+    ({"sort": 1}, "tracker.todo.sort: not one of"),
+])
+def test_error_a_bad_filter_names_the_field(todo, message):
+    with pytest.raises(project_config.InvalidAnswers) as e:
+        project_config.build_config(ok_answers(**todo))
+    assert message in str(e.value)
+
+
+def test_error_local_tasks_have_no_filter():
+    with pytest.raises(project_config.InvalidAnswers) as e:
+        project_config.build_config({"project": {"name": "p"}, "tracker": {"type": "local", "todo": {"assigned": True}}})
+    assert "not available for local" in str(e.value)
+
+
+def test_happy_jira_query_replaces_the_other_rules(monkeypatch, tmp_path):
+    from factory.trackers import jira
+    env = tmp_path / "jira.env"
+    env.write_text("JIRA_URL=https://j\nJIRA_USERNAME=u\nJIRA_PASSWORD=p\n")
+    monkeypatch.delenv("JIRA_ENV_FILE", raising=False)
+    asked = []
+    monkeypatch.setattr(jira, "_search", lambda url, u, p, jql, matched: asked.append((jql, matched)) or [
+        {"ticket": "A-1", "summary": "", "project": "A", "status": "", "matched": matched}])
+    monkeypatch.setattr(jira.proc, "run", lambda cmd: subprocess.CompletedProcess(cmd, 0, "200", ""))
+    cfg = {"tracker": {"type": "jira", "credentials": str(env), "todo": {"query": "project = A AND sprint in openSprints()"}},
+           "prefixes": {"label": "factory"}}
+    assert tracker.todos(cfg)[0]["matched"] == "query"
+    assert asked == [("project = A AND sprint in openSprints()", "query")]
+    asked.clear()
+    cfg["tracker"]["todo"] = {"labels": ["x", "y"]}
+    tracker.todos(cfg)
+    assert [a[0] for a in asked] == ['assignee = currentUser() AND statusCategory = "To Do"',
+                                     'labels = "x"', 'labels = "y"']
+    assert trackers.REGISTRY["jira"].todo_rule_text({"tracker": {"todo": {"query": "q"}}}) == "nothing matches your query: q"
+
+
+def test_happy_the_filter_can_be_edited_and_kept_in_the_file(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_text("# mine\nproject:\n  name: p\ntracker:\n  type: github\n  repo: o/r\n  host: github.com\n")
+    project_config.edit(path, {"tracker": {"todo": {"assigned": False, "labels": ["ready"]}}}, say=lambda s: None)
+    import yaml
+    assert yaml.safe_load(path.read_text())["tracker"]["todo"] == {"assigned": False, "labels": ["ready"]}
+    assert path.read_text().startswith("# mine\n")
