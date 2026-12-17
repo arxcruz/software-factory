@@ -83,6 +83,9 @@ project chosen:
 - **start board** and **stop**, which run `factory --project <name> serve --background` and
   `factory --project <name> stop`, so each project's board keeps its own port, pid file and log in
   its own directory;
+- a **remove** button (and `factory remove project <name>`): takes the project out of the list. Its
+  directory is never deleted, and it is refused while the project's board runs;
+- how many approvals are waiting in each project, so you know which board needs you;
 - **new project**, a form that makes a project like `factory create project --answers`: name, owner,
   directory, where tasks come from, CI and the repositories. It is checked by the same code as the
   command line, and every problem is shown at once.

@@ -37,6 +37,24 @@ def register(name, folder):
         _register(name, folder, file)
 
 
+def unregister(name):
+    """Take `name` out of the registry. The project's directory is never touched."""
+    import fcntl
+    import tempfile
+    import yaml
+    file = paths.projects_file()
+    if name not in paths.registered_projects():
+        raise FactoryError(f"no such project: {name}", code=404)
+    with open(file.with_name(file.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        data = yaml.safe_load(file.read_text()) or {}
+        data.get("projects", {}).pop(name, None)
+        fd, tmp = tempfile.mkstemp(dir=file.parent, prefix=file.name + ".", suffix=".tmp")
+        with os.fdopen(fd, "w") as out:
+            out.write("# software-factory projects: name -> directory\n" + yaml.safe_dump(data, sort_keys=False))
+        os.replace(tmp, file)
+
+
 def _register(name, folder, file):
     import tempfile
     import yaml
