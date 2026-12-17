@@ -16,11 +16,15 @@ an editable install, hence the `pip install -U pip`.
 ## Run the tests
 
 ```
-bin/factory test        # the bash suite, then pytest with the coverage floor (90%)
-.venv/bin/pytest        # pytest only
+bin/factory test        # the bash suite, then pytest, with the coverage floor (90%)
+bin/factory test py     # pytest only (a coverage report, no floor)
+.venv/bin/pytest        # pytest only, no coverage
 ```
 
-Both suites must pass. They use fake `glab`, `gh` and `curl` on `PATH`, so no network,
+Both suites must pass. The coverage floor only means something with both: much of the runner and
+the tracker is exercised by the bash suite, so `factory test` runs that suite's Python processes
+under coverage and adds pytest's data to it (needs `coverage >= 7.10`, installed by `'.[dev]'`).
+Pytest alone reaches about half of the floor. They use fake `glab`, `gh` and `curl` on `PATH`, so no network,
 real agent or real `config.yaml` is needed or touched.
 
 ## Adding or changing a command
