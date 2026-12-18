@@ -1,0 +1,31 @@
+"""The hub page's script, run against a small fake DOM (tests/js/hub_settings.js): the settings panel
+shows only the fields that apply, and sends only what applies (issues #29, #30, #31)."""
+import re
+import shutil
+import subprocess
+
+import pytest
+
+from factory.core import hub
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="no node to run the page script")
+def test_happy_the_settings_panel_shows_and_sends_only_what_applies(tmp_path):
+    script = re.search(r"<script>(.*?)</script>", hub.PAGE, re.S).group(1)
+    path = tmp_path / "page.js"
+    path.write_text(script)
+    from pathlib import Path
+    runner = Path(__file__).resolve().parents[1] / "js" / "hub_settings.js"
+    r = subprocess.run(["node", str(runner), str(path)], capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
+
+
+def test_happy_the_form_carries_the_unattended_choice_and_defaults_to_off():
+    assert 'id="f-unattended"' in hub.PAGE and "checked" not in re.search(r'<input[^>]*id="f-unattended"[^>]*>', hub.PAGE).group(0)
+    assert hub.answers_of({"unattended": True})["scheduler"] == {"enabled": True}
+    assert hub.answers_of({"unattended": False})["scheduler"] == {"enabled": False}
+    assert "scheduler" not in hub.answers_of({})
+
+
+def test_happy_no_browser_dialog_is_used_for_messages():
+    assert "alert(" not in hub.PAGE

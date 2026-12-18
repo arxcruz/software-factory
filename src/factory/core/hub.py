@@ -165,6 +165,8 @@ def answers_of(form):
     repos = [{k: text(v) for k, v in r.items() if k in ("name", "origin", "upstream", "default_branch", "checks")}
              for r in form.get("repos") or [] if isinstance(r, dict) and text(r.get("name"))]
     answers = {"project": {"owner": text(form.get("owner"))}, "tracker": tracker, "ci": ci, "repos": repos}
+    if form.get("unattended") is not None:
+        answers["scheduler"] = {"enabled": form["unattended"] is True}
     if text(form.get("profile")):
         answers["profiles"] = {"default": text(form["profile"])}
     return answers
@@ -287,6 +289,7 @@ form { background:var(--card); border:1px solid var(--line); border-radius:10px;
 label { display:block; font-size:13px; color:var(--mute); margin:10px 0 3px; }
 input, select { font:inherit; width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); }
 .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .repo { display:grid; grid-template-columns:1fr 2fr 1fr; gap:8px; margin-bottom:6px; }
+details { border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:10px 0; } summary { cursor:pointer; font-weight:600; } .gbody { margin-top:4px; }
 .err { color:var(--bad); margin:10px 0 0; white-space:pre-wrap; } .note { color:var(--mute); font-size:13px; }
 </style></head><body>
 <header><h1>software-factory</h1><button class="primary" id="new">new project</button></header>
@@ -310,6 +313,8 @@ input, select { font:inherit; width:100%; padding:6px 8px; border:1px solid var(
   <label>Repositories <span class="note">(the code the project works on)</span></label>
   <div id="repos"></div>
   <button type="button" id="add-repo">add a repository</button>
+  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="f-unattended" style="width:auto"> Work on waiting tasks by itself (unattended work)</label>
+  <p class="note">Off by default: nothing starts unless you start it from the board. You can change it later in the project's settings.</p>
   <p class="note">Everything that leaves your machine stays on "ask": you approve it on the project's board.</p>
   <div class="err" id="form-err"></div>
   <p><button class="primary" type="submit" id="create">create project</button> <button type="button" id="cancel">cancel</button></p>
@@ -321,6 +326,7 @@ input, select { font:inherit; width:100%; padding:6px 8px; border:1px solid var(
   <div class="err" id="s-err"></div>
   <p><button type="submit" class="primary">save</button> <button type="button" id="s-cancel">cancel</button></p>
 </form>
+<div class="err" id="notice" hidden></div>
 <div id="list"></div>
 </main>
 <script>
@@ -337,51 +343,116 @@ async function api(path, body) {
   return data;
 }
 const POLICY_CHOICES = {new_task: ["show", "start"], log_download: ["auto", "never"]};
+const POLICY_HELP = {
+  after_spec_approval: "start building as soon as you approve a spec",
+  auto_fix: "let the builder edit and check code locally",
+  push: "push a branch to your fork",
+  open_mr: "open the merge / pull request",
+  recheck_comment: "comment 'recheck' on test-only merge requests (Zuul)",
+  review_replies: "reply to review comments",
+  tracker_comment: "comment on the task",
+  push_comment: "comment on the task after each push (the merge request already shows it)",
+  tracker_label: "add labels to the task",
+  tracker_refine_label: "label a task that needs refining",
+  tracker_transition: "move the task to In Progress",
+  tracker_close: "close the task once every merge request is merged",
+  tracker_story_points: "set story points on the task",
+  sync_fork: "keep your forks up to date (never = update without pushing)",
+  log_download: "download failed CI logs (Zuul)",
+  new_task: "show new waiting tasks, or start them by itself"};
 let editing = null;
-function field(label, node) { return el("div", {}, el("label", {textContent: label}), node); }
+function field(label, node, help) {
+  const wrap = el("div", {}, el("label", {textContent: label}), node);
+  if (help) wrap.append(el("div", {className: "note", textContent: help}));
+  return wrap;
+}
 function choice(options, value) {
   const s = el("select", {});
   for (const o of options) s.append(el("option", {textContent: o, selected: o === value}));
   return s;
 }
+function group(title, open, help) {
+  const body = el("div", {className: "gbody"});
+  const d = el("details", {open}, el("summary", {textContent: title}));
+  if (help) d.append(el("div", {className: "note", textContent: help}));
+  d.append(body);
+  return {d, body};
+}
+function showError(text) { $("notice").textContent = text; $("notice").hidden = !text; }
 async function openSettings(name) {
   let data;
   try { data = (await api("/api/projects/" + encodeURIComponent(name) + "/settings")).settings; }
-  catch (e) { alert(e.message); return; }
-  editing = {name, data, inputs: {}};
+  catch (e) { showError(e.message); return; }
+  showError("");
+  editing = {name, data, inputs: {}, wraps: {}};
   const box = $("s-fields");
   box.replaceChildren();
-  const add = (key, node, label) => { editing.inputs[key] = node; box.append(field(label || key, node)); };
+  const add = (parent, key, node, label, help) => {
+    editing.inputs[key] = node;
+    editing.wraps[key] = field(label, node, help);
+    parent.append(editing.wraps[key]);
+  };
+  const check = (on) => el("input", {type: "checkbox", checked: !!on, style: "width:auto"});
   $("s-title").textContent = "Settings of " + name;
-  box.append(el("h3", {textContent: "Scheduler (unattended work: off unless you turn it on)"}));
-  const on = el("input", {type: "checkbox", checked: !!data.scheduler.enabled, style: "width:auto"});
-  add("scheduler.enabled", on, "enabled");
-  add("scheduler.interval_minutes", el("input", {type: "number", min: "1", value: data.scheduler.interval_minutes}), "every (minutes)");
-  box.append(el("h3", {textContent: "Policy (what the factory may do without asking)"}));
-  for (const [k, v] of Object.entries(data.policy)) add("policy." + k, choice(POLICY_CHOICES[k] || ["auto", "ask", "never"], v), k);
-  box.append(el("h3", {textContent: "Agent profiles"}));
-  const pr = data.profiles || {};
-  add("profiles.default", el("input", {value: pr.default || "", placeholder: "none"}), "default profile (empty = the agent's own login)");
-  add("profiles.allowed", el("input", {value: (pr.allowed || []).join(", ")}), "allowed profiles (comma separated)");
-  box.append(el("h3", {textContent: "Tracker and CI"}));
-  add("tracker.type", choice(["local", "github", "gitlab", "jira"], data.tracker.type), "tracker");
-  add("tracker.repo", el("input", {value: data.tracker.repo || "", placeholder: "owner/name (github, gitlab)"}), "tracker repository");
-  add("tracker.project", el("input", {value: data.tracker.project || "", placeholder: "KEY (jira)"}), "jira project key");
+
+  const tasks = group("Tasks", true);
+  add(tasks.body, "tracker.type", choice(["local", "github", "gitlab", "jira"], data.tracker.type), "Tasks come from");
+  add(tasks.body, "tracker.repo", el("input", {value: data.tracker.repo || "", placeholder: "owner/name"}), "Repository with the issues");
+  add(tasks.body, "tracker.project", el("input", {value: data.tracker.project || "", placeholder: "KEY"}), "Jira project key");
   const todo = data.tracker.todo || {};
-  add("tracker.todo.assigned", el("input", {type: "checkbox", checked: todo.assigned !== false, style: "width:auto"}), "waiting tasks: those assigned to me");
-  add("tracker.todo.labels", el("input", {value: (todo.labels || []).join(", "), placeholder: "default: <label prefix>:todo"}), "waiting tasks: or carrying one of these labels (comma separated)");
-  add("tracker.todo.query", el("input", {value: todo.query || "", placeholder: "JQL, replaces the two above"}), "jira: waiting tasks by your own query");
-  add("ci.type", choice(["none", "github-actions", "gitlab-ci", "zuul"], data.ci.type), "CI");
-  add("ci.api", el("input", {value: data.ci.api || ""}), "Zuul API URL");
-  add("ci.tenant", el("input", {value: data.ci.tenant || ""}), "Zuul tenant");
+  add(tasks.body, "tracker.todo.assigned", check(todo.assigned !== false), "Waiting tasks: those assigned to me");
+  add(tasks.body, "tracker.todo.labels", el("input", {value: (todo.labels || []).join(", "), placeholder: "default: <label prefix>:todo"}),
+      "Waiting tasks: or carrying one of these labels", "comma separated");
+  add(tasks.body, "tracker.todo.query", el("input", {value: todo.query || "", placeholder: "project = KEY AND ..."}),
+      "Jira: waiting tasks by your own query", "your own JQL; replaces the two rules above");
+
+  const ci = group("CI", true);
+  add(ci.body, "ci.type", choice(["none", "github-actions", "gitlab-ci", "zuul"], data.ci.type), "CI");
+  add(ci.body, "ci.api", el("input", {value: data.ci.api || ""}), "Zuul API URL");
+  add(ci.body, "ci.tenant", el("input", {value: data.ci.tenant || ""}), "Zuul tenant");
+
+  const sched = group("Unattended work", true,
+    "Off: nothing starts unless you start it from the board. On: the factory looks for waiting tasks on its own and works on them, within the approvals below.");
+  add(sched.body, "scheduler.enabled", check(data.scheduler.enabled), "Work on waiting tasks by itself");
+  add(sched.body, "scheduler.interval_minutes", el("input", {type: "number", min: "1", value: data.scheduler.interval_minutes}), "Look every (minutes)");
+
+  const pol = group("Approvals: what the factory may do without asking", false,
+    "ask = it waits for you on the board; auto = it just does it; never = it does not. Merging is always never.");
+  for (const [k, v] of Object.entries(data.policy))
+    add(pol.body, "policy." + k, choice(POLICY_CHOICES[k] || ["auto", "ask", "never"], v), k.replace(/_/g, " "), POLICY_HELP[k] || "");
+
+  const pr = data.profiles || {};
+  const prof = group("Agent accounts (advanced)", !!pr.default,
+    "A profile is a named login and model setup the agents run with. Most projects need none: the agent then uses its own login.");
+  add(prof.body, "profiles.default", el("input", {value: pr.default || "", placeholder: "none"}), "Default profile", "empty = the agent's own login");
+  add(prof.body, "profiles.allowed", el("input", {value: (pr.allowed || []).join(", ")}), "Other profiles that may be used", "comma separated");
+
+  for (const g of [tasks, ci, sched, pol, prof]) box.append(g.d);
+  for (const k of ["tracker.type", "ci.type", "scheduler.enabled"]) editing.inputs[k].onchange = syncSettings;
+  syncSettings();
   $("s-err").textContent = "";
   $("settings").hidden = false;
   $("settings").scrollIntoView();
 }
+// show only the fields that apply to the chosen tracker, CI and unattended-work setting
+function syncSettings() {
+  const v = k => editing.inputs[k].type === "checkbox" ? editing.inputs[k].checked : editing.inputs[k].value;
+  const tracker = v("tracker.type"), forge = tracker === "github" || tracker === "gitlab";
+  const show = (k, on) => { editing.wraps[k].hidden = !on; };
+  show("tracker.repo", forge);
+  show("tracker.project", tracker === "jira");
+  show("tracker.todo.assigned", tracker !== "local");
+  show("tracker.todo.labels", tracker !== "local");
+  show("tracker.todo.query", tracker === "jira");
+  show("ci.api", v("ci.type") === "zuul");
+  show("ci.tenant", v("ci.type") === "zuul");
+  show("scheduler.interval_minutes", v("scheduler.enabled"));
+}
 function settingsChanges() {
   const get = k => { const n = editing.inputs[k]; return n.type === "checkbox" ? n.checked : n.value; };
-  const changes = {scheduler: {enabled: get("scheduler.enabled"), interval_minutes: get("scheduler.interval_minutes")},
+  const changes = {scheduler: {enabled: get("scheduler.enabled")},
     policy: {}, ci: {type: get("ci.type")}, tracker: {type: get("tracker.type")}};
+  if (changes.scheduler.enabled) changes.scheduler.interval_minutes = get("scheduler.interval_minutes");
   for (const k of Object.keys(editing.data.policy)) changes.policy[k] = get("policy." + k);
   const dflt = get("profiles.default").trim();
   changes.profiles = dflt ? {default: dflt, allowed: get("profiles.allowed")} : {};
@@ -435,7 +506,7 @@ async function load() {
   }
 }
 async function act(name, what) {
-  try { await api("/api/projects/" + encodeURIComponent(name) + "/" + what, {}); } catch (e) { alert(e.message); }
+  try { showError(""); await api("/api/projects/" + encodeURIComponent(name) + "/" + what, {}); } catch (e) { showError(e.message); }
   load();
 }
 function addRepo() {
@@ -467,7 +538,7 @@ $("form").onsubmit = async (ev) => {
     name: r.querySelector(".r-name").value, origin: r.querySelector(".r-origin").value, checks: r.querySelector(".r-checks").value}));
   $("create").disabled = true;
   try {
-    await api("/api/projects", {name: $("f-name").value, owner: $("f-owner").value, dir: $("f-dir").value, tracker, ci, repos});
+    await api("/api/projects", {name: $("f-name").value, owner: $("f-owner").value, dir: $("f-dir").value, tracker, ci, repos, unattended: $("f-unattended").checked});
     $("form").reset(); $("repos").replaceChildren(); $("form").hidden = true; syncFields();
     load();
   } catch (e) {
