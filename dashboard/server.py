@@ -514,6 +514,7 @@ def load_jobs():
 # --- status refresh: run bin/check.sh without AI involvement ---
 
 check_lock = threading.Lock()
+LAST_REFRESH = {"running": False, "at": None, "checked": 0, "waiting": None, "errors": []}  # shown on the page
 update_lock = threading.Lock()
 
 
@@ -563,10 +564,22 @@ def start_runner(ticket, command="check", before=None, extra=()):
     return None
 
 
-def run_checks():
+def run_checks(by="timer"):
     """Run bin/check.sh for each in-scope job; per-job failures are logged,
     never fatal. Returns what happened, for the page to show:
-    {"checked": N, "waiting": M, "errors": [...]}."""
+    {"checked": N, "waiting": M, "errors": [...]}. What it did is also kept in LAST_REFRESH,
+    so the page can say "refreshing" and show the result of a refresh it did not ask for
+    (`by` says who asked: the timer, which includes the first refresh after the board starts, or the button)."""
+    LAST_REFRESH["running"] = True
+    result = {"checked": 0, "waiting": None, "errors": ["the refresh stopped unexpectedly"]}
+    try:
+        result = _run_checks()
+        return result
+    finally:
+        LAST_REFRESH.update(result, running=False, by=by, at=datetime.now(timezone.utc).isoformat())
+
+
+def _run_checks():
     errors, checked = [], 0
     for ticket in refreshable_tickets():
         try:
@@ -698,12 +711,13 @@ def scheduled_tick(settings):
 
 
 def _refresh_timer():
-    last = time.monotonic()
+    last = None                  # None: the board has not refreshed yet, so it does at once
     while True:
-        time.sleep(5)
+        if last is not None:
+            time.sleep(5)
         settings = scheduler_settings()  # re-read, so edits apply without a restart
         interval = settings["interval"] if settings["enabled"] else CHECK_INTERVAL
-        if time.monotonic() - last < interval:
+        if last is not None and time.monotonic() - last < interval:
             continue
         last = time.monotonic()
         with check_lock:
@@ -933,6 +947,7 @@ button.busy::before { content: ""; display: inline-block; width: 9px; height: 9p
 <div class="head">
 <h1>software-factory</h1>
 <button id="refresh" title="Run bin/check.sh on jobs with submitted MRs">refresh status</button>
+<span id="refresh-state" class="note"></span>
 <button id="update-repos" title="Fetch remotes, rebase main branches and job worktrees (factory sync)">refresh repos</button>
 <button id="project-chat" title="Ask about the whole project: standup, factory problems">project chat</button>
 <button id="agents-btn" onclick="viewAgents()" title="The agents the factory runs, and the ones your pack adds">agents</button>
@@ -2067,6 +2082,21 @@ function tick() {
   if (now - lastPoll >= (RUNNING.size ? 3000 : 15000)) refresh();
 }
 
+let SEEN_REFRESH = null;
+// "refreshing…" while the board looks at its tasks (also the first time, right after it starts), then
+// when it last did; an error from a refresh nobody clicked shows once as a toast
+function showRefreshState(r) {
+  const out = document.getElementById("refresh-state");
+  if (r.running) out.textContent = "refreshing…";
+  else if (r.at) out.textContent = "refreshed " + new Date(r.at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})
+    + (r.waiting === null || r.waiting === undefined ? "" : " · " + r.waiting + " waiting");
+  else out.textContent = "";
+  if (!r.running && r.at && r.at !== SEEN_REFRESH) {
+    SEEN_REFRESH = r.at;
+    if (r.by === "timer" && (r.errors || []).length) showError("refresh: " + r.errors.join("\\n"));
+  }
+}
+
 async function refresh() {
   lastPoll = Date.now();
   const data = await (await fetch("/api/jobs")).json();
@@ -2078,6 +2108,7 @@ async function refresh() {
   TODO_TICKETS = data.todo_tickets || [];
   TASK_URL = data.task_url || "";
   TODO_RULE = data.todo_rule || "";
+  showRefreshState(data.refresh || {});
   showDefaultProfile(data.profiles || {allowed: []});
   finishedNotices(RUNNING, data.jobs, DECISIONS).forEach(notify);
   RUNNING = new Set(data.jobs.filter(j => j.running).map(j => j.ticket));
@@ -2133,6 +2164,7 @@ class Handler(BaseHTTPRequestHandler):
                                  {j["ticket"] for j in jobs}),
                              "task_url": tracker.url_template(task_settings()),
                              "todo_rule": todo_rule(),
+                             "refresh": dict(LAST_REFRESH),
                              "profiles": project_profiles(),
                              "now": datetime.now(timezone.utc).isoformat()})
         elif self.path.split("?", 1)[0] == "/api/build-rcas":
@@ -2484,7 +2516,7 @@ class Handler(BaseHTTPRequestHandler):
             if not check_lock.acquire(blocking=False):
                 return self._json(202, {"ok": True, "status": "already running"})
             try:
-                result = run_checks()
+                result = run_checks(by="button")
             finally:
                 check_lock.release()
             return self._json(200, dict(result, ok=not result["errors"]))
