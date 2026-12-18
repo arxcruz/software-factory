@@ -589,19 +589,45 @@ def update_state(job, **values):
     write_json(job / "state.json", state)
 
 
-def fetch(cfg, job):
-    """Snapshot the task and check it may be worked on. Returns False to stop."""
+def take_assignment(cfg, job, task, requested):
+    """Make the task the owner's, when the policy and the owner agree. True when it now is."""
+    who = task["assignee"]
+    # a task somebody else holds is only taken over on an explicit yes, whatever the policy says
+    actions.propose(cfg, job, "assign:me", "assign", who or "nobody",
+                    description=(f"assign {job.name} to you (now assigned to {who})" if who
+                                 else f"assign {job.name} to you (now assigned to nobody)"),
+                    always_ask=bool(who))
+    for error in run_actions(cfg, job, requested):
+        print(f"runner: {error}", file=sys.stderr)
+    status = actions.status_of(job, "assign:me")
+    if status == "done":
+        return True
+    if status in ("waiting", "approved", "running", "held"):
+        dash("note", job.name, "waiting for your yes to assign the task to you")
+        return False          # stays in phase fetch: starting again after the answer carries on
+    reason = {"declined": "you said no", "skipped": "the tracker_assign policy is never",
+              "stopped": "the tracker refused"}.get(status, status or "no answer")
+    job_phase(job, "needs-human",
+              f"the task is assigned to {who or 'nobody'}, not to you ({reason})")
+    return False
+
+
+def fetch(cfg, job, requested=None):
+    """Snapshot the task and check it may be worked on. Returns False to stop.
+    A task that is not assigned to the owner is assigned to them first, by the tracker_assign policy:
+    ask puts the question on the board, and the job waits (phase fetch) until it is answered."""
     dash("note", job.name, "fetching the task")
     try:
         task = tracker.task(cfg, job.name)
     except tracker.TrackerError as e:
         raise RunnerError(str(e))
     (job / "ticket.md").write_text(task["markdown"])
-    update_state(job, summary=task["summary"])
+    update_state(job, summary=task["summary"], assignee=task["assignee"] or "",
+                 assigned_to_me=bool(task["assigned_to_me"]))
     if not task["assigned_to_me"]:
-        job_phase(job, "needs-human",
-                  f"the task is assigned to {task['assignee'] or 'nobody'}, not to you")
-        return False
+        if not take_assignment(cfg, job, task, requested):
+            return False
+        update_state(job, assignee="you", assigned_to_me=True)
     if tracker.kind(cfg) == "jira" and task["status"].lower() in ("new", "to do", "backlog", "open"):
         actions.propose(cfg, job, "transition:in-progress", "transition", "In Progress")
     actions.propose(cfg, job, "label:in-progress", "label", label(cfg, "in-progress"))
@@ -841,7 +867,7 @@ def start(ticket, job, requested):
 
     prepare(cfg, job, requested)  # fail on a bad profile before touching Jira
     if read_json(job / "state.json", {}).get("phase") == "fetch" or not (job / "ticket.md").is_file():
-        proceed = fetch(cfg, job)
+        proceed = fetch(cfg, job, requested)
         for error in run_actions(cfg, job, requested):
             print(f"runner: {error}", file=sys.stderr)
         if not proceed:

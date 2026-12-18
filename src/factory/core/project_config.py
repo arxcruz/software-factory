@@ -36,13 +36,14 @@ POLICY = {
     "push_comment": "never",
     "tracker_label": "ask",
     "tracker_refine_label": "ask",
+    "tracker_assign": "ask",
     "tracker_transition": "ask",
     "tracker_close": "ask",
     "tracker_story_points": "ask",
     "sync_fork": "auto",
 }
 # What the factory did before the policy existed; used by `import`.
-IMPORTED_POLICY = dict(POLICY, review_replies="auto", tracker_comment="auto",
+IMPORTED_POLICY = dict(POLICY, review_replies="auto", tracker_comment="auto", tracker_assign="never",
                        tracker_label="auto", tracker_transition="auto",
                        tracker_story_points="auto")
 

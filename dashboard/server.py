@@ -492,6 +492,8 @@ def load_jobs():
                 head = ticket_md.read_text().splitlines()[0]
                 summary = head.lstrip("# ").split("—", 1)[-1].strip() or None
         job["summary"] = summary
+        if "assigned_to_me" in state:     # recorded when the runner fetched the task
+            job["assigned"], job["assignee"] = bool(state["assigned_to_me"]), state.get("assignee") or ""
         findings = d / "findings.md"
         job["findings"] = bool(findings.is_file())
         # the spec is viewable/approvable from the modal.
@@ -869,6 +871,7 @@ details.out summary { cursor: pointer; font: 700 calc(12px * var(--mz)) var(--mo
 .pill.p-cyan { background: var(--cyan-bg); color: var(--cyan); }
 .pill.p-orange { background: var(--orange-bg); color: var(--orange); }
 .meta { color: var(--muted); font-size: 11.5px; margin-top: 3px; }
+.assignee.warn { color: var(--warn); }
 .sum { color: var(--muted); font-size: 12px; margin-top: 4px;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow: hidden; }
@@ -1025,6 +1028,12 @@ let TODO_RULE = "";
 let TODO_TICKETS = [];   // Jira tickets waiting to be picked up
 let JIRA_TODO = new Set();
 
+// who holds the task, for the card: "assigned to you", "assigned to Ana", "assigned to nobody"
+function assigneeHtml(name, mine) {
+  const who = mine ? "you" : (name && name !== "you" ? name : (name === "you" ? "you" : "nobody"));
+  return `<div class="meta assignee${who === "you" ? "" : " warn"}">assigned to ${esc(who)}</div>`;
+}
+
 function jiraCardHtml(t) {
   return `<div class="card" draggable="true" data-ticket="${esc(t.ticket)}"
        data-jira="1" id="jira-${esc(t.ticket)}">
@@ -1033,6 +1042,7 @@ function jiraCardHtml(t) {
       <span class="pill muted">todo</span></div>
     ${t.summary ? `<div class="sum">${esc(t.summary)}</div>` : ""}
     <div class="meta">${esc(t.project || "")}${t.status ? " · " + esc(t.status) : ""}</div>
+    ${assigneeHtml(t.assignee, t.mine)}
     <div class="badges"><span class="badge">${esc(t.matched || "assigned")}</span></div>
     <div><button class="chk-btn" title="Investigate before speccing"
             onclick="event.stopPropagation(); researchTask('${jsq(t.ticket)}')">research</button>
@@ -1922,6 +1932,7 @@ function render(jobs) {
                     onclick="event.stopPropagation(); viewOutput('${jsq(j.ticket)}')">chat</button></div>
           ${j.summary ? `<div class="sum">${esc(j.summary)}</div>` : ""}
           <div class="meta">${esc((j.state?.repos || []).map(r => r.name).join(", ") || "—")}</div>
+          ${j.assigned === undefined ? "" : assigneeHtml(j.assignee, j.assigned)}
           ${j.running ? progressHtml(j) : ""}
           <div class="badges">${cardBadges(j)}</div>
           <div class="detail">${detailHtml(j)}</div>
