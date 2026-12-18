@@ -2125,7 +2125,7 @@ setInterval(tick, 1000);
 </body>
 </html>
 """
-# the yes/no question is a modal of our own, shared with the hub, never the browser's confirm()
+# the yes/no question is a modal of our own, shared with the hub, never a browser dialog
 PAGE = PAGE.replace("</style>", confirm_modal.CSS + "</style>", 1).replace(
     "<script>\n// Close on a click", "<script>" + confirm_modal.JS + "\n// Close on a click", 1)
 
