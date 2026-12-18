@@ -561,22 +561,47 @@ def start_runner(ticket, command="check", before=None, extra=()):
 
 def run_checks():
     """Run bin/check.sh for each in-scope job; per-job failures are logged,
-    never fatal."""
+    never fatal. Returns what happened, for the page to show:
+    {"checked": N, "waiting": M, "errors": [...]}."""
+    errors, checked = [], 0
     for ticket in refreshable_tickets():
         try:
             repo_refresh.run(ticket, lambda s: None, lambda s: None)
+            checked += 1
         except FactoryError as e:
             print(f"check failed for {ticket}: {e}", file=sys.stderr)
+            errors.append(f"{ticket}: {e}")
         except Exception as e:  # a forge that does not answer, ...
             print(f"check error for {ticket}: {e}", file=sys.stderr)
-    # refresh the Jira todo cache on the same cycle (button or
+            errors.append(f"{ticket}: {e}")
+    # refresh the todo cache on the same cycle (button or
     # background). Failure is logged, never fatal — the stale cache stays.
+    waiting = None
     try:
-        task_cache.save(task_cache.todos(), JIRA_TODOS_CACHE)
+        found = task_cache.todos()
+        task_cache.save(found, JIRA_TODOS_CACHE)
+        waiting = len(found)
     except FactoryError as e:
         print(f"jira-todos refresh failed: {e}", file=sys.stderr)
+        errors.append(f"waiting tasks: {e}")
     except Exception as e:
         print(f"jira-todos refresh failed: {e}", file=sys.stderr)
+        errors.append(f"waiting tasks: {e}")
+    return {"checked": checked, "waiting": waiting, "errors": errors}
+
+
+def todo_rule(cfg=None):
+    """Which tasks the To do column lists, in words (shown when it is empty)."""
+    cfg = cfg if cfg is not None else task_settings()
+    tracker_cfg = cfg.get("tracker") or {}
+    kind = tracker_cfg.get("type", "jira")
+    prefix = (cfg.get("prefixes") or {}).get("label", "")
+    label = f"{prefix}:todo" if prefix else "todo"
+    if kind == "local":
+        return f"no task files waiting in {tracker_cfg.get('dir') or 'tasks'}/"
+    where = f" in {tracker_cfg['repo']}" if tracker_cfg.get("repo") else ""
+    what = "tickets" if kind == "jira" else "open issues"
+    return f"no {what}{where} assigned to you or labeled {label}"
 
 
 def _write_json(path, data):
@@ -993,6 +1018,7 @@ const jsq = s => String(s ?? "").replace(/\\\\/g, "\\\\\\\\").replace(/'/g, "\\\
 let openCard = null;
 let JOBS_BY_TICKET = {};
 let DECISIONS = [];
+let TODO_RULE = "";
 let TODO_TICKETS = [];   // Jira tickets waiting to be picked up
 let JIRA_TODO = new Set();
 
@@ -1897,7 +1923,7 @@ function render(jobs) {
           <div class="badges">${cardBadges(j)}</div>
           <div class="detail">${detailHtml(j)}</div>
         </div>`;
-      }).join("") : ""}${extra || (count ? "" : `<div class="empty">empty</div>`)}
+      }).join("") : ""}${extra || (count ? "" : `<div class="empty">empty${key === "todo" && TODO_RULE ? " &mdash; " + esc(TODO_RULE) : ""}</div>`)}
     </div>`;
   }).join("");
   wire();
@@ -1982,7 +2008,17 @@ document.getElementById("update-repos").addEventListener("click", async e => {
 document.getElementById("refresh").addEventListener("click", async e => {
   const b = e.target;
   b.disabled = true; b.textContent = "refreshing…";
-  try { await fetch("/api/refresh", {method: "POST"}); } catch {}
+  try {
+    const r = await fetch("/api/refresh", {method: "POST"});
+    const j = await r.json();
+    if (j.status === "already running") flash("a refresh is already running");
+    else {
+      const said = [`${j.checked} job${j.checked === 1 ? "" : "s"} with an open merge request checked`,
+        j.waiting === null ? "waiting tasks: could not read" : `${j.waiting} waiting task${j.waiting === 1 ? "" : "s"}`];
+      if ((j.errors || []).length) showError(said.join(" · ") + "\\n" + j.errors.join("\\n"));
+      else flash(said.join(" · "));
+    }
+  } catch (err) { showError("refresh failed: " + err); }
   b.disabled = false; b.textContent = "refresh status";
   refresh();
 });
@@ -2038,6 +2074,7 @@ async function refresh() {
   if (AGENTS_OPEN) viewAgents(true);
   TODO_TICKETS = data.todo_tickets || [];
   TASK_URL = data.task_url || "";
+  TODO_RULE = data.todo_rule || "";
   showDefaultProfile(data.profiles || {allowed: []});
   finishedNotices(RUNNING, data.jobs, DECISIONS).forEach(notify);
   RUNNING = new Set(data.jobs.filter(j => j.running).map(j => j.ticket));
@@ -2092,6 +2129,7 @@ class Handler(BaseHTTPRequestHandler):
                              "todo_tickets": load_todo_tickets(
                                  {j["ticket"] for j in jobs}),
                              "task_url": tracker.url_template(task_settings()),
+                             "todo_rule": todo_rule(),
                              "profiles": project_profiles(),
                              "now": datetime.now(timezone.utc).isoformat()})
         elif self.path.split("?", 1)[0] == "/api/build-rcas":
@@ -2443,10 +2481,10 @@ class Handler(BaseHTTPRequestHandler):
             if not check_lock.acquire(blocking=False):
                 return self._json(202, {"ok": True, "status": "already running"})
             try:
-                run_checks()
+                result = run_checks()
             finally:
                 check_lock.release()
-            return self._json(200, {"ok": True})
+            return self._json(200, dict(result, ok=not result["errors"]))
         if self.path == "/api/update-repos":
             # refresh repo main branches + worktrees (factory sync)
             if not update_lock.acquire(blocking=False):

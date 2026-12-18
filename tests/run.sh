@@ -295,7 +295,11 @@ t "POST /api/refresh checks only jobs with recorded MRs"
   code=$(curl -s -o "$SBX/refresh.out" -w "%{http_code}" -X POST "http://127.0.0.1:$PORT/api/refresh")
   got=""; for tk in TEST-A TEST-B TEST-C; do
     [[ -n "$(jq -r '.last_checked_at // empty' "$JOBS_DIR/$tk/state.json")" ]] && got+="$tk "; done
-  assert_eq "200" "$code" "http" && assert_eq "TEST-A " "$got" "checked" && ok || fail "http=$code checked: $got"
+  shape=$(jq -c '[has("checked"), has("waiting"), has("errors"), (.checked == 1)]' "$SBX/refresh.out" 2>&1)
+  rule=$(curl -s "http://127.0.0.1:$PORT/api/jobs" | jq -r '.todo_rule // empty')
+  assert_eq "200" "$code" "http" && assert_eq "TEST-A " "$got" "checked" \
+    && assert_eq "[true,true,true,true]" "$shape" "refresh says what it did" \
+    && [[ "$rule" == *"assigned to you or labeled"* ]] && ok || fail "http=$code checked: $got shape=$shape rule=$rule"
   { kill $SPID2 && wait $SPID2; } 2>/dev/null
   { kill $SPID && wait $SPID; } 2>/dev/null
 
