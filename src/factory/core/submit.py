@@ -90,7 +90,8 @@ def run(ticket, repo, title, desc_file, depends_on, say, warn):
         link = r"https://[^ ]*/merge_requests/[0-9]*"
         failure = "glab mr create failed"
     elif forge == "github":
-        upstream = repo_path(gitx.out(wt, "remote", "get-url", "upstream"))
+        # a fork sends its pull request to the upstream; your own repository, to itself
+        upstream = repo_path(gitx.out(wt, "remote", "get-url", "upstream" if gitx.has_remote(wt, "upstream") else "origin"))
         fork = repo_path(origin_url)
         gitx.git(wt, "push", "-u", "origin", branch)
         cmd = ["gh", "pr", "create", "--repo", upstream, "--head", f"{fork.rsplit('/', 1)[0]}:{branch}",

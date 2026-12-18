@@ -78,10 +78,11 @@ def prepare_worktree(cfg, job, repo, memory, save):
     prefix = cfg["prefixes"]["branch"]
     if branch in ("", base, "main", "master") or (prefix and not branch.startswith(prefix)):
         raise fixer.FixError(f"{repo}: '{branch}' is not a factory branch")
-    upstream = subprocess.run(["git", "-C", str(worktree), "remote", "get-url", "upstream"],
-                              capture_output=True).returncode == 0
-    if not upstream:
-        raise fixer.FixError(f"{repo} has no fork (upstream remote). Create one first")
+    # a repo configured as a fork must have its upstream remote; your own repository has none
+    if entry.get("upstream") and subprocess.run(
+            ["git", "-C", str(worktree), "remote", "get-url", "upstream"], capture_output=True).returncode != 0:
+        raise fixer.FixError(f"{repo} is a fork but has no upstream remote: add it "
+                             f"(git remote add upstream {entry['upstream']}) or run the clone step again")
     mine = memory.setdefault("built", {}).get(repo)
     if mine and fixer.git(worktree, "rev-parse", "HEAD") == mine \
             and not fixer.git(worktree, "status", "--porcelain"):

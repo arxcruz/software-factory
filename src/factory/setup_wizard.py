@@ -175,12 +175,14 @@ def interview(path, name=None, port=None):
         name = ask("Repo name", "")
         if not name:
             break
-        origin = ask("  clone URL (your fork, if you use one)", "")
-        upstream = ask("  upstream URL (empty if not a fork)", "")
+        kind = choose("  is it your own repository, or a fork of someone else's", ["own", "fork"], "own")
+        origin = ask("  clone URL" + (" (your fork)" if kind == "fork" else ""), "")
+        upstream = required("  upstream URL (the original repository, where pull requests go)") \
+            if kind == "fork" else ""
         branch = ask("  default branch", "main")
         checks = ask("  check commands, comma separated", "")
         flags = ask("  flags: context-only, never-merge (comma separated)", "")
-        repo = {"name": name, "origin": origin, "upstream": upstream,
+        repo = {"name": name, "origin": origin, "upstream": upstream, "fork": kind == "fork",
                 "default_branch": branch, "checks": checks, "flags": flags}
         repos = [r for r in repos if r["name"] != name] + [repo]
     answers["repos"] = repos

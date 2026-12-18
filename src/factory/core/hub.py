@@ -167,8 +167,12 @@ def answers_of(form):
         raise FactoryError("repos: expected a list")
     tracker = {k: text(v) for k, v in (form.get("tracker") or {}).items() if text(v)}
     ci = {k: text(v) for k, v in (form.get("ci") or {}).items() if text(v)}
-    repos = [{k: text(v) for k, v in r.items() if k in ("name", "origin", "upstream", "default_branch", "checks")}
-             for r in form.get("repos") or [] if isinstance(r, dict) and text(r.get("name"))]
+    def repo(r):
+        entry = {k: text(v) for k, v in r.items() if k in ("name", "origin", "upstream", "default_branch", "checks")}
+        if isinstance(r.get("fork"), bool):
+            entry["fork"] = r["fork"]
+        return entry
+    repos = [repo(r) for r in form.get("repos") or [] if isinstance(r, dict) and text(r.get("name"))]
     answers = {"project": {"owner": text(form.get("owner"))}, "tracker": tracker, "ci": ci, "repos": repos}
     if form.get("unattended") is not None:
         answers["scheduler"] = {"enabled": form["unattended"] is True}
@@ -330,7 +334,7 @@ form { background:var(--card); border:1px solid var(--line); border-radius:10px;
 [hidden] { display:none !important; }   /* a class that sets display (.row) must not show a hidden field */
 label { display:block; font-size:13px; color:var(--mute); margin:10px 0 3px; }
 input, select { font:inherit; width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); }
-.row { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .repo { display:grid; grid-template-columns:1fr 2fr 1fr; gap:8px; margin-bottom:6px; }
+.row { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .repo { display:grid; grid-template-columns:1fr 2fr 1fr; gap:8px; margin-bottom:6px; } .repo .r-forklabel, .repo .r-upstream { grid-column:1 / -1; }
 .overlay { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.5); display:flex; align-items:flex-start; justify-content:center; padding:5vh 16px; overflow:auto; }
 .overlay form { width:100%; max-width:640px; margin:0; }
 .tabs { display:flex; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--line); margin:12px 0 4px; }
@@ -620,7 +624,11 @@ function addRepo() {
   const row = el("div", {className: "repo"},
     el("input", {placeholder: "name", className: "r-name"}),
     el("input", {placeholder: "clone URL (git@github.com:you/app.git)", className: "r-origin"}),
-    el("input", {placeholder: "check command", className: "r-checks"}));
+    el("input", {placeholder: "check command", className: "r-checks"}),
+    el("label", {className: "r-forklabel"}, el("input", {type: "checkbox", className: "r-fork"}), " fork of another repository"),
+    el("input", {placeholder: "upstream URL: the original repository, where pull requests go", className: "r-upstream", hidden: true}));
+  const fork = row.querySelector(".r-fork"), up = row.querySelector(".r-upstream");
+  fork.onchange = () => { up.hidden = !fork.checked; if (!fork.checked) up.value = ""; };
   $("repos").append(row);
 }
 function syncFields() {
@@ -642,7 +650,8 @@ $("form").onsubmit = async (ev) => {
   const ci = {type: $("f-ci").value};
   if (ci.type === "zuul") { ci.api = $("f-zapi").value; ci.tenant = $("f-ztenant").value; }
   const repos = [...document.querySelectorAll("#repos .repo")].map(r => ({
-    name: r.querySelector(".r-name").value, origin: r.querySelector(".r-origin").value, checks: r.querySelector(".r-checks").value}));
+    name: r.querySelector(".r-name").value, origin: r.querySelector(".r-origin").value, checks: r.querySelector(".r-checks").value,
+    fork: r.querySelector(".r-fork").checked, upstream: r.querySelector(".r-upstream").value}));
   $("create").disabled = true;
   try {
     await api("/api/projects", {name: $("f-name").value, owner: $("f-owner").value, dir: $("f-dir").value, tracker, ci, repos, unattended: $("f-unattended").checked, agent: $("f-agent").value, model: $("f-model").value});

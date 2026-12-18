@@ -44,14 +44,16 @@ def _worktree(cfg, job, key, branch):
                 or fixer.git(worktree, "rev-list", "--count", f"{base}..HEAD") != "0":
             raise fixer.FixError(f"{key} already has work; ask for it under another name")
         return worktree
-    if subprocess.run(["git", "-C", str(source), "remote", "get-url", "upstream"],
+    remote = "upstream" if entry.get("upstream") else "origin"   # your own repository has no upstream
+    if subprocess.run(["git", "-C", str(source), "remote", "get-url", remote],
                       capture_output=True).returncode != 0:
-        raise fixer.FixError(f"{entry['name']} has no fork (upstream remote)")
-    fixer.git(source, "fetch", "upstream", base)
+        raise fixer.FixError(f"{entry['name']} is a fork but has no upstream remote" if remote == "upstream"
+                             else f"{entry['name']} has no origin remote")
+    fixer.git(source, "fetch", remote, base)
     if fixer.git(source, "branch", "--show-current") == base:
-        fixer.git(source, "merge", "--ff-only", f"upstream/{base}")
+        fixer.git(source, "merge", "--ff-only", f"{remote}/{base}")
     else:
-        fixer.git(source, "fetch", "upstream", f"{base}:{base}")
+        fixer.git(source, "fetch", remote, f"{base}:{base}")
     worktree.parent.mkdir(parents=True, exist_ok=True)
     # fails if the branch exists: someone's work is on it
     fixer.git(source, "worktree", "add", "-b", branch, str(worktree), base)

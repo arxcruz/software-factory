@@ -64,3 +64,12 @@ def test_happy_both_pages_carry_the_modal_and_no_browser_dialog():
     for page in (hub.PAGE, board.PAGE):
         assert page.count("function confirmModal") == 1 and ".cm-overlay" in page
         assert "confirm(" not in page.replace("confirmModal(", "") and "alert(" not in page and "prompt(" not in page
+
+
+def test_happy_the_create_form_carries_fork_and_upstream_into_the_answers():
+    got = hub.answers_of({"repos": [{"name": "a", "origin": "o", "fork": True, "upstream": " u "},
+                                    {"name": "b", "origin": "o", "fork": False, "upstream": ""},
+                                    {"name": "c", "fork": "yes"}]})["repos"]
+    assert got[0] == {"name": "a", "origin": "o", "upstream": "u", "fork": True}
+    assert got[1]["fork"] is False and "fork" not in got[2]
+    assert 'className: "r-fork"' in hub.PAGE and 'fork: r.querySelector(".r-fork").checked' in hub.PAGE
