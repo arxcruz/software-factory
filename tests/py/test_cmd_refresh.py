@@ -205,3 +205,12 @@ def test_parity_with_the_script(cli, sandbox, repos):
     for k in ("updated", "last_checked_at"):
         final.pop(k), st_a.pop(k)
     assert final["repos"] == st_a["repos"]
+
+
+def test_happy_your_own_repository_is_checked_through_its_origin(cli, sandbox, repos):
+    gitlab_job(sandbox, repos, notes=[glab_note(ZUUL_BAD, "2026-01-02T00:00:00Z", user="zuul-bot")])
+    clone = sandbox.job("T-1") / "worktrees" / "app"
+    git("remote", "set-url", "origin", "git@gitlab.example.com:acme/app.git", cwd=clone)
+    git("remote", "remove", "upstream", cwd=clone)
+    r = cli.python("refresh", "T-1")
+    assert r.rc == 0 and "## app — MR !42 (opened)" in r.out

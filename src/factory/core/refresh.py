@@ -210,6 +210,8 @@ def run(ticket, say, progress, since=None):
         progress(f"checking {name} MR !{iid} ...")
         wt = paths.job_dir(ticket) / "worktrees" / name
         upstream = proc.run(["git", "-C", wt, "remote", "get-url", "upstream"])
+        if upstream.returncode != 0:   # your own repository: the pull request is in origin
+            upstream = proc.run(["git", "-C", wt, "remote", "get-url", "origin"])
         if upstream.returncode != 0:
             report.append(f"## {name} — FAILED to fetch MR !{iid}")
             continue

@@ -89,7 +89,8 @@ repos:
     forge: gitlab             # gitlab | github
     host: gitlab.example.com
     origin: git@gitlab.example.com:alice/app.git
-    upstream: git@gitlab.example.com:team/app.git   # omit if not a fork
+    upstream: git@gitlab.example.com:team/app.git   # a fork: the original repository (required then)
+                                                    # omit it for your own repository (branch and pull request stay in it)
     default_branch: main
     checks: [tox -e linters]
   - name: docs

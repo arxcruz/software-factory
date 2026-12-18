@@ -194,3 +194,15 @@ def test_parity_with_the_script(cli, sandbox, repos, tmp_path):
     assert a.rc == b.rc == 0 and MR in a.out and MR in b.out
     ca, cb = sandbox.tools.calls("glab")[:2]
     assert ca[:2] == cb[:2] == ["mr", "create"] and ca[ca.index("--description") + 1] == cb[cb.index("--description") + 1]
+
+
+def test_happy_github_opens_the_pull_request_inside_your_own_repository(cli, sandbox, repos):
+    """No fork: no upstream remote, the pull request goes to the repository itself."""
+    wt, fork = setup_job(sandbox, repos, forge="github")
+    git("remote", "remove", "upstream", cwd=wt)
+    git("remote", "set-url", "origin", "git@github.com:me/app.git", cwd=wt)
+    git("remote", "set-url", "--push", "origin", str(fork), cwd=wt)
+    sandbox.tools.reply("gh", "pr create", stdout=PR + "\n")
+    assert cli.python("submit", "T-1", "app", "t", "").rc == 0
+    assert sandbox.tools.calls("gh")[0] == ["pr", "create", "--repo", "me/app", "--head", "me:factory/T-1",
+                                            "--base", "main", "--title", "t"]

@@ -14,7 +14,10 @@ Answers (every key optional; what is missing gets the wizard's default):
     policy     {<action>: auto|ask|never, log_download: auto|never, new_task: show|start}
     profiles   {default: <name or "">, allowed: [names]}
     scheduler  {enabled: bool, interval_minutes: int}
-    repos      [{name, origin, upstream, default_branch, checks: [..], flags: [..]}]
+    repos      [{name, origin, upstream, fork, default_branch, checks: [..], flags: [..]}]
+               fork: yes = a fork (upstream, the original repository, is then required and the
+               pull requests go there); no = your own repository (no upstream, the pull requests
+               stay in it). Left out: a fork if an upstream is given.
     runner, factory_issues   kept as they are (not asked)
 """
 import re
@@ -193,6 +196,22 @@ def _scheduler(problems, answers):
             "interval_minutes": _whole(problems, "scheduler.interval_minutes", sch.get("interval_minutes"), 15)}
 
 
+def _fork_answer(problems, where, value, upstream):
+    """True for a fork, False for your own repository. Not answered: a fork when an upstream is given."""
+    if value is None or value == "":
+        return bool(upstream)
+    word = str(value).strip().lower()
+    if word in ("true", "yes", "fork"):
+        return True
+    if word in ("false", "no", "own"):
+        if upstream:
+            problems.append(f"{where}: marked as your own repository but an upstream address is given "
+                            "(remove it, or mark the repository as a fork)")
+        return False
+    problems.append(f"{where}: fork must be yes or no")
+    return bool(upstream)
+
+
 def _repos(problems, answers):
     repos, seen = [], set()
     for i, r in enumerate(answers.get("repos") or []):
@@ -208,7 +227,12 @@ def _repos(problems, answers):
             if flag not in FLAGS:
                 problems.append(f"{where}: flag {flag!r} is not one of {', '.join(FLAGS)}")
         entry = {k: r[k] for k in ("path", "forge", "host", "vcs") if r.get(k)}
-        entry.update(name=name, origin=_text(r.get("origin")), upstream=_text(r.get("upstream")),
+        upstream = _text(r.get("upstream"))
+        fork = _fork_answer(problems, where, r.get("fork"), upstream)
+        if fork and not upstream:
+            problems.append(f"{where}: a fork needs the upstream address (the original repository, "
+                            "where the pull requests go)")
+        entry.update(name=name, origin=_text(r.get("origin")), upstream=upstream if fork else "",
                      default_branch=_text(r.get("default_branch")) or "main",
                      checks=_words(r.get("checks")), flags=flags)
         repos.append(entry)
