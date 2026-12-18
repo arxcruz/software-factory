@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 
+from factory import agents
 from factory.core import agent_profiles, config, paths, project_config, projects, serve, setup
 from factory.errors import FactoryError, UsageError
 from factory.registry import add_object, command, verb
@@ -127,7 +128,7 @@ def list_projects(args):
 
 def _profile_new_args(parser):
     parser.add_argument("name", help="letters, digits, - and _")
-    parser.add_argument("--agent", default="claude", choices=("claude", "opencode"))
+    parser.add_argument("--agent", default="claude", choices=tuple(agents.ADAPTERS))
     parser.add_argument("--config-dir", default="", help="Claude's config folder for this account")
     parser.add_argument("--model", default="", help="a model (opencode: provider/model)")
 

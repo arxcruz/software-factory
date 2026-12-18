@@ -45,6 +45,11 @@ def _write(target, text):
 def create(name, agent="claude", config_dir="", model=""):
     """Write a new profile; returns its path. --config-dir is Claude's;
     opencode uses its stored logins and `--model provider/model`."""
+    from factory import agents
+    if agent not in agents.ADAPTERS:
+        raise FactoryError(f"unknown agent '{agent}' (known: {', '.join(agents.ADAPTERS)})")
+    if agent == "opencode" and "/" not in (model or ""):
+        raise FactoryError("an opencode profile needs a model, provider/model")
     target = _target(name)
     lines = [f"FACTORY_AGENT_TYPE={shlex.quote(agent)}"]
     if config_dir:

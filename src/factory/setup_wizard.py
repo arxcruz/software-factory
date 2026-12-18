@@ -142,8 +142,18 @@ def interview(path, name=None, port=None):
     answers["policy"] = policy
 
     pr = cfg.get("profiles") or {}
-    print("\nAgent profiles (create them with bin/profile.sh):")
-    default = ask("  default profile (empty = use agent.env)", pr.get("default", ""))
+    from factory import agents
+    from factory.core import agent_profiles
+    have = agent_profiles.names()
+    print("\nAgent: a profile says which agent (claude, opencode, codex, agy) works on the tasks and with")
+    print("which model. One is needed before any task can start. On this machine: " + (", ".join(have) or "none"))
+    default = ask("  profile to use (a name above, a new name to make one, empty = the old agent.env)",
+                  pr.get("default", ""))
+    if default and default not in have:
+        agent = choose("  agent for the new profile", list(agents.ADAPTERS), "claude")
+        model = ask("  model (empty = the agent's default; opencode needs provider/model)", "")
+        agent_profiles.create(default, agent, "", model)
+        print(f"  made profile {default}")
     answers["profiles"] = {"default": default}
     if default:
         answers["profiles"]["allowed"] = ask(

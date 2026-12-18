@@ -262,7 +262,110 @@ class OpenCode(Adapter):
         return out
 
 
-ADAPTERS = {a.name: a for a in (Claude, OpenCode)}
+class Codex(Adapter):
+    """OpenAI Codex CLI (`codex exec`). Its own operating-system sandbox does the enforcing:
+    `read-only` cannot write anywhere, `workspace-write` writes only in the working folder (its
+    default also allows /tmp and $TMPDIR, which the command switches off; checked live). Approval
+    requests are rejected in a non-interactive run, so nothing can ask for more. The owner's
+    config.toml and rules files are not read (they could loosen the sandbox); the login in
+    CODEX_HOME is still used.
+
+    No "resume": `codex exec resume` takes no sandbox option, so a resumed run could not be pinned
+    to the stage's permissions; the runner then sends the whole context each time."""
+
+    name = "codex"
+    capabilities = frozenset({"read_only", "edit_files", "stream"})
+    SANDBOX = {"read_only": "read-only", "edit_files": "workspace-write"}
+
+    def command(self, env, prompt, *, permissions, session=None, read_dirs=()):
+        sandbox = self.SANDBOX.get(permissions)
+        if not sandbox:
+            raise ValueError(f"codex: no mapping for permissions '{permissions}'")
+        if read_dirs and permissions != "read_only":
+            raise ValueError("extra folders are only for read-only runs")
+        cmd = [env.get("CODEX_BIN") or "codex", "exec", "--json", "--sandbox", sandbox,
+               "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check"]
+        if env.get("FACTORY_MODEL"):
+            cmd += ["--model", env["FACTORY_MODEL"]]
+        if permissions == "edit_files":
+            # by default workspace-write also lets the agent write in /tmp and $TMPDIR (checked live)
+            cmd += ["-c", "sandbox_workspace_write.exclude_slash_tmp=true",
+                    "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true"]
+        # a read-only run can read the disk anyway (the sandbox limits writes), so read_dirs
+        # need no option; they are never made writable
+        return cmd + ["--", prompt]
+
+    @staticmethod
+    def _events(lines):
+        for line in lines:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(event, dict):
+                yield event
+
+    def parse(self, lines):
+        text, session, done, error = "", None, False, ""
+        for event in self._events(lines):
+            kind = event.get("type")
+            if kind == "thread.started":
+                session = event.get("thread_id") or session
+            elif kind == "item.completed":
+                item = event.get("item") or {}
+                if item.get("type") == "agent_message" and (item.get("text") or "").strip():
+                    text = item["text"]
+            elif kind == "turn.completed":
+                done = True
+            elif kind in ("turn.failed", "error"):
+                detail = event.get("error") or event.get("message") or event
+                error = (detail.get("message") if isinstance(detail, dict) else str(detail)) or json.dumps(event)
+                error = str(error)[:500]
+        ok = done and bool(text.strip()) and not error
+        return {"ok": ok, "text": text, "session": session,
+                "error": "" if ok else error or "the agent did not finish with an answer"}
+
+    def context_size(self, lines):
+        size = 0
+        for event in self._events(lines):
+            if event.get("type") == "turn.completed":
+                size = (event.get("usage") or {}).get("input_tokens") or size
+        return size
+
+    def activity(self, lines):
+        out = []
+        for event in self._events(lines):
+            if event.get("type") != "item.completed":
+                continue
+            item = event.get("item") or {}
+            if item.get("type") == "agent_message" and (item.get("text") or "").strip():
+                out.append(item["text"].strip())
+            elif item.get("type") == "command_execution":
+                out.append(f"run {item.get('command', '')}".strip())
+            elif item.get("type") == "file_change":
+                out.append("edit " + ", ".join(c.get("path", "") for c in item.get("changes") or []))
+        return out
+
+
+class Agy(Adapter):
+    """Google Antigravity CLI (`agy`). Registered so a profile can name it, but it declares no
+    capability: in print mode it runs shell commands and writes files without asking, and nothing
+    that limits it to a stage's permissions has been found (`--mode plan` and `--sandbox` rely on
+    the model's cooperation, checked live), so the runner refuses every stage instead of
+    assuming a restriction that is not there (issue #47)."""
+
+    name = "agy"
+    capabilities = frozenset()
+
+    def command(self, env, prompt, *, permissions, session=None, read_dirs=()):
+        raise ValueError("agy cannot be limited to a stage's permissions yet (issue #47); "
+                         "use another agent for this project")
+
+    def parse(self, lines):
+        return {"ok": False, "text": "", "session": None, "error": "agy is not usable yet"}
+
+
+ADAPTERS = {a.name: a for a in (Claude, OpenCode, Codex, Agy)}
 
 
 def activity(lines):

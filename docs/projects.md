@@ -148,9 +148,22 @@ Nothing is rewritten for you; this has been checked for the adoption step only.
   you start it from the board; on, the factory looks for waiting tasks every N minutes and works
   on them, within the approvals. A new project has it **off**; the new-project form has a checkbox
   for it (and the interview asks), and settings change it later.
-- An **agent account** (a *profile*) is a named login and model setup the agents run with, kept
-  outside the project in `~/.config/software-factory/profiles/`. Most projects need none: the agent
-  then uses its own login. It has its own tab in the settings window.
+- The **agent** is chosen with a *profile*: a small file in `~/.config/software-factory/profiles/`
+  that says which agent works on the tasks and with which model. **One is needed before any task
+  can start**: without it a start is refused with `no profile configured`. The agents are:
+
+  | Agent | Runs | Notes |
+  |---|---|---|
+  | `claude` | Claude Code | its login on this machine, or a config folder |
+  | `opencode` | opencode | needs a model, `provider/model` |
+  | `codex` | Codex CLI | its own sandbox enforces read-only / workspace-only writes; its config is not read |
+  | `agy` | Antigravity CLI | can be named but is **refused for every stage** until it can be restricted (#47) |
+
+  Choose it when you make the project (the form's *Agent* box, or the interview's question): that
+  makes a profile named after the agent, or reuses the one that exists, and sets it as the project's
+  default. Later, the settings window's *Agent accounts* tab lists the profiles on this machine,
+  switches the project's, and makes new ones. By hand: `factory create profile work --agent codex
+  --model <model>`, then `factory edit project NAME --set 'profiles={default: work, allowed: [work]}'`.
 
 ## Changing a project's settings
 
