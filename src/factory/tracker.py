@@ -47,6 +47,10 @@ def comment(cfg, ticket, text):
     return backend(cfg).comment(cfg, ticket, text)
 
 
+def labels(cfg, ticket):
+    return backend(cfg).labels(cfg, ticket)
+
+
 def add_label(cfg, ticket, label):
     return backend(cfg).add_label(cfg, ticket, label)
 

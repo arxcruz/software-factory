@@ -58,6 +58,16 @@ const settle = p => Promise.race([p, new Promise(r => setTimeout(() => r("pendin
   m = open("<img src=x onerror=alert(1)> Stop following?");
   check("the text is never read as HTML", m.card.children[0].textContent.includes("<img") && m.card.children[0].children.length === 0);
   m.no.onclick(); await m.answer;
+  const custom = (text, labels) => {
+    const answer = confirmModal(text, labels);
+    const overlay = document.body.children[document.body.children.length - 1];
+    const buttons = overlay.all().filter(n => n.tag === "button");
+    return {answer, no: buttons[0], yes: buttons[1]};
+  };
+  m = custom("Rename the labels?", {yes: "Rename them", no: "Leave them"});
+  check("the buttons can say other words", m.yes.textContent === "Rename them" && m.no.textContent === "Leave them" && document.focused === m.no);
+  m.yes.onclick();
+  check("and still answer", (await m.answer) === true);
   console.log(failed ? failed + " failed" : "ok");
   process.exit(failed ? 1 : 0);
 })();

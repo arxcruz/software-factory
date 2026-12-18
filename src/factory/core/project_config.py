@@ -119,6 +119,16 @@ def _prefixes(answers):
     return {"label": "" if label is None else str(label), "branch": "" if branch is None else str(branch)}
 
 
+def _edited_prefixes(problems, answers):
+    """The prefixes of an edit: a label prefix is a word (`factory`, `my-team`), a branch prefix may end in /."""
+    a = _prefixes(answers)
+    if a["label"] and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", a["label"]):
+        problems.append("prefixes.label: letters, digits, '-', '_' and '.' only (it is followed by ':todo' and so on)")
+    if a["branch"] and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_./-]*", a["branch"]):
+        problems.append("prefixes.branch: letters, digits, '-', '_', '.' and '/' only")
+    return a
+
+
 def _tracker(problems, answers):
     t = dict(answers.get("tracker") or {})
     t["type"] = _one_of(problems, "tracker.type", t.get("type", "local"), trackers.types())
@@ -269,7 +279,7 @@ def write(path, data, say=print):
 # are. Only the text of the sections being changed is replaced, then the result is read back and
 # checked before anything is written.
 
-EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci")
+EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci", "prefixes")
 
 
 def _load(path):
@@ -290,7 +300,9 @@ def current(path):
     scheduler.update(data.get("scheduler") or {})
     policy = dict(POLICY, new_task="show")
     policy.update(data.get("policy") or {})
+    prefixes = config.normalize(data)["prefixes"]
     return {"scheduler": scheduler, "policy": policy, "profiles": data.get("profiles") or {},
+            "prefixes": {"label": prefixes["label"], "branch": prefixes["branch"]},
             "tracker": data.get("tracker") or {"type": "local"}, "ci": data.get("ci") or {"type": "none"}}
 
 
@@ -346,7 +358,7 @@ def edit(path, changes, say=print):
         if key == "profiles":               # the profiles section is set as a whole; {} switches it off
             answers = dict(change)
         builders = {"scheduler": _scheduler, "policy": _policy, "profiles": _profiles,
-                    "tracker": _tracker, "ci": _ci}
+                    "tracker": _tracker, "ci": _ci, "prefixes": _edited_prefixes}
         wanted[key] = builders[key](problems, {key: answers})
     if problems:
         raise InvalidAnswers(problems)

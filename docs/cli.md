@@ -28,7 +28,7 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 | `factory list agents` | Every agent, where it comes from, what is wrong with it. | `bin/pack.sh agents` |
 | `factory list decisions` | Every request and its verdict, as JSON. | `bin/dash.sh decisions` |
 | `factory list jobs` | One line per job: ticket, phase, summary, merge requests. | `bin/run.sh jobs` |
-| `factory edit project` | A project's scheduler, policy, profiles, tracker or CI, with `--set SECTION.KEY=VALUE` (repeatable). The rest of its config.yaml is kept. | new |
+| `factory edit project` | A project's scheduler, policy, profiles, tracker, CI or prefixes, with `--set SECTION.KEY=VALUE` (repeatable); `--relabel yes|no` answers the question a changed label prefix asks. The rest of its config.yaml is kept. | new |
 | `factory remove project` | Unregister a project; its directory and files are kept. Refused while its board runs. | new |
 | `factory list projects` | The registered projects, with their directories. | new |
 | `factory list profiles` | The agent profiles on this machine. | `bin/profile.sh list` |

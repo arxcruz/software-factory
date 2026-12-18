@@ -1,8 +1,10 @@
 """The yes/no question both pages ask, as a modal of our own instead of the browser's confirm().
 
-`confirmModal(text)` returns a promise: true on yes, false on no, Escape or a click outside. The
+`confirmModal(text, {yes, no})` returns a promise: true on yes, false on no, Escape or a click outside. The
 buttons are "Cancel" and the first word of the question ("Start", "Delete", ...), which is red for
-Delete, Remove and Stop. Focus starts on Cancel, so Enter alone never does the thing asked about."""
+Delete, Remove and Stop; `yes` and `no` give them other words when the question is not a plain
+do-it/cancel ("Rename them" / "Leave them"). Focus starts on the no button, so Enter alone never does
+the thing asked about."""
 
 CSS = """
 .cm-overlay { position:fixed; inset:0; z-index:200; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; padding:16px; }
@@ -14,7 +16,7 @@ CSS = """
 """
 
 JS = """
-function confirmModal(text) {
+function confirmModal(text, labels = {}) {
   return new Promise(resolve => {
     const word = String(text).trim().split(/\\s+/)[0].replace(/[^A-Za-z]/g, "") || "OK";
     const danger = ["Delete", "Remove", "Stop"].includes(word);
@@ -29,9 +31,9 @@ function confirmModal(text) {
     const row = document.createElement("div");
     row.className = "cm-buttons";
     const no = document.createElement("button");
-    no.type = "button"; no.textContent = "Cancel";
+    no.type = "button"; no.textContent = labels.no || "Cancel";
     const yes = document.createElement("button");
-    yes.type = "button"; yes.textContent = word; yes.className = danger ? "danger" : "go";
+    yes.type = "button"; yes.textContent = labels.yes || word; yes.className = danger ? "danger" : "go";
     const done = answer => { document.removeEventListener("keydown", onKey, true); overlay.remove(); resolve(answer); };
     const onKey = ev => {
       if (ev.key === "Escape") { ev.preventDefault(); done(false); }

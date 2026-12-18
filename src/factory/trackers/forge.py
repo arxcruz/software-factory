@@ -50,6 +50,10 @@ class Forge(Backend):
         _, repo = self.repo(cfg)
         return self.path_of(repo, number)
 
+    def labels(self, cfg, ticket):
+        issue = self.api(cfg, self.issue_path(cfg, ticket)) or {}
+        return [l["name"] if isinstance(l, dict) else l for l in issue.get("labels") or []]
+
     def me(self, cfg):
         user = self.api(cfg, "user") or {}
         return user.get("login") or user.get("username")
