@@ -701,7 +701,7 @@ def write_spec(cfg, job, requested, feedback=""):
             actions.propose(cfg, job, f"comment:questions:{stamp}", "comment", forge.signed(
                 cfg, f"Not enough information to start. Open questions:\n{listing}"),
                 always_ask=True)
-            actions.propose(cfg, job, "refine-label", "refine-label", label(cfg, "jira-refine"),
+            actions.propose(cfg, job, "refine-label", "refine-label", label(cfg, "needs-refinement"),
                             always_ask=True)
         return
 
@@ -728,9 +728,10 @@ def write_spec(cfg, job, requested, feedback=""):
         actions.propose(cfg, job, "points", "points", points,
                         description=f"set story points to {points} (the agent's estimate)")
     applied = read_json(job / "state.json", {}).get("jira", {}).get("labels_applied", [])
-    if label(cfg, "jira-refine") in applied:
-        actions.propose(cfg, job, "unlabel:jira-refine", "unlabel", label(cfg, "jira-refine"),
-                        always_ask=True)
+    # the label used to be called jira-refine on every tracker: one a task already carries is still removed
+    for name in ("needs-refinement", "jira-refine"):
+        if label(cfg, name) in applied:
+            actions.propose(cfg, job, f"unlabel:{name}", "unlabel", label(cfg, name), always_ask=True)
 
 
 class Context:
