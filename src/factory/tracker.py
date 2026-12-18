@@ -63,6 +63,10 @@ def transition(cfg, ticket, status):
     return backend(cfg).transition(cfg, ticket, status)
 
 
+def assign_to_me(cfg, ticket):
+    return backend(cfg).assign_to_me(cfg, ticket)
+
+
 def set_points(cfg, ticket, points):
     return backend(cfg).set_points(cfg, ticket, points)
 

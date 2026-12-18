@@ -39,12 +39,17 @@ def test_usage_knows_its_flags(cli):
     assert cli.python("list", "tasks", "--bogus").rc == 2
 
 
+def without_owner(records):
+    """The fields that say who holds a task (assignee, mine) are new; the script never had them."""
+    return [{k: v for k, v in r.items() if k not in ("assignee", "mine")} for r in records]
+
+
 def test_happy_assigned_wins_and_each_task_appears_once(cli, jira):
     jira.assigned(issue("A-1", "mine"), issue("A-2", "also labeled"))
     jira.labeled(issue("A-2", "also labeled"), issue("B-3", "labeled only", status="Backlog"))
     r = cli.python("list", "tasks", "--json")
     assert r.rc == 0
-    assert r.json() == [
+    assert without_owner(r.json()) == [
         {"ticket": "A-1", "summary": "mine", "project": "PROJ", "status": "To Do", "matched": "assigned"},
         {"ticket": "A-2", "summary": "also labeled", "project": "PROJ", "status": "To Do", "matched": "assigned"},
         {"ticket": "B-3", "summary": "labeled only", "project": "PROJ", "status": "Backlog", "matched": "labeled"}]
@@ -73,7 +78,7 @@ def test_happy_out_writes_the_boards_cache_and_prints_nothing(cli, jira, tmp_pat
     out = tmp_path / "deep" / "cache.json"
     r = cli.python("list", "tasks", "--out", str(out))
     assert r.rc == 0 and r.out == ""
-    assert json.loads(out.read_text()) == [
+    assert without_owner(json.loads(out.read_text())) == [
         {"ticket": "A-1", "summary": "s", "project": "PROJ", "status": "To Do", "matched": "assigned"}]
 
 
@@ -131,4 +136,4 @@ def test_parity_with_the_script(cli, jira):
     jira.labeled(issue("B-2", "theirs"))
     a = cli.legacy("list", "tasks")
     b = cli.python("list", "tasks", "--json")
-    assert a.rc == b.rc == 0 and json.loads(a.out) == json.loads(b.out)
+    assert a.rc == b.rc == 0 and json.loads(a.out) == without_owner(json.loads(b.out))

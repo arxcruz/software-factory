@@ -407,6 +407,7 @@ const POLICY_HELP = {
   push_comment: "comment on the task after each push (the merge request already shows it)",
   tracker_label: "add labels to the task",
   tracker_refine_label: "label a task that needs refining",
+  tracker_assign: "assign a task to you when it is not yours yet (one held by someone else always asks)",
   tracker_transition: "move the task to In Progress",
   tracker_close: "close the task once every merge request is merged",
   tracker_story_points: "set story points on the task",

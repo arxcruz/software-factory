@@ -2372,10 +2372,12 @@ sdash() { JOBS_DIR="$SP/jobs" "$FACTORY_DIR/bin/dash.sh" "$@"; }
 spec_cards() { sdash decisions --pending | jq '[.[]|select(.action=="spec:approve")]'; }
 phase_of() { jq -r .phase "$SP/jobs/$1/state.json"; }
 for k in NEW-1 NEW-2; do JOBS_DIR="$SP/jobs" $J init $k >/dev/null 2>&1; done
-t "a task assigned to someone else stops before any agent or write"
+t "a task assigned to someone else asks before taking it over, and writes nothing until the yes"
   out=$(srun start NEW-2)
-  assert_eq "needs-human" "$(phase_of NEW-2)" "phase" && assert_no_file "$SP/args" \
-    && assert_no_file "$SP/jira.log" && ok || fail "out: $out"
+  assert_eq "fetch" "$(phase_of NEW-2)" "phase" && assert_no_file "$SP/args" \
+    && assert_no_file "$SP/jira.log" \
+    && [[ "$(sdash decisions --pending | jq '[.[]|select(.ticket=="NEW-2" and (.description|test("assign")))]|length')" == 1 ]] \
+    && ok || fail "out: $out"
 t "start fetches the task, moves and labels it, then parks on questions"
   out=$(srun start NEW-1)
   assert_eq "needs-refinement" "$(phase_of NEW-1)" "phase" \

@@ -22,6 +22,7 @@ ENGINE = Path(__file__).resolve().parents[2]
 POLICY_KEY = {"comment": "tracker_comment", "label": "tracker_label",
               "fix": "auto_fix", "push": "push", "reply": "review_replies",
               "transition": "tracker_transition", "close": "tracker_close", "build": "after_spec_approval",
+              "assign": "tracker_assign",
               "submit": "open_mr", "points": "tracker_story_points",
               "unlabel": "tracker_refine_label", "refine-label": "tracker_refine_label",
               "bug": "factory_bug", "recheck": "recheck_comment",
@@ -90,7 +91,7 @@ def _gate(cfg, job, key, action):
     if mode in ("auto", "never"):
         action["status"] = "approved" if mode == "auto" else "skipped"
         return True
-    what = {"label": f"add label: {value}", "comment": f"post comment: {value}",
+    what = {"assign": "assign the task to you", "label": f"add label: {value}", "comment": f"post comment: {value}",
             "transition": f"move the task to {value}",
             "close": f"close the task (move it to {value})",
             "points": f"set story points to {value}", "unlabel": f"remove label: {value}",
@@ -163,6 +164,8 @@ def execute(cfg, job, handlers=None):
                 _record_label(job, action["value"])
             elif action["kind"] in ("transition", "close"):
                 tracker.transition(cfg, job.name, action["value"])
+            elif action["kind"] == "assign":
+                tracker.assign_to_me(cfg, job.name)
             elif action["kind"] == "points":
                 tracker.set_points(cfg, job.name, value_of(action))
             elif action["kind"] == "unlabel":
@@ -227,6 +230,14 @@ def _claim(job, tried, handlers):
             action["status"] = "running"
             return key, dict(action)
     return None
+
+
+def status_of(job, key):
+    """Where an action stands (waiting, approved, done, stopped, declined, skipped...), or None."""
+    try:
+        return json.loads((Path(job) / "actions.json").read_text())[key]["status"]
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def declined_fix(job, repo, instructions, message):

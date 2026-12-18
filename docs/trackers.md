@@ -20,9 +20,10 @@ except the places that explain a tracker to the owner (the hub form's fields, th
 | `name`, `id_pattern` | the `tracker.type` value; what a task id looks like (also a safe file name) |
 | `validate(problems, section)` | check and complete the `tracker:` answers of a new or edited project; one text per problem |
 | `task(cfg, id)` | the task as `{summary, status, assigned_to_me, assignee, markdown}` |
-| `todos(cfg)` | waiting tasks, `[{ticket, summary, project, status, matched}]`, by the `tracker.todo` rules (`todo_rules`, `filter_keys`, `validate_todo`, `todo_rule_text` in the base class) |
+| `todos(cfg)` | waiting tasks, `[{ticket, summary, project, status, matched, assignee, mine}]`, by the `tracker.todo` rules (`todo_rules`, `filter_keys`, `validate_todo`, `todo_rule_text` in the base class) |
 | `comment`, `add_label`, `remove_label` | the only writes (the runner applies the `ask` / `auto` / `never` policy first) |
 | `transition(cfg, id, status)` | move through a workflow; trackers with none do nothing |
+| `assign_to_me(cfg, id)` | make the owner the only assignee. GitHub: `PATCH repos/<repo>/issues/<n>` with `assignees`; GitLab: `PUT projects/<repo>/issues/<iid>` with `assignee_ids`; Jira: `PUT /rest/api/2/issue/<key>/assignee` (accountId on Cloud, name on Server/DC); local: nothing to change |
 | `set_points` | story points; refused unless the tracker has them |
 | `url_template(cfg)` | link to a task (`{id}` the job name, `{n}` the issue number); empty for none |
 
@@ -65,3 +66,13 @@ tracker:
 
 Not covered yet: the hub's new-project form lists each type's fields in its own script, so a new
 type's fields are not shown there until they are added (the command line and `--answers` work).
+
+## Tasks that are not yours yet
+
+Starting a task assigned to nobody, or to someone else, does not stop with `needs-human` any more. The runner proposes an `assign` step, gated by the `tracker_assign` policy (default `ask`):
+
+- `ask`: a card on the board, "assign <task> to you". The job waits in the `fetch` phase; start it again after the answer. A yes assigns the task and the run carries on, a no stops it with `needs-human`.
+- `auto`: assigns a task nobody holds by itself.
+- `never`: the old behaviour, stop with `needs-human`.
+
+A task someone else holds always asks, even on `auto`: it is only taken over on an explicit yes, and the card names who has it. The board shows "assigned to <who>" on To do cards and job cards.

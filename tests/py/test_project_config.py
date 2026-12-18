@@ -133,7 +133,7 @@ def test_happy_the_interview_makes_what_its_answers_make(monkeypatch, tmp_path, 
     scripted(monkeypatch, [
         "Demo", "alice", "9000", "lbl", "br/", "jira", "ABC", "~/creds.env", "zuul", "zuul-bot",
         "https://zuul.example/api", "t1", "local/dl",
-        "auto", "ask", "never", "ask", "auto", "ask", "ask", "never", "ask", "ask", "ask", "ask", "ask", "auto",
+        "auto", "ask", "never", "ask", "auto", "ask", "ask", "never", "ask", "ask", "ask", "ask", "ask", "ask", "auto",
         "auto", "show", "work", "work,oc", "yes", "10",
         "app", "git@gitlab.example.com:alice/app.git", "git@gitlab.example.com:team/app.git", "develop",
         "tox -e linters, tox -e docs", "never-merge",

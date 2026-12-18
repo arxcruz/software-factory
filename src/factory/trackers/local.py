@@ -49,8 +49,12 @@ class Local(Backend):
             if path.name.endswith(".log.md") or not self.valid_id(cfg, path.stem):
                 continue
             out.append({"ticket": path.stem, "summary": _title(path.read_text(), path.stem),
-                        "project": "local", "status": "open", "matched": "assigned"})
+                        "project": "local", "status": "open", "matched": "assigned",
+                        "assignee": "", "mine": True})
         return out
+
+    def assign_to_me(self, cfg, ticket):
+        self._log(cfg, ticket, "assigned to you")      # local tasks are always yours; nothing to change
 
     def comment(self, cfg, ticket, text):
         self._log(cfg, ticket, text)

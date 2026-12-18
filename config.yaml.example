@@ -75,6 +75,7 @@ policy:
   push_comment: never         # a tracker comment announcing each push; the merge request shows it already
   tracker_label: ask
   tracker_refine_label: ask
+  tracker_assign: ask         # assign a task to you when it is not yours (a task held by someone else always asks)
   tracker_transition: ask     # move the task to In Progress
   tracker_close: ask          # close the task once every merge request is merged
   tracker_story_points: ask

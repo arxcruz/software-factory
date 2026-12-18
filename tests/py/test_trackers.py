@@ -185,7 +185,7 @@ def test_happy_assigned_can_be_turned_off_and_several_labels_listed(calls):
     calls.answers["repos/o/r/issues?state=open&per_page=50&labels=b"] = [
         {"number": 1, "title": "x", "state": "open"}, {"number": 2, "title": "y", "state": "open"}]
     assert [t["ticket"] for t in tracker.todos(cfg)] == ["issue-1", "issue-2"]
-    assert not any("user" == c[4] for c in calls)           # never asked who "me" is
+    assert [c[4] for c in calls].count("user") == 1         # asked once, to mark whose tasks they are
 
 
 def test_happy_labels_only_and_assigned_only(calls):

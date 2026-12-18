@@ -58,12 +58,16 @@ class Forge(Backend):
         user = self.api(cfg, "user") or {}
         return user.get("login") or user.get("username")
 
+    def names_of(self, issue):
+        return [a.get("login") or a.get("username") for a in issue.get("assignees") or []]
+
     def todos(self, cfg):
         host, repo = self.repo(cfg)
         rules = self.todo_rules(cfg)
-        wanted = []
+        wanted, me = [], None
         if rules["assigned"]:
-            wanted.append(("assigned", "assignee", self.me(cfg)))
+            me = self.me(cfg)
+            wanted.append(("assigned", "assignee", me))
         wanted += [("labeled", "labels", label) for label in rules["labels"]]
         found = {}
         for matched, key, value in wanted:
@@ -71,9 +75,15 @@ class Forge(Backend):
                 if "pull_request" in issue:
                     continue  # github lists pull requests as issues
                 number = issue.get("number") or issue.get("iid")
+                people = self.names_of(issue)
                 found.setdefault(f"issue-{number}", {
                     "ticket": f"issue-{number}", "summary": issue.get("title", ""),
-                    "project": repo, "status": issue.get("state", ""), "matched": matched})
+                    "project": repo, "status": issue.get("state", ""), "matched": matched,
+                    "assignee": ", ".join(people), "people": people})
+        if found:
+            me = me or self.me(cfg)       # to tell the owner's own tasks from other people's
+            for record in found.values():
+                record["mine"] = me in record.pop("people")
         return list(found.values())
 
     def url_template(self, cfg):
@@ -100,6 +110,10 @@ class GitHub(Forge):
         people = [a.get("login") for a in issue.get("assignees") or []]
         comments = self.api(cfg, path + "/comments?per_page=100") or []
         return _task_record(ticket, issue, people, issue.get("body"), comments, self.me(cfg))
+
+    def assign_to_me(self, cfg, ticket):
+        # PATCH replaces the whole list, so the owner ends up the only assignee
+        self.api(cfg, self.issue_path(cfg, ticket), "PATCH", [("assignees[]", self.me(cfg))])
 
     def comment(self, cfg, ticket, text):
         self.api(cfg, self.issue_path(cfg, ticket) + "/comments", "POST", [("body", text)])
@@ -132,6 +146,12 @@ class GitLab(Forge):
         people = [a.get("username") for a in issue.get("assignees") or []]
         comments = self.api(cfg, path + "/notes?per_page=100") or []
         return _task_record(ticket, issue, people, issue.get("description"), comments, self.me(cfg))
+
+    def assign_to_me(self, cfg, ticket):
+        mine = (self.api(cfg, "user") or {}).get("id")
+        if not mine:
+            raise TrackerError("could not find your GitLab user id")
+        self.api(cfg, self.issue_path(cfg, ticket), "PUT", [("assignee_ids[]", mine)])
 
     def comment(self, cfg, ticket, text):
         self.api(cfg, self.issue_path(cfg, ticket) + "/notes", "POST", [("body", text)])
