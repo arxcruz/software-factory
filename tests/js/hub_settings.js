@@ -22,6 +22,7 @@ const document = {
   createElement: tag => new Node(tag),
   getElementById: id => byId[id] ??= new Node("div"),
   querySelectorAll: () => [],
+  addEventListener() {},
 };
 for (const [key, val] of Object.entries({location: {}, window: {open() {}}, setInterval() {}, confirm: () => true})) globalThis[key] = val;
 globalThis.document = document;
@@ -64,10 +65,19 @@ const check = (name, ok) => { if (!ok) { failed++; console.log("FAIL", name); } 
   page.editing.inputs["tracker.todo.assigned"].checked = false;
   c = page.settingsChanges();
   check("changed filter is sent", JSON.stringify(c.tracker.todo) === JSON.stringify({assigned: false, labels: ["ready", "next"]}));
-  const groups = document.getElementById("s-fields").children.map(d => d.children[0]._text);
-  check("groups: " + groups.join("|"), groups.length === 5 && groups[0] === "Tasks" && groups[4].startsWith("Agent accounts"));
-  const open = document.getElementById("s-fields").children.map(d => !!d.open);
-  check("tasks, CI, unattended open; approvals and agent accounts closed", JSON.stringify(open) === "[true,true,true,false,false]");
+  const tabs = document.getElementById("s-tabs").children, panels = document.getElementById("s-fields").children;
+  const names = tabs.map(b => b._text);
+  check("tabs: " + names.join("|"), JSON.stringify(names) === JSON.stringify(["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts"]));
+  const visible = () => document.getElementById("s-fields").children.map(p => !p.hidden);
+  check("the first tab is the one shown", JSON.stringify(visible()) === "[true,false,false,false,false]" && tabs[0].className === "on");
+  tabs[3].onclick();
+  check("clicking a tab shows only it", JSON.stringify(visible()) === "[false,false,false,true,false]" && tabs[3].className === "on" && tabs[0].className === "");
+  check("approvals lists the policy fields", panels[3].all().some(n => n.tag === "select"));
+  check("the modal is open after opening settings", document.getElementById("overlay").hidden === false);
+  document.getElementById("s-cancel").onclick();
+  check("cancel closes the modal", document.getElementById("overlay").hidden === true);
+  await page.openSettings("p");
+  check("reopening starts on the first tab", JSON.stringify(visible()) === "[true,false,false,false,false]");
   console.log(failed ? failed + " failed" : "ok");
   process.exit(failed ? 1 : 0);
 })();

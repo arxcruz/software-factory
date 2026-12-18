@@ -88,11 +88,11 @@ project chosen:
 - **start board** and **stop**, which run `factory --project <name> serve --background` and
   `factory --project <name> stop`, so each project's board keeps its own port, pid file and log in
   its own directory;
-- a **settings** button, in groups: *Tasks* (where they come from and which ones are waiting), *CI*,
-  *Unattended work*, and, folded away, *Approvals* (what the factory may do without asking, each with
-  a line of help) and *Agent accounts*. Only the fields that apply to the chosen tracker and CI are
-  shown (Zuul's only for Zuul, a repository only for GitHub and GitLab). The same as
-  `factory edit project` (below);
+- a **settings** button: a window over the page with one tab per section: *Tasks* (where they come
+  from and which ones are waiting), *CI*, *Unattended work*, *Approvals* (what the factory may do
+  without asking, each with a line of help) and *Agent accounts*. Cancel, Escape or a click outside
+  closes it. Only the fields that apply to the chosen tracker and CI are shown (Zuul's only for Zuul,
+  a repository only for GitHub and GitLab). The same as `factory edit project` (below);
 - a **remove** button (and `factory remove project <name>`): takes the project out of the list. Its
   directory is never deleted, and it is refused while the project's board runs;
 - how many approvals are waiting in each project, so you know which board needs you;
@@ -150,8 +150,7 @@ Nothing is rewritten for you; this has been checked for the adoption step only.
   for it (and the interview asks), and settings change it later.
 - An **agent account** (a *profile*) is a named login and model setup the agents run with, kept
   outside the project in `~/.config/software-factory/profiles/`. Most projects need none: the agent
-  then uses its own login. The settings panel keeps this group folded unless the project has a default
-  profile.
+  then uses its own login. It has its own tab in the settings window.
 
 ## Changing a project's settings
 

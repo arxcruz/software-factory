@@ -289,7 +289,12 @@ form { background:var(--card); border:1px solid var(--line); border-radius:10px;
 label { display:block; font-size:13px; color:var(--mute); margin:10px 0 3px; }
 input, select { font:inherit; width:100%; padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--ink); }
 .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; } .repo { display:grid; grid-template-columns:1fr 2fr 1fr; gap:8px; margin-bottom:6px; }
-details { border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:10px 0; } summary { cursor:pointer; font-weight:600; } .gbody { margin-top:4px; }
+.overlay { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.5); display:flex; align-items:flex-start; justify-content:center; padding:5vh 16px; overflow:auto; }
+.overlay form { width:100%; max-width:640px; margin:0; }
+.tabs { display:flex; gap:4px; flex-wrap:wrap; border-bottom:1px solid var(--line); margin:12px 0 4px; }
+.tabs button { border:0; border-bottom:2px solid transparent; border-radius:6px 6px 0 0; background:none; }
+.tabs button.on { border-bottom-color:var(--acc); font-weight:600; }
+.panel { min-height:220px; max-height:52vh; overflow:auto; padding:0 2px 8px; }
 .err { color:var(--bad); margin:10px 0 0; white-space:pre-wrap; } .note { color:var(--mute); font-size:13px; }
 </style></head><body>
 <header><h1>software-factory</h1><button class="primary" id="new">new project</button></header>
@@ -319,13 +324,14 @@ details { border:1px solid var(--line); border-radius:8px; padding:8px 12px; mar
   <div class="err" id="form-err"></div>
   <p><button class="primary" type="submit" id="create">create project</button> <button type="button" id="cancel">cancel</button></p>
 </form>
-<form id="settings" hidden autocomplete="off">
+<div id="overlay" class="overlay" hidden><form id="settings" autocomplete="off">
   <h2 id="s-title" style="margin:0 0 4px;font-size:16px"></h2>
   <div class="note">Only these sections are changed; everything else in config.yaml, comments included, stays as it is. A backup is kept.</div>
+  <div class="tabs" id="s-tabs" role="tablist"></div>
   <div id="s-fields"></div>
   <div class="err" id="s-err"></div>
   <p><button type="submit" class="primary">save</button> <button type="button" id="s-cancel">cancel</button></p>
-</form>
+</form></div>
 <div class="err" id="notice" hidden></div>
 <div id="list"></div>
 </main>
@@ -371,13 +377,17 @@ function choice(options, value) {
   for (const o of options) s.append(el("option", {textContent: o, selected: o === value}));
   return s;
 }
-function group(title, open, help) {
+function group(title, help) {
   const body = el("div", {className: "gbody"});
-  const d = el("details", {open}, el("summary", {textContent: title}));
+  const d = el("div", {className: "panel", role: "tabpanel"});
   if (help) d.append(el("div", {className: "note", textContent: help}));
   d.append(body);
-  return {d, body};
+  return {title, d, body};
 }
+function selectTab(i) {
+  editing.tabs.forEach((g, n) => { g.d.hidden = n !== i; g.button.className = n === i ? "on" : ""; });
+}
+function setSettingsOpen(on) { $("overlay").hidden = !on; }
 function showError(text) { $("notice").textContent = text; $("notice").hidden = !text; }
 async function openSettings(name) {
   let data;
@@ -395,7 +405,7 @@ async function openSettings(name) {
   const check = (on) => el("input", {type: "checkbox", checked: !!on, style: "width:auto"});
   $("s-title").textContent = "Settings of " + name;
 
-  const tasks = group("Tasks", true);
+  const tasks = group("Tasks");
   add(tasks.body, "tracker.type", choice(["local", "github", "gitlab", "jira"], data.tracker.type), "Tasks come from");
   add(tasks.body, "tracker.repo", el("input", {value: data.tracker.repo || "", placeholder: "owner/name"}), "Repository with the issues");
   add(tasks.body, "tracker.project", el("input", {value: data.tracker.project || "", placeholder: "KEY"}), "Jira project key");
@@ -406,33 +416,41 @@ async function openSettings(name) {
   add(tasks.body, "tracker.todo.query", el("input", {value: todo.query || "", placeholder: "project = KEY AND ..."}),
       "Jira: waiting tasks by your own query", "your own JQL; replaces the two rules above");
 
-  const ci = group("CI", true);
+  const ci = group("CI");
   add(ci.body, "ci.type", choice(["none", "github-actions", "gitlab-ci", "zuul"], data.ci.type), "CI");
   add(ci.body, "ci.api", el("input", {value: data.ci.api || ""}), "Zuul API URL");
   add(ci.body, "ci.tenant", el("input", {value: data.ci.tenant || ""}), "Zuul tenant");
 
-  const sched = group("Unattended work", true,
+  const sched = group("Unattended work",
     "Off: nothing starts unless you start it from the board. On: the factory looks for waiting tasks on its own and works on them, within the approvals below.");
   add(sched.body, "scheduler.enabled", check(data.scheduler.enabled), "Work on waiting tasks by itself");
   add(sched.body, "scheduler.interval_minutes", el("input", {type: "number", min: "1", value: data.scheduler.interval_minutes}), "Look every (minutes)");
 
-  const pol = group("Approvals: what the factory may do without asking", false,
+  const pol = group("Approvals",
+    "What the factory may do without asking. "+
     "ask = it waits for you on the board; auto = it just does it; never = it does not. Merging is always never.");
   for (const [k, v] of Object.entries(data.policy))
     add(pol.body, "policy." + k, choice(POLICY_CHOICES[k] || ["auto", "ask", "never"], v), k.replace(/_/g, " "), POLICY_HELP[k] || "");
 
   const pr = data.profiles || {};
-  const prof = group("Agent accounts (advanced)", !!pr.default,
+  const prof = group("Agent accounts",
     "A profile is a named login and model setup the agents run with. Most projects need none: the agent then uses its own login.");
   add(prof.body, "profiles.default", el("input", {value: pr.default || "", placeholder: "none"}), "Default profile", "empty = the agent's own login");
   add(prof.body, "profiles.allowed", el("input", {value: (pr.allowed || []).join(", ")}), "Other profiles that may be used", "comma separated");
 
-  for (const g of [tasks, ci, sched, pol, prof]) box.append(g.d);
+  editing.tabs = [tasks, ci, sched, pol, prof];
+  const bar = $("s-tabs");
+  bar.replaceChildren();
+  editing.tabs.forEach((g, i) => {
+    g.button = el("button", {type: "button", textContent: g.title, role: "tab", onclick: () => selectTab(i)});
+    bar.append(g.button);
+    box.append(g.d);
+  });
+  selectTab(0);
   for (const k of ["tracker.type", "ci.type", "scheduler.enabled"]) editing.inputs[k].onchange = syncSettings;
   syncSettings();
   $("s-err").textContent = "";
-  $("settings").hidden = false;
-  $("settings").scrollIntoView();
+  setSettingsOpen(true);
 }
 // show only the fields that apply to the chosen tracker, CI and unattended-work setting
 function syncSettings() {
@@ -475,11 +493,13 @@ $("settings").onsubmit = async ev => {
   ev.preventDefault();
   try {
     await api("/api/projects/" + encodeURIComponent(editing.name) + "/settings", settingsChanges());
-    $("settings").hidden = true;
+    setSettingsOpen(false);
     load();
   } catch (e) { $("s-err").textContent = [e.message, ...(e.problems || [])].join("\n"); }
 };
-$("s-cancel").onclick = () => { $("settings").hidden = true; };
+$("s-cancel").onclick = () => setSettingsOpen(false);
+$("overlay").onclick = ev => { if (ev.target === $("overlay")) setSettingsOpen(false); };
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") setSettingsOpen(false); });
 async function load() {
   const data = await api("/api/projects");
   const list = $("list");
