@@ -701,8 +701,7 @@ def write_spec(cfg, job, requested, feedback=""):
             actions.propose(cfg, job, f"comment:questions:{stamp}", "comment", forge.signed(
                 cfg, f"Not enough information to start. Open questions:\n{listing}"),
                 always_ask=True)
-            actions.propose(cfg, job, "refine-label", "refine-label", label(cfg, "needs-refinement"),
-                            always_ask=True)
+            actions.propose(cfg, job, "refine-label", "refine-label", label(cfg, "needs-refinement"))
         return
 
     known = {r["name"] for r in cfg["repos"] if "context-only" not in r["flags"]}
@@ -731,7 +730,7 @@ def write_spec(cfg, job, requested, feedback=""):
     # the label used to be called jira-refine on every tracker: one a task already carries is still removed
     for name in ("needs-refinement", "jira-refine"):
         if label(cfg, name) in applied:
-            actions.propose(cfg, job, f"unlabel:{name}", "unlabel", label(cfg, name), always_ask=True)
+            actions.propose(cfg, job, f"unlabel:{name}", "unlabel", label(cfg, name))
 
 
 class Context:

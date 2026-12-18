@@ -229,3 +229,15 @@ def test_happy_the_refinement_label_has_a_neutral_name_and_the_old_one_still_cou
     monkeypatch.setattr(tracker, "remove_label", lambda cfg, t, l: got.append(("rm", l)))
     relabel.rename({}, ["x"], "old", "new", lambda s: None)
     assert ("add", "new:needs-refinement") in got and ("rm", "old:jira-refine") in got and ("add", "new:todo") in got
+
+
+@pytest.mark.parametrize("kind", ["refine-label", "unlabel"])
+def test_happy_the_refine_label_setting_is_honoured_on_auto(world, kind):
+    """The refine-label permission set to auto used to ask anyway (always_ask on the proposal)."""
+    job, _task, log = world
+    cfg = {"policy": {"tracker_refine_label": "auto"}}
+    actions.propose(cfg, job, kind, kind, "factory:needs-refinement")
+    assert actions.status_of(job, kind) == "approved" and not [c for c in log if c[0] == "card"]
+    cfg = {"policy": {"tracker_refine_label": "ask"}}
+    actions.propose(cfg, job, kind + "2", kind, "factory:needs-refinement")
+    assert actions.status_of(job, kind + "2") == "waiting" and [c for c in log if c[0] == "card"]
