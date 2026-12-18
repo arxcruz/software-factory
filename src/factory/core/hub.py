@@ -17,7 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from factory.core import localonly, paths, project_config, projects, serve
+from factory import agents
+from factory.core import agent_profiles, localonly, paths, project_config, projects, serve
 from factory.errors import FactoryError
 
 DEFAULT_PORT = 8760
@@ -172,13 +173,45 @@ def answers_of(form):
     return answers
 
 
+def agent_info():
+    """The agents a profile can use, and the profiles on this machine, for the pages' choices."""
+    return {"agents": [{"name": n, "usable": bool(a().capabilities)} for n, a in agents.ADAPTERS.items()],
+            "profiles": agent_profiles.names()}
+
+
+def make_profile(form):
+    """Make a profile from {name (default: the agent's), agent, model}; returns its name."""
+    if not isinstance(form, dict):
+        raise FactoryError("expected an object")
+    agent = form.get("agent") if isinstance(form.get("agent"), str) else ""
+    name = form["name"].strip() if isinstance(form.get("name"), str) and form["name"].strip() else agent
+    model = form.get("model").strip() if isinstance(form.get("model"), str) else ""
+    agent_profiles.create(name, agent, "", model)
+    return name
+
+
 def create_project(form):
-    """Make a project from the form's fields; returns its directory."""
+    """Make a project from the form's fields; returns its directory. An `agent` in the form makes
+    (or reuses) a profile of that name and sets it as the project's default."""
     if not isinstance(form, dict):
         raise FactoryError("expected a JSON object")
     name = (form.get("name") or "").strip() if isinstance(form.get("name"), str) else ""
     folder = web_dir(form.get("dir"))
-    return projects.create(name, str(folder) if folder else None, answers=answers_of(form), say=lambda s: None)
+    answers = answers_of(form)
+    made = None
+    agent = form.get("agent").strip() if isinstance(form.get("agent"), str) else ""
+    if agent:
+        if agent not in agents.ADAPTERS:
+            raise FactoryError(f"unknown agent '{agent}'")
+        if agent not in agent_profiles.names():
+            made = make_profile({"agent": agent, "model": form.get("model")})
+        answers["profiles"] = {"default": agent, "allowed": [agent]}
+    try:
+        return projects.create(name, str(folder) if folder else None, answers=answers, say=lambda s: None)
+    except BaseException:
+        if made:                          # the profile this call made goes with the failed project
+            (agent_profiles.folder() / f"{made}.env").unlink(missing_ok=True)
+        raise
 
 
 # ---- the server -------------------------------------------------------------------------
@@ -208,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/projects":
             return self._json(200, {"projects": rows(), "projects_file": str(paths.projects_file()),
                                     "home": str(Path.home())})
+        if path == "/api/agents":
+            return self._json(200, agent_info())
         match = SETTINGS_PATH.match(path)
         if match:
             try:
@@ -233,6 +268,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/projects":
                 folder = create_project(form)
                 return self._json(200, {"ok": True, "dir": str(folder)})
+            if path == "/api/profiles":
+                made = make_profile(form)           # first: the list that follows includes it
+                return self._json(200, dict(agent_info(), ok=True, made=made))
             match = SETTINGS_PATH.match(path)
             if match:
                 return self._json(200, {"ok": True, "settings": save_settings(match.group(1), form)})
@@ -312,6 +350,11 @@ input, select { font:inherit; width:100%; padding:6px 8px; border:1px solid var(
     <div><label for="f-ci">CI</label>
       <select id="f-ci"><option>none</option><option>github-actions</option><option>gitlab-ci</option><option>zuul</option></select></div>
   </div>
+  <div class="row">
+    <div><label for="f-agent">Agent that does the work</label><select id="f-agent"><option value="">choose later</option></select></div>
+    <div><label for="f-model">Model <span class="note">(opencode: provider/model; others: optional)</span></label><input id="f-model" placeholder="the agent's default"></div>
+  </div>
+  <p class="note" id="f-agent-note">An agent is needed before any task can start. This makes a profile named after the agent (using its login on this machine), or reuses the one that exists.</p>
   <div id="t-repo" hidden><label for="f-trepo">Repository with the issues (owner/name)</label><input id="f-trepo"></div>
   <div id="t-jira" hidden><label for="f-tproject">Jira project key</label><input id="f-tproject"></div>
   <div id="c-zuul" hidden class="row"><div><label for="f-zapi">Zuul API URL</label><input id="f-zapi"></div><div><label for="f-ztenant">Zuul tenant</label><input id="f-ztenant"></div></div>
@@ -374,7 +417,7 @@ function field(label, node, help) {
 }
 function choice(options, value) {
   const s = el("select", {});
-  for (const o of options) s.append(el("option", {textContent: o, selected: o === value}));
+  for (const o of options) s.append(el("option", {textContent: o || "(none)", value: o, selected: o === value}));
   return s;
 }
 function group(title, help) {
@@ -433,10 +476,26 @@ async function openSettings(name) {
     add(pol.body, "policy." + k, choice(POLICY_CHOICES[k] || ["auto", "ask", "never"], v), k.replace(/_/g, " "), POLICY_HELP[k] || "");
 
   const pr = data.profiles || {};
+  try { AGENTS = await api("/api/agents"); } catch (e) { /* the tab then only shows the current value */ }
   const prof = group("Agent accounts",
-    "A profile is a named login and model setup the agents run with. Most projects need none: the agent then uses its own login.");
-  add(prof.body, "profiles.default", el("input", {value: pr.default || "", placeholder: "none"}), "Default profile", "empty = the agent's own login");
-  add(prof.body, "profiles.allowed", el("input", {value: (pr.allowed || []).join(", ")}), "Other profiles that may be used", "comma separated");
+    "An agent profile says which agent works on the project's tasks (claude, opencode, codex or agy) and with which model. One is needed before any task can start.");
+  const known = AGENTS.profiles.slice();
+  if (pr.default && !known.includes(pr.default)) known.push(pr.default);
+  add(prof.body, "profiles.default", choice(["", ...known], pr.default || ""), "Profile this project uses", known.length ? "the profiles found on this machine" : "none on this machine yet: make one below");
+  add(prof.body, "profiles.allowed", el("input", {value: (pr.allowed || []).join(", ")}), "Other profiles that may be used", "comma separated; the one above is always allowed");
+  prof.body.append(el("h3", {textContent: "Make a profile", style: "margin:14px 0 0;font-size:14px"}));
+  const agentSel = choice(AGENTS.agents.map(a => a.name), "claude"), nameIn = el("input", {placeholder: "same as the agent"}), modelIn = el("input", {placeholder: "the agent's default"});
+  prof.body.append(field("Agent", agentSel), field("Profile name", nameIn), field("Model", modelIn, "opencode needs provider/model; agy cannot be used yet"));
+  const msg = el("div", {className: "note"});
+  prof.body.append(el("button", {type: "button", textContent: "make profile", onclick: async () => {
+    try {
+      const r = await api("/api/profiles", {agent: agentSel.value, name: nameIn.value, model: modelIn.value});
+      AGENTS = r;
+      const sel = editing.inputs["profiles.default"];
+      sel.append(el("option", {textContent: r.made, selected: true}));
+      msg.textContent = "made " + r.made + " and chose it; save to keep the choice";
+    } catch (e) { msg.textContent = [e.message, ...(e.problems || [])].join("\n"); }
+  }}), msg);
 
   editing.tabs = [tasks, ci, sched, pol, prof];
   const bar = $("s-tabs");
@@ -473,7 +532,8 @@ function settingsChanges() {
   if (changes.scheduler.enabled) changes.scheduler.interval_minutes = get("scheduler.interval_minutes");
   for (const k of Object.keys(editing.data.policy)) changes.policy[k] = get("policy." + k);
   const dflt = get("profiles.default").trim();
-  changes.profiles = dflt ? {default: dflt, allowed: get("profiles.allowed")} : {};
+  const others = get("profiles.allowed").split(",").map(s => s.trim()).filter(Boolean);
+  changes.profiles = dflt ? {default: dflt, allowed: [dflt, ...others.filter(o => o !== dflt)]} : {};
   if (changes.ci.type === "zuul") { changes.ci.api = get("ci.api"); changes.ci.tenant = get("ci.tenant"); }
   if (["github", "gitlab"].includes(changes.tracker.type)) changes.tracker.repo = get("tracker.repo");
   if (changes.tracker.type === "jira") changes.tracker.project = get("tracker.project");
@@ -558,13 +618,20 @@ $("form").onsubmit = async (ev) => {
     name: r.querySelector(".r-name").value, origin: r.querySelector(".r-origin").value, checks: r.querySelector(".r-checks").value}));
   $("create").disabled = true;
   try {
-    await api("/api/projects", {name: $("f-name").value, owner: $("f-owner").value, dir: $("f-dir").value, tracker, ci, repos, unattended: $("f-unattended").checked});
+    await api("/api/projects", {name: $("f-name").value, owner: $("f-owner").value, dir: $("f-dir").value, tracker, ci, repos, unattended: $("f-unattended").checked, agent: $("f-agent").value, model: $("f-model").value});
     $("form").reset(); $("repos").replaceChildren(); $("form").hidden = true; syncFields();
     load();
   } catch (e) {
     $("form-err").textContent = [e.message, ...(e.problems || [])].join("\n  - ");
   } finally { $("create").disabled = false; }
 };
-syncFields(); load(); setInterval(load, 5000);
+async function loadAgents() {
+  try {
+    AGENTS = await api("/api/agents");
+    for (const a of AGENTS.agents) $("f-agent").append(el("option", {value: a.name, textContent: a.name + (a.usable ? "" : " (cannot be restricted yet: not usable)")}));
+  } catch (e) { showError(e.message); }
+}
+let AGENTS = {agents: [], profiles: []};
+syncFields(); loadAgents(); load(); setInterval(load, 5000);
 </script></body></html>
 """

@@ -42,8 +42,10 @@ def resolve(cfg, requested=None):
                                "add profiles.default and profiles.allowed")
         if legacy_env().is_file():
             return "agent.env", legacy_env()
-        raise ProfileError("no profile configured: run bin/profile.sh, then set "
-                           "profiles in config.yaml")
+        raise ProfileError("no profile configured: choose an agent for this project (hub: "
+                           "settings, Agent accounts), or run factory create profile <name>, "
+                           "then factory edit project <project> --set 'profiles={default: <name>, "
+                           "allowed: [<name>]}'")
     if name not in allowed:
         raise ProfileError(f"profile '{name}' is not allowed for this project "
                            f"(allowed: {', '.join(allowed)})")

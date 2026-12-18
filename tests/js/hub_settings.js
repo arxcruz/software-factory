@@ -11,7 +11,7 @@ class Node {
     if (this._value !== undefined) return this._value;
     if (this.tag !== "select") return "";
     const chosen = this.children.find(o => o.selected) || this.children[0];
-    return chosen ? chosen._text : "";
+    return chosen ? (chosen._value !== undefined ? chosen._value : chosen._text) : "";
   }
   set value(v) { this._value = v; }
   scrollIntoView() {} focus() {} querySelector() { return new Node("x"); }
@@ -29,6 +29,7 @@ globalThis.document = document;
 let settings = null, posted = null;
 globalThis.fetch = async (path, init) => {
   if (init && init.method === "POST") { posted = JSON.parse(init.body); return {ok: true, json: async () => ({ok: true, settings})}; }
+  if (path === "/api/agents") return {ok: true, json: async () => ({agents: [{name: "claude", usable: true}, {name: "agy", usable: false}], profiles: ["work"]})};
   if (path.endsWith("/settings")) return {ok: true, json: async () => ({settings})};
   return {ok: true, json: async () => ({projects: []})};
 };
@@ -77,6 +78,12 @@ const check = (name, ok) => { if (!ok) { failed++; console.log("FAIL", name); } 
   document.getElementById("s-cancel").onclick();
   check("cancel closes the modal", document.getElementById("overlay").hidden === true);
   await page.openSettings("p");
+  const profile = page.editing.inputs["profiles.default"];
+  check("the profile choice lists (none) and the profiles on this machine", JSON.stringify(profile.children.map(o => o._value)) === '["","work"]');
+  profile.value = "work";
+  check("choosing a profile sends it as the default and the only one allowed", JSON.stringify(page.settingsChanges().profiles) === '{"default":"work","allowed":["work"]}');
+  profile.value = "";
+  check("(none) sends an empty profiles section", JSON.stringify(page.settingsChanges().profiles) === "{}");
   check("reopening starts on the first tab", JSON.stringify(visible()) === "[true,false,false,false,false]");
   console.log(failed ? failed + " failed" : "ok");
   process.exit(failed ? 1 : 0);

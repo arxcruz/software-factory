@@ -129,6 +129,7 @@ def scripted(monkeypatch, lines):
 
 
 def test_happy_the_interview_makes_what_its_answers_make(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr("factory.core.agent_profiles.names", lambda: ["work", "oc"])  # profiles that exist
     scripted(monkeypatch, [
         "Demo", "alice", "9000", "lbl", "br/", "jira", "ABC", "~/creds.env", "zuul", "zuul-bot",
         "https://zuul.example/api", "t1", "local/dl",
@@ -180,3 +181,27 @@ def test_error_an_interview_that_ends_with_bad_answers_stops(monkeypatch, tmp_pa
     with pytest.raises(SystemExit) as e:
         setup_wizard.do_configure(tmp_path / "config.yaml")
     assert "invalid answers" in str(e.value) and not (tmp_path / "config.yaml").exists()
+
+
+def test_happy_the_interview_makes_a_profile_for_a_new_name(monkeypatch, tmp_path, capsys):
+    made = []
+    monkeypatch.setattr("factory.core.agent_profiles.names", lambda: [])
+    monkeypatch.setattr("factory.core.agent_profiles.create", lambda *a: made.append(a) or "x")
+    answers = {}
+    scripted(monkeypatch, ["Demo"] + [""] * 40)
+    # find the profile question by feeding an answer where it is asked: the default profile prompt
+    asked = []
+    real = setup_wizard.ask
+    def spy(prompt, default=""):
+        asked.append(prompt)
+        if prompt.startswith("  profile to use"):
+            return "mine"
+        if prompt.startswith("  model"):
+            return "gpt-x"
+        return real(prompt, default)
+    monkeypatch.setattr(setup_wizard, "ask", spy)
+    monkeypatch.setattr(setup_wizard, "choose", lambda prompt, options, default: "codex" if "agent for the new profile" in prompt else default)
+    setup_wizard.do_configure(tmp_path / "config.yaml")
+    assert made == [("mine", "codex", "", "gpt-x")]
+    assert "made profile mine" in capsys.readouterr().out
+    assert yaml.safe_load((tmp_path / "config.yaml").read_text())["profiles"]["default"] == "mine"
