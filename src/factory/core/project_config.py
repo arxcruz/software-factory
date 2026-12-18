@@ -22,7 +22,7 @@ import shutil
 import time
 from pathlib import Path
 
-from factory import config
+from factory import config, trackers
 from factory.errors import FactoryError
 
 POLICY = {
@@ -46,7 +46,6 @@ IMPORTED_POLICY = dict(POLICY, review_replies="auto", tracker_comment="auto",
                        tracker_label="auto", tracker_transition="auto",
                        tracker_story_points="auto")
 
-TRACKERS = ("local", "github", "gitlab", "jira")
 CIS = ("zuul", "github-actions", "gitlab-ci", "none")
 FLAGS = ("context-only", "never-merge")
 REPO_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -122,19 +121,9 @@ def _prefixes(answers):
 
 def _tracker(problems, answers):
     t = dict(answers.get("tracker") or {})
-    t["type"] = _one_of(problems, "tracker.type", t.get("type", "local"), TRACKERS)
-    if t["type"] == "jira":
-        t["project"] = _text(t.get("project"))
-        if not t["project"]:
-            problems.append("tracker.project: required for jira")
-        t.setdefault("credentials", "~/.config/software-factory/jira.env")
-    elif t["type"] == "local":
-        t["dir"] = _text(t.get("dir")) or "tasks"
-    elif t["type"] in ("github", "gitlab"):
-        t["repo"] = _text(t.get("repo"))
-        if not re.match(r"^[^/\s]+(/[^/\s]+)+$", t["repo"]):
-            problems.append("tracker.repo: needs owner/name")
-        t["host"] = _text(t.get("host")) or f"{t['type']}.com"
+    t["type"] = _one_of(problems, "tracker.type", t.get("type", "local"), trackers.types())
+    if t["type"] in trackers.REGISTRY:
+        trackers.REGISTRY[t["type"]].validate(problems, t)
     return t
 
 
