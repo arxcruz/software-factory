@@ -77,6 +77,7 @@ from factory.core import localonly  # noqa: E402
 from factory.core import refine as refinement  # noqa: E402
 from factory.core import download  # noqa: E402
 from factory.core import refresh as repo_refresh  # noqa: E402
+from factory.core import confirm_modal  # noqa: E402
 from factory.core import tasks as task_cache  # noqa: E402
 from factory.core import state as jobstate  # noqa: E402
 from factory.core import sync as repo_sync  # noqa: E402
@@ -1515,16 +1516,16 @@ function md(src) {
   const stash = [];
   let t = esc(src);
   // fenced code blocks first — their content must not be touched again
-  t = t.replace(/```([a-zA-Z0-9_-]*)\\n?([\s\S]*?)```/g, (_, lang, code) => {
+  t = t.replace(/```([a-zA-Z0-9_-]*)\\n?([\\s\\S]*?)```/g, (_, lang, code) => {
     code = code.replace(/^\\n|\\n$/g, "");
     stash.push(isDiff(lang, code) ? diffHtml(code) : `<pre class="code">${code}</pre>`);
     return `\\u0000${stash.length - 1}\\u0000`;
   });
   const inline = s => s
     .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/\*([^*]+)\*/g, '<i>$1</i>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    .replace(/\\*\\*([^*]+)\\*\\*/g, '<b>$1</b>')
+    .replace(/\\*([^*]+)\\*/g, '<i>$1</i>')
+    .replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
   const lines = t.split("\\n");
   const out = [];
   let list = null, table = null;
@@ -1727,14 +1728,14 @@ async function dismissStep(ticket, key) {
   if (r.ok) viewOutput(ticket, true); else showError((await r.text()) || "could not remove");
 }
 async function startTodo(ticket) {
-  if (!confirm(`Start ${ticket}? It fetches the task, updates the tracker per your policy and writes a spec.`)) return;
+  if (!await confirmModal(`Start ${ticket}? It fetches the task, updates the tracker per your policy and writes a spec.`)) return;
   askNotifications();
   const r = await fetch("/api/jira-start/" + ticket, {method: "POST"});
   if (!r.ok) showError((await r.text()) || "could not start");
   setTimeout(refresh, 1000);
 }
 async function researchTask(ticket) {
-  if (!confirm(`Research ${ticket}? An agent investigates and writes notes the spec will use.`)) return;
+  if (!await confirmModal(`Research ${ticket}? An agent investigates and writes notes the spec will use.`)) return;
   askNotifications();
   const r = await fetch("/api/research/" + ticket, {method: "POST"});
   if (r.ok) setTimeout(refresh, 1000); else showError((await r.text()) || "could not start");
@@ -1750,14 +1751,14 @@ async function setProfile(ticket, profile) {
 }
 
 async function startWork(ticket) {
-  if (!confirm(`Start headless work on ${ticket}? It continues from the current phase.`)) return;
+  if (!await confirmModal(`Start headless work on ${ticket}? It continues from the current phase.`)) return;
   askNotifications();
   const r = await fetch("/api/start/" + ticket, {method: "POST"});
   if (r.ok) setTimeout(refresh, 1000); else showError((await r.text()) || "could not start");
 }
 
 async function follow(ticket, repo, wanted) {
-  if (!wanted && !confirm(`Stop following ${repo}? The factory ignores its CI and comments. The merge request itself is not touched.`)) return;
+  if (!wanted && !await confirmModal(`Stop following ${repo}? The factory ignores its CI and comments. The merge request itself is not touched.`)) return;
   const r = await fetch("/api/follow/" + ticket, {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({repo, follow: wanted})});
@@ -1766,7 +1767,7 @@ async function follow(ticket, repo, wanted) {
 }
 
 async function clearChat(ticket) {
-  if (!confirm("Start a new conversation? The agent forgets this one. The job's spec, reports and files stay.")) return;
+  if (!await confirmModal("Start a new conversation? The agent forgets this one. The job's spec, reports and files stay.")) return;
   const r = await fetch("/api/chat-clear/" + ticket, {method: "POST"});
   if (!r.ok) { showError((await r.text()) || "could not clear"); return; }
   viewOutput(ticket, true);
@@ -1789,7 +1790,7 @@ async function sendChat(ticket) {
 
 // RCA button — confirm, then start an analysis.
 async function requestRca(ticket, job) {
-  if (!confirm(`Request RCA for ${job} on ${ticket}?\\n` +
+  if (!await confirmModal(`Request RCA for ${job} on ${ticket}?\\n` +
                "It downloads the build's logs (Zuul: can be ~1 GB, kerberos needed)."))
     return;
   askNotifications();
@@ -1856,7 +1857,7 @@ let rcaPoll = setInterval(async () => {
   if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
 }, 3000);
 async function cleanBuildRca(id, bytes) {
-  if (!confirm(`Delete the RCA of ${id}?\nThe report and its downloaded logs (${(bytes / 1048576).toFixed(0)} MB) are both removed.`)) return;
+  if (!await confirmModal(`Delete the RCA of ${id}?\nThe report and its downloaded logs (${(bytes / 1048576).toFixed(0)} MB) are both removed.`)) return;
   const r = await fetch("/api/build-rca-clean", {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
   if (!r.ok) { flash((await r.text()).replace(/^"|"$/g, "") || "delete failed", true); return; }
@@ -1884,14 +1885,14 @@ async function viewBuildRca(id) {
 }
 
 async function cleanRca(ticket) {
-  if (!confirm(`Delete all downloaded RCA logs for ${ticket}?`)) return;
+  if (!await confirmModal(`Delete all downloaded RCA logs for ${ticket}?`)) return;
   const r = await fetch("/api/rca-clean/" + ticket, {method: "POST"});
   if (r.ok) refresh(); else showError((await r.text()) || "delete failed");
 }
 
 // check buttons — confirm, then check one job, or every job.
 async function requestCheck(ticket) {
-  if (!confirm(`Check ${ticket}?`)) return;
+  if (!await confirmModal(`Check ${ticket}?`)) return;
   askNotifications();
   const r = await fetch("/api/check/" + ticket, {method: "POST"});
   if (r.ok) { notify(`${ticket}: check started`); setTimeout(refresh, 1000); }
@@ -1899,7 +1900,7 @@ async function requestCheck(ticket) {
 }
 async function requestCheckAll() {
   if (Object.keys(JOBS_BY_TICKET).length === 0) { showError("no job tickets to check"); return; }
-  if (!confirm("Check all jobs with a merge request?")) return;
+  if (!await confirmModal("Check all jobs with a merge request?")) return;
   askNotifications();
   const r = await fetch("/api/check-all", {method: "POST"});
   if (r.ok) { notify(`checks started: ${(await r.json()).checked.join(", ")}`); setTimeout(refresh, 1000); }
@@ -2124,6 +2125,9 @@ setInterval(tick, 1000);
 </body>
 </html>
 """
+# the yes/no question is a modal of our own, shared with the hub, never a browser dialog
+PAGE = PAGE.replace("</style>", confirm_modal.CSS + "</style>", 1).replace(
+    "<script>\n// Close on a click", "<script>" + confirm_modal.JS + "\n// Close on a click", 1)
 
 
 class Handler(BaseHTTPRequestHandler):

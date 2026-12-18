@@ -30,3 +30,25 @@ def test_happy_the_form_carries_the_unattended_choice_and_defaults_to_off():
 def test_happy_no_browser_dialog_is_used_for_messages():
     assert "alert(" not in hub.PAGE
     assert 'id="overlay"' in hub.PAGE and 'id="s-tabs"' in hub.PAGE and "<details" not in hub.PAGE
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="no node to run the page script")
+def test_happy_the_yes_no_modal_answers_yes_no_escape_and_outside(tmp_path):
+    from pathlib import Path
+    from factory.core import confirm_modal
+    helper = tmp_path / "confirm.js"
+    helper.write_text(confirm_modal.JS)
+    runner = Path(__file__).resolve().parents[1] / "js" / "confirm_modal.js"
+    r = subprocess.run(["node", str(runner), str(helper)], capture_output=True, text=True)
+    assert r.returncode == 0 and r.stdout.strip() == "ok", r.stdout + r.stderr
+
+
+def test_happy_both_pages_carry_the_modal_and_no_browser_dialog():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("board", Path(__file__).resolve().parents[2] / "dashboard" / "server.py")
+    board = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(board)
+    for page in (hub.PAGE, board.PAGE):
+        assert page.count("function confirmModal") == 1 and ".cm-overlay" in page
+        assert "confirm(" not in page.replace("confirmModal(", "") and "alert(" not in page and "prompt(" not in page

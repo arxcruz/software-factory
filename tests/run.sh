@@ -772,9 +772,10 @@ t "dashboard: refresh-repos button and endpoint run the sync"
     && echo "$resp" | grep -q "not cloned yet" \
     && grep -q 'id="update-repos"' <<<"$page3" \
     && ok || fail "resp: $resp page has button: $(echo "$page3" | grep -c update-repos)"
-t "dashboard: the page shows messages as toasts, never as browser alert() dialogs"
-  ! grep -q 'alert(' "$FACTORY_DIR/dashboard/server.py" && grep -q 'function showError' "$FACTORY_DIR/dashboard/server.py" \
-    && ok || fail "alert( found in the board page"
+t "dashboard and hub: messages are toasts and questions are our own modal, never alert(), confirm() or prompt()"
+  ! grep -qE '(^|[^A-Za-z])(alert|confirm|prompt)\(' "$FACTORY_DIR/dashboard/server.py" "$FACTORY_DIR/src/factory/core/hub.py" \
+    && grep -q 'function showError' "$FACTORY_DIR/dashboard/server.py" \
+    && ok || fail "a browser dialog (alert, confirm, prompt) is used in the board or hub page"
 t "dashboard: every <script> block in the served page parses as JS"
   # Skipped loudly (not failed, not silently passed) when no JS runtime exists.
   if command -v node >/dev/null 2>&1; then
@@ -1857,7 +1858,7 @@ const body = src.match(/async function requestCheck\([\s\S]*?\n}\nasync function
 const calls = [];
 const run = new Function("calls", `
   const JOBS_BY_TICKET = {a: 1};
-  const confirm = () => true, alert = () => {};
+  const confirmModal = async () => true, alert = () => {};
   const askNotifications = () => {}, notify = () => {}, refresh = () => {}, setTimeout = () => {};
   const fetch = async (u) => { calls.push(u); return {ok: true, json: async () => ({checked: []})}; };
   ${body}
