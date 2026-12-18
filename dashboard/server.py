@@ -593,15 +593,14 @@ def run_checks():
 def todo_rule(cfg=None):
     """Which tasks the To do column lists, in words (shown when it is empty)."""
     cfg = cfg if cfg is not None else task_settings()
-    tracker_cfg = cfg.get("tracker") or {}
-    kind = tracker_cfg.get("type", "jira")
-    prefix = (cfg.get("prefixes") or {}).get("label", "")
-    label = f"{prefix}:todo" if prefix else "todo"
-    if kind == "local":
-        return f"no task files waiting in {tracker_cfg.get('dir') or 'tasks'}/"
-    where = f" in {tracker_cfg['repo']}" if tracker_cfg.get("repo") else ""
-    what = "tickets" if kind == "jira" else "open issues"
-    return f"no {what}{where} assigned to you or labeled {label}"
+    try:
+        found = tracker.backend(cfg)
+    except tracker.TrackerError:
+        return ""
+    if found.name == "local":
+        return f"no task files waiting in {(cfg.get('tracker') or {}).get('dir') or 'tasks'}/"
+    repo = (cfg.get("tracker") or {}).get("repo")
+    return found.todo_rule_text(cfg, f" in {repo}" if repo else "")
 
 
 def _write_json(path, data):
