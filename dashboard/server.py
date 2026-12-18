@@ -903,6 +903,7 @@ details.out summary { cursor: pointer; font: 700 calc(12px * var(--mz)) var(--mo
 .detail { display: none; margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
 .card.open .detail { display: block; }
 .dline { font-size: 12.5px; margin: 3px 0; min-width: 0; overflow-wrap: anywhere; }
+.dline.desc { white-space: pre-wrap; }
 .dline a { color: var(--accent); text-decoration: none; }
 .dline a:hover { text-decoration: underline; }
 .q { margin-top: 8px; }
@@ -1266,7 +1267,7 @@ async function viewDecisions(ticket, update) {
     const pending = d.status === "pending";
     const pill = pending ? "warn" : d.status === "approved" ? "ok" : "crit";
     const open = seen ? keep.has(String(d.id)) : pending;
-    let h = `<div class="dline">${esc(d.description || "")}</div>` + aboutHtml(d);
+    let h = `<div class="dline desc">${esc(d.description || "")}</div>` + aboutHtml(d);
     if (d.note) h += `<div class="dline"><b>your note:</b> ${esc(d.note)}</div>`;
     if (d.report) h += `<div class="mdspec">${md(d.report)}</div>`;
     if (d.patch) h += `<div class="dline"><b>declined patch</b></div>` + diffHtml(esc(d.patch));

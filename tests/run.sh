@@ -772,6 +772,11 @@ t "dashboard: refresh-repos button and endpoint run the sync"
     && echo "$resp" | grep -q "not cloned yet" \
     && grep -q 'id="update-repos"' <<<"$page3" \
     && ok || fail "resp: $resp page has button: $(echo "$page3" | grep -c update-repos)"
+t "board: a decision card keeps the line breaks of the text it shows (a comment with a list was one line)"
+  grep -q '^\.dline\.desc { white-space: pre-wrap; }' "$FACTORY_DIR/dashboard/server.py" \
+    && grep -q 'class="dline desc">${esc(d.description' "$FACTORY_DIR/dashboard/server.py" \
+    && ok || fail "the decision text is not shown with its line breaks"
+
 t "dashboard and hub: messages are toasts and questions are our own modal, never alert(), confirm() or prompt()"
   ! grep -qE '(^|[^A-Za-z])(alert|confirm|prompt)\(' "$FACTORY_DIR/dashboard/server.py" "$FACTORY_DIR/src/factory/core/hub.py" \
     && grep -q 'function showError' "$FACTORY_DIR/dashboard/server.py" \
