@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from factory import agents
-from factory.core import agent_profiles, localonly, paths, project_config, projects, serve
+from factory.core import agent_profiles, confirm_modal, localonly, paths, project_config, projects, serve
 from factory.errors import FactoryError
 
 DEFAULT_PORT = 8760
@@ -580,8 +580,8 @@ async function load() {
       card.append(el("button", {textContent: "start board", className: "primary", disabled: p.board === "busy", onclick: () => act(p.name, "start")}));
     }
     if (!p.problem) card.append(el("button", {textContent: "settings", onclick: () => openSettings(p.name)}));
-    if (p.board !== "running") card.append(el("button", {textContent: "remove", title: "unregister; the directory is kept", onclick: () => {
-      if (confirm("Remove " + p.name + " from the list? Its directory " + p.dir + " is not deleted.")) act(p.name, "remove");
+    if (p.board !== "running") card.append(el("button", {textContent: "remove", title: "unregister; the directory is kept", onclick: async () => {
+      if (await confirmModal("Remove " + p.name + " from the list? Its directory " + p.dir + " is not deleted.")) act(p.name, "remove");
     }}));
     list.append(card);
   }
@@ -636,3 +636,4 @@ let AGENTS = {agents: [], profiles: []};
 syncFields(); loadAgents(); load(); setInterval(load, 5000);
 </script></body></html>
 """
+PAGE = PAGE.replace("</style>", confirm_modal.CSS + "</style>", 1).replace("<script>\n", "<script>" + confirm_modal.JS + "\n", 1)

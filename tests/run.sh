@@ -527,10 +527,12 @@ t "dashboard serves the validation-incomplete flag and badge"
   mknotes "job-a:FAILURE" "job-b:SKIPPED" > "$GLAB_NOTES_JSON"
   PATH="$STUBS2:$PATH" "$FACTORY_DIR/bin/check.sh" TEST-8 >/dev/null 2>&1
   PORT9=8796
-  FACTORY_DIR="$FACTORY_DIR" FACTORY_PORT=$PORT9 JOBS_DIR="$JOBS_DIR" \
+  # (the board refreshes at start, so it sees the same stubbed notes the job was checked with)
+  PATH="$STUBS2:$PATH" FACTORY_DIR="$FACTORY_DIR" FACTORY_PORT=$PORT9 JOBS_DIR="$JOBS_DIR" \
     python3 "$FACTORY_DIR/dashboard/server.py" --no-open >/dev/null 2>&1 &
   SRV9=$!
   for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$PORT9/api/jobs" && break; sleep 0.3; done
+  sleep 2   # let the first refresh finish before reading
   curl -s "http://127.0.0.1:$PORT9/api/jobs" \
     | jq -e '.jobs[] | select(.ticket == "TEST-8") | .state.repos[] | select(.validation_incomplete == true)' >/dev/null \
     && curl -s "http://127.0.0.1:$PORT9/" | grep -q 'validation incomplete' \
@@ -770,9 +772,10 @@ t "dashboard: refresh-repos button and endpoint run the sync"
     && echo "$resp" | grep -q "not cloned yet" \
     && grep -q 'id="update-repos"' <<<"$page3" \
     && ok || fail "resp: $resp page has button: $(echo "$page3" | grep -c update-repos)"
-t "dashboard: the page shows messages as toasts, never as browser alert() dialogs"
-  ! grep -q 'alert(' "$FACTORY_DIR/dashboard/server.py" && grep -q 'function showError' "$FACTORY_DIR/dashboard/server.py" \
-    && ok || fail "alert( found in the board page"
+t "dashboard and hub: messages are toasts and questions are our own modal, never alert(), confirm() or prompt()"
+  ! grep -qE '(^|[^A-Za-z])(alert|confirm|prompt)\(' "$FACTORY_DIR/dashboard/server.py" "$FACTORY_DIR/src/factory/core/hub.py" \
+    && grep -q 'function showError' "$FACTORY_DIR/dashboard/server.py" \
+    && ok || fail "a browser dialog (alert, confirm, prompt) is used in the board or hub page"
 t "dashboard: every <script> block in the served page parses as JS"
   # Skipped loudly (not failed, not silently passed) when no JS runtime exists.
   if command -v node >/dev/null 2>&1; then
@@ -1627,46 +1630,62 @@ t "dashboard: /api/jira-start rejects bad keys and unknown tickets"
   unk=$(curl -s -o /dev/null -w "%{http_code}" -X POST "http://127.0.0.1:$PORT7/api/jira-start/NOPE-42")
   assert_eq "400" "$bad" "bad key" && assert_eq "400" "$unk" "not in list" && ok \
     || fail "bad=$bad unk=$unk"
-t "dashboard: refresh reads the tasks (cache write on refresh only)"
+t "dashboard: the board refreshes once by itself at start, then only on the timer or the button"
   # A local tracker answers offline: the cache file shows when the board asked.
   JTAFX="$SBX/factory-jta"; mkdir -p "$JTAFX" "$SBX/jta-tasks"
   printf 'tracker: {type: local, dir: "%s"}\n' "$SBX/jta-tasks" > "$SBX/jta.yaml"
-  JTA_LOG="$SBX/jta.log"
+  printf '# Task one\n' > "$SBX/jta-tasks/task-one.md"
   PORT8=8804
   FACTORY_DIR="$JTAFX" FACTORY_PORT=$PORT8 JOBS_DIR="$JOBS_DIR" FACTORY_CONFIG="$SBX/jta.yaml" \
     JIRA_TODOS_CACHE="$SBX/jt-cache.json" \
     DASHBOARD_CHECK_INTERVAL=3600 \
     python3 "$FACTORY_DIR/dashboard/server.py" --no-open >/dev/null 2>&1 &
   SRV8=$!
-  for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$PORT8/api/jobs" && break; sleep 0.3; done
-  n_before=$([[ -e "$SBX/jt-cache.json" ]] && echo 1 || echo 0)
-  curl -s -o /dev/null "http://127.0.0.1:$PORT8/api/jobs"   # poll: no query
+  for i in $(seq 1 40); do curl -s -o /dev/null "http://127.0.0.1:$PORT8/api/jobs" && break; sleep 0.3; done
+  first=""; for i in $(seq 1 40); do   # no click: the first refresh lists the task by itself
+    first=$(curl -s "http://127.0.0.1:$PORT8/api/jobs" | jq -r 'select(.refresh.running == false and .refresh.by == "timer") | [.todo_tickets[].ticket] | join(",")'); [[ -n "$first" ]] && break; sleep 0.3; done
+  m1=$(stat -f %m "$SBX/jt-cache.json" 2>/dev/null || stat -c %Y "$SBX/jt-cache.json" 2>/dev/null)
+  sleep 1.2
+  curl -s -o /dev/null "http://127.0.0.1:$PORT8/api/jobs"   # polling asks the tracker nothing
   curl -s -o /dev/null "http://127.0.0.1:$PORT8/api/jobs"
-  n_poll=$([[ -e "$SBX/jt-cache.json" ]] && echo 1 || echo 0)
-  curl -s -o /dev/null -X POST "http://127.0.0.1:$PORT8/api/refresh"
-  n_after=$([[ -e "$SBX/jt-cache.json" ]] && echo 1 || echo 0)
+  m2=$(stat -f %m "$SBX/jt-cache.json" 2>/dev/null || stat -c %Y "$SBX/jt-cache.json" 2>/dev/null)
+  btn=$(curl -s -X POST "http://127.0.0.1:$PORT8/api/refresh" | jq -c '[.ok, .waiting]')
+  by=$(curl -s "http://127.0.0.1:$PORT8/api/jobs" | jq -r '.refresh.by')
+  page8=$(curl -s "http://127.0.0.1:$PORT8/")
   { kill $SRV8 && wait $SRV8; } 2>/dev/null
-  assert_eq "0" "$n_before" "no query at startup" \
-    && assert_eq "0" "$n_poll" "poll makes no tracker call" \
-    && assert_eq "1" "$n_after" "refresh writes the cache" \
-    && ok || fail "before=$n_before poll=$n_poll after=$n_after"
-t "dashboard: the todo cache is .todos.json; the old .jira-todos.json is still read until it is replaced"
-  TCFX="$SBX/factory-tc"; mkdir -p "$TCFX" "$SBX/tc-tasks" "$SBX/tc-jobs"
-  printf 'tracker: {type: local, dir: "%s"}\n' "$SBX/tc-tasks" > "$SBX/tc.yaml"
+  assert_eq "task-one" "$first" "listed without a click" \
+    && assert_eq "$m1" "$m2" "polling makes no tracker call" \
+    && assert_eq "[true,1]" "$btn" "the button still refreshes" \
+    && assert_eq "button" "$by" "who asked is kept" \
+    && grep -q 'id="refresh-state"' <<<"$page8" && grep -q 'showRefreshState' <<<"$page8" \
+    && ok || fail "first=$first m1=$m1 m2=$m2 btn=$btn by=$by"
+t "dashboard: the todo cache is .todos.json; the old .jira-todos.json is still read when the tracker cannot be asked"
+  TCFX="$SBX/factory-tc"; mkdir -p "$TCFX" "$SBX/tc-tasks" "$SBX/tc-jobs" "$SBX/tc-jobs2"
   printf '# New one\n' > "$SBX/tc-tasks/new-one.md"
   echo '[{"ticket":"OLD-1","summary":"s","project":"x","status":"s","matched":"assigned"}]' > "$SBX/tc-jobs/.jira-todos.json"
+  # a tracker that cannot answer (no repo set): the refresh writes nothing, the old file is what is shown
+  printf 'tracker: {type: github}\nprefixes: {label: factory}\n' > "$SBX/tc-bad.yaml"
+  printf 'tracker: {type: local, dir: "%s"}\n' "$SBX/tc-tasks" > "$SBX/tc.yaml"
   PORT9=8806
-  FACTORY_DIR="$TCFX" FACTORY_PORT=$PORT9 JOBS_DIR="$SBX/tc-jobs" FACTORY_CONFIG="$SBX/tc.yaml" \
+  FACTORY_DIR="$TCFX" FACTORY_PORT=$PORT9 JOBS_DIR="$SBX/tc-jobs" FACTORY_CONFIG="$SBX/tc-bad.yaml" \
     DASHBOARD_CHECK_INTERVAL=3600 \
     python3 "$FACTORY_DIR/dashboard/server.py" --no-open >/dev/null 2>&1 &
   SRV9=$!
-  for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$PORT9/api/jobs" && break; sleep 0.3; done
+  for i in $(seq 1 40); do curl -s -o /dev/null "http://127.0.0.1:$PORT9/api/jobs" && break; sleep 0.3; done
+  sleep 2
   before=$(curl -s "http://127.0.0.1:$PORT9/api/jobs" | jq -c '[.todo_tickets[].ticket]')
-  curl -s -o /dev/null -X POST "http://127.0.0.1:$PORT9/api/refresh"
+  { kill $SRV9 && wait $SRV9; } 2>/dev/null
+  PORT9=8807
+  FACTORY_DIR="$TCFX" FACTORY_PORT=$PORT9 JOBS_DIR="$SBX/tc-jobs2" FACTORY_CONFIG="$SBX/tc.yaml" \
+    DASHBOARD_CHECK_INTERVAL=3600 \
+    python3 "$FACTORY_DIR/dashboard/server.py" --no-open >/dev/null 2>&1 &
+  SRV9=$!
+  for i in $(seq 1 40); do curl -s -o /dev/null "http://127.0.0.1:$PORT9/api/jobs" && break; sleep 0.3; done
+  sleep 2
   after=$(curl -s "http://127.0.0.1:$PORT9/api/jobs" | jq -c '[.todo_tickets[].ticket]')
   { kill $SRV9 && wait $SRV9; } 2>/dev/null
   assert_eq '["OLD-1"]' "$before" "old name read" && assert_eq '["new-one"]' "$after" "new name written and read" \
-    && [[ -f "$SBX/tc-jobs/.todos.json" ]] && ok || fail "before=$before after=$after"
+    && [[ -f "$SBX/tc-jobs2/.todos.json" && ! -f "$SBX/tc-jobs2/.jira-todos.json" ]] && ok || fail "before=$before after=$after"
 t "dashboard: page renders jira todo cards and drag-to-start JS"
   page7=$(curl -s "http://127.0.0.1:$PORT7/")
   grep -q 'jiraCardHtml' <<<"$page7" \
@@ -1839,7 +1858,7 @@ const body = src.match(/async function requestCheck\([\s\S]*?\n}\nasync function
 const calls = [];
 const run = new Function("calls", `
   const JOBS_BY_TICKET = {a: 1};
-  const confirm = () => true, alert = () => {};
+  const confirmModal = async () => true, alert = () => {};
   const askNotifications = () => {}, notify = () => {}, refresh = () => {}, setTimeout = () => {};
   const fetch = async (u) => { calls.push(u); return {ok: true, json: async () => ({checked: []})}; };
   ${body}

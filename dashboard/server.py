@@ -77,6 +77,7 @@ from factory.core import localonly  # noqa: E402
 from factory.core import refine as refinement  # noqa: E402
 from factory.core import download  # noqa: E402
 from factory.core import refresh as repo_refresh  # noqa: E402
+from factory.core import confirm_modal  # noqa: E402
 from factory.core import tasks as task_cache  # noqa: E402
 from factory.core import state as jobstate  # noqa: E402
 from factory.core import sync as repo_sync  # noqa: E402
@@ -516,6 +517,7 @@ def load_jobs():
 # --- status refresh: run bin/check.sh without AI involvement ---
 
 check_lock = threading.Lock()
+LAST_REFRESH = {"running": False, "at": None, "checked": 0, "waiting": None, "errors": []}  # shown on the page
 update_lock = threading.Lock()
 
 
@@ -565,10 +567,22 @@ def start_runner(ticket, command="check", before=None, extra=()):
     return None
 
 
-def run_checks():
+def run_checks(by="timer"):
     """Run bin/check.sh for each in-scope job; per-job failures are logged,
     never fatal. Returns what happened, for the page to show:
-    {"checked": N, "waiting": M, "errors": [...]}."""
+    {"checked": N, "waiting": M, "errors": [...]}. What it did is also kept in LAST_REFRESH,
+    so the page can say "refreshing" and show the result of a refresh it did not ask for
+    (`by` says who asked: the timer, which includes the first refresh after the board starts, or the button)."""
+    LAST_REFRESH["running"] = True
+    result = {"checked": 0, "waiting": None, "errors": ["the refresh stopped unexpectedly"]}
+    try:
+        result = _run_checks()
+        return result
+    finally:
+        LAST_REFRESH.update(result, running=False, by=by, at=datetime.now(timezone.utc).isoformat())
+
+
+def _run_checks():
     errors, checked = [], 0
     for ticket in refreshable_tickets():
         try:
@@ -700,12 +714,13 @@ def scheduled_tick(settings):
 
 
 def _refresh_timer():
-    last = time.monotonic()
+    last = None                  # None: the board has not refreshed yet, so it does at once
     while True:
-        time.sleep(5)
+        if last is not None:
+            time.sleep(5)
         settings = scheduler_settings()  # re-read, so edits apply without a restart
         interval = settings["interval"] if settings["enabled"] else CHECK_INTERVAL
-        if time.monotonic() - last < interval:
+        if last is not None and time.monotonic() - last < interval:
             continue
         last = time.monotonic()
         with check_lock:
@@ -936,6 +951,7 @@ button.busy::before { content: ""; display: inline-block; width: 9px; height: 9p
 <div class="head">
 <h1>software-factory</h1>
 <button id="refresh" title="Run bin/check.sh on jobs with submitted MRs">refresh status</button>
+<span id="refresh-state" class="note"></span>
 <button id="update-repos" title="Fetch remotes, rebase main branches and job worktrees (factory sync)">refresh repos</button>
 <button id="project-chat" title="Ask about the whole project: standup, factory problems">project chat</button>
 <button id="agents-btn" onclick="viewAgents()" title="The agents the factory runs, and the ones your pack adds">agents</button>
@@ -1510,16 +1526,16 @@ function md(src) {
   const stash = [];
   let t = esc(src);
   // fenced code blocks first — their content must not be touched again
-  t = t.replace(/```([a-zA-Z0-9_-]*)\\n?([\s\S]*?)```/g, (_, lang, code) => {
+  t = t.replace(/```([a-zA-Z0-9_-]*)\\n?([\\s\\S]*?)```/g, (_, lang, code) => {
     code = code.replace(/^\\n|\\n$/g, "");
     stash.push(isDiff(lang, code) ? diffHtml(code) : `<pre class="code">${code}</pre>`);
     return `\\u0000${stash.length - 1}\\u0000`;
   });
   const inline = s => s
     .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/\*([^*]+)\*/g, '<i>$1</i>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    .replace(/\\*\\*([^*]+)\\*\\*/g, '<b>$1</b>')
+    .replace(/\\*([^*]+)\\*/g, '<i>$1</i>')
+    .replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)\\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
   const lines = t.split("\\n");
   const out = [];
   let list = null, table = null;
@@ -1722,14 +1738,14 @@ async function dismissStep(ticket, key) {
   if (r.ok) viewOutput(ticket, true); else showError((await r.text()) || "could not remove");
 }
 async function startTodo(ticket) {
-  if (!confirm(`Start ${ticket}? It fetches the task, updates the tracker per your policy and writes a spec.`)) return;
+  if (!await confirmModal(`Start ${ticket}? It fetches the task, updates the tracker per your policy and writes a spec.`)) return;
   askNotifications();
   const r = await fetch("/api/jira-start/" + ticket, {method: "POST"});
   if (!r.ok) showError((await r.text()) || "could not start");
   setTimeout(refresh, 1000);
 }
 async function researchTask(ticket) {
-  if (!confirm(`Research ${ticket}? An agent investigates and writes notes the spec will use.`)) return;
+  if (!await confirmModal(`Research ${ticket}? An agent investigates and writes notes the spec will use.`)) return;
   askNotifications();
   const r = await fetch("/api/research/" + ticket, {method: "POST"});
   if (r.ok) setTimeout(refresh, 1000); else showError((await r.text()) || "could not start");
@@ -1745,14 +1761,14 @@ async function setProfile(ticket, profile) {
 }
 
 async function startWork(ticket) {
-  if (!confirm(`Start headless work on ${ticket}? It continues from the current phase.`)) return;
+  if (!await confirmModal(`Start headless work on ${ticket}? It continues from the current phase.`)) return;
   askNotifications();
   const r = await fetch("/api/start/" + ticket, {method: "POST"});
   if (r.ok) setTimeout(refresh, 1000); else showError((await r.text()) || "could not start");
 }
 
 async function follow(ticket, repo, wanted) {
-  if (!wanted && !confirm(`Stop following ${repo}? The factory ignores its CI and comments. The merge request itself is not touched.`)) return;
+  if (!wanted && !await confirmModal(`Stop following ${repo}? The factory ignores its CI and comments. The merge request itself is not touched.`)) return;
   const r = await fetch("/api/follow/" + ticket, {
     method: "POST", headers: {"Content-Type": "application/json"},
     body: JSON.stringify({repo, follow: wanted})});
@@ -1761,7 +1777,7 @@ async function follow(ticket, repo, wanted) {
 }
 
 async function clearChat(ticket) {
-  if (!confirm("Start a new conversation? The agent forgets this one. The job's spec, reports and files stay.")) return;
+  if (!await confirmModal("Start a new conversation? The agent forgets this one. The job's spec, reports and files stay.")) return;
   const r = await fetch("/api/chat-clear/" + ticket, {method: "POST"});
   if (!r.ok) { showError((await r.text()) || "could not clear"); return; }
   viewOutput(ticket, true);
@@ -1784,7 +1800,7 @@ async function sendChat(ticket) {
 
 // RCA button — confirm, then start an analysis.
 async function requestRca(ticket, job) {
-  if (!confirm(`Request RCA for ${job} on ${ticket}?\\n` +
+  if (!await confirmModal(`Request RCA for ${job} on ${ticket}?\\n` +
                "It downloads the build's logs (Zuul: can be ~1 GB, kerberos needed)."))
     return;
   askNotifications();
@@ -1851,7 +1867,7 @@ let rcaPoll = setInterval(async () => {
   if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
 }, 3000);
 async function cleanBuildRca(id, bytes) {
-  if (!confirm(`Delete the RCA of ${id}?\nThe report and its downloaded logs (${(bytes / 1048576).toFixed(0)} MB) are both removed.`)) return;
+  if (!await confirmModal(`Delete the RCA of ${id}?\nThe report and its downloaded logs (${(bytes / 1048576).toFixed(0)} MB) are both removed.`)) return;
   const r = await fetch("/api/build-rca-clean", {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
   if (!r.ok) { flash((await r.text()).replace(/^"|"$/g, "") || "delete failed", true); return; }
@@ -1879,14 +1895,14 @@ async function viewBuildRca(id) {
 }
 
 async function cleanRca(ticket) {
-  if (!confirm(`Delete all downloaded RCA logs for ${ticket}?`)) return;
+  if (!await confirmModal(`Delete all downloaded RCA logs for ${ticket}?`)) return;
   const r = await fetch("/api/rca-clean/" + ticket, {method: "POST"});
   if (r.ok) refresh(); else showError((await r.text()) || "delete failed");
 }
 
 // check buttons — confirm, then check one job, or every job.
 async function requestCheck(ticket) {
-  if (!confirm(`Check ${ticket}?`)) return;
+  if (!await confirmModal(`Check ${ticket}?`)) return;
   askNotifications();
   const r = await fetch("/api/check/" + ticket, {method: "POST"});
   if (r.ok) { notify(`${ticket}: check started`); setTimeout(refresh, 1000); }
@@ -1894,7 +1910,7 @@ async function requestCheck(ticket) {
 }
 async function requestCheckAll() {
   if (Object.keys(JOBS_BY_TICKET).length === 0) { showError("no job tickets to check"); return; }
-  if (!confirm("Check all jobs with a merge request?")) return;
+  if (!await confirmModal("Check all jobs with a merge request?")) return;
   askNotifications();
   const r = await fetch("/api/check-all", {method: "POST"});
   if (r.ok) { notify(`checks started: ${(await r.json()).checked.join(", ")}`); setTimeout(refresh, 1000); }
@@ -2078,6 +2094,21 @@ function tick() {
   if (now - lastPoll >= (RUNNING.size ? 3000 : 15000)) refresh();
 }
 
+let SEEN_REFRESH = null;
+// "refreshing…" while the board looks at its tasks (also the first time, right after it starts), then
+// when it last did; an error from a refresh nobody clicked shows once as a toast
+function showRefreshState(r) {
+  const out = document.getElementById("refresh-state");
+  if (r.running) out.textContent = "refreshing…";
+  else if (r.at) out.textContent = "refreshed " + new Date(r.at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})
+    + (r.waiting === null || r.waiting === undefined ? "" : " · " + r.waiting + " waiting");
+  else out.textContent = "";
+  if (!r.running && r.at && r.at !== SEEN_REFRESH) {
+    SEEN_REFRESH = r.at;
+    if (r.by === "timer" && (r.errors || []).length) showError("refresh: " + r.errors.join("\\n"));
+  }
+}
+
 async function refresh() {
   lastPoll = Date.now();
   const data = await (await fetch("/api/jobs")).json();
@@ -2089,6 +2120,7 @@ async function refresh() {
   TODO_TICKETS = data.todo_tickets || [];
   TASK_URL = data.task_url || "";
   TODO_RULE = data.todo_rule || "";
+  showRefreshState(data.refresh || {});
   showDefaultProfile(data.profiles || {allowed: []});
   finishedNotices(RUNNING, data.jobs, DECISIONS).forEach(notify);
   RUNNING = new Set(data.jobs.filter(j => j.running).map(j => j.ticket));
@@ -2104,6 +2136,9 @@ setInterval(tick, 1000);
 </body>
 </html>
 """
+# the yes/no question is a modal of our own, shared with the hub, never a browser dialog
+PAGE = PAGE.replace("</style>", confirm_modal.CSS + "</style>", 1).replace(
+    "<script>\n// Close on a click", "<script>" + confirm_modal.JS + "\n// Close on a click", 1)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -2144,6 +2179,7 @@ class Handler(BaseHTTPRequestHandler):
                                  {j["ticket"] for j in jobs}),
                              "task_url": tracker.url_template(task_settings()),
                              "todo_rule": todo_rule(),
+                             "refresh": dict(LAST_REFRESH),
                              "profiles": project_profiles(),
                              "now": datetime.now(timezone.utc).isoformat()})
         elif self.path.split("?", 1)[0] == "/api/build-rcas":
@@ -2495,7 +2531,7 @@ class Handler(BaseHTTPRequestHandler):
             if not check_lock.acquire(blocking=False):
                 return self._json(202, {"ok": True, "status": "already running"})
             try:
-                result = run_checks()
+                result = run_checks(by="button")
             finally:
                 check_lock.release()
             return self._json(200, dict(result, ok=not result["errors"]))
