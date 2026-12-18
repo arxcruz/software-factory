@@ -66,6 +66,15 @@ the project's name defaults to the name given on the command line:
 
 Bad answers are refused with every problem listed, and nothing is created.
 
+**Your own repository or a fork.** Each repository is one or the other, and the setup asks.
+A repository of your own has only an `origin`: the factory pushes its branch there and opens the
+pull request (or merge request) inside it. A **fork** also has an `upstream`, the original repository,
+and it is required: the branch goes to your fork and the pull request goes to the upstream. In the
+answers add `"fork": true` with `"upstream": "..."`, or `"fork": false` (no upstream); leaving
+`fork` out means a fork when an upstream is given. A fork without an upstream, or an own
+repository with one, is refused. The setup question, the board's create form and `config.yaml` all
+use the same rule. The repository list itself is still edited in `config.yaml` by hand.
+
 Creating a project also **clones every repository** in `repos:` (into `repos/<name>`, or its
 `path:`). A repository that cannot be cloned (wrong address, no access, does not exist) refuses the
 whole creation with git's reason, and nothing is left behind. A project with no repositories has

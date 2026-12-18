@@ -777,6 +777,12 @@ t "board: a decision that worked never shows the server reply as an error (it sh
     && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/server.py" \
     && ok || fail "a successful decision can still raise the error toast"
 
+
+t "board: the modal zoom (A+ / A-) scales the text inside it, not only the title"
+  ! sed -n '/^\.dline {/p;/^\.q \.qt/p;/^\.meta {/p;/^\.pill {/p;/^\.lcard \.meta/p' "$FACTORY_DIR/dashboard/server.py" | grep -qE 'font(-size)?: [0-9.]+px' \
+    && grep -q '^\.dline { font-size: calc(12.5px \* var(--mz, 1))' "$FACTORY_DIR/dashboard/server.py" \
+    && ok || fail "text in the modal has a fixed pixel size and ignores the zoom"
+
 t "board: a decision card keeps the line breaks of the text it shows (a comment with a list was one line)"
   grep -q '^\.dline\.desc { white-space: pre-wrap; }' "$FACTORY_DIR/dashboard/server.py" \
     && grep -q 'class="dline desc">${esc(d.description' "$FACTORY_DIR/dashboard/server.py" \

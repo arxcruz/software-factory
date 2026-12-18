@@ -135,9 +135,9 @@ def test_happy_the_interview_makes_what_its_answers_make(monkeypatch, tmp_path, 
         "https://zuul.example/api", "t1", "local/dl",
         "auto", "ask", "never", "ask", "auto", "ask", "ask", "never", "ask", "ask", "ask", "ask", "ask", "ask", "auto",
         "auto", "show", "work", "work,oc", "yes", "10",
-        "app", "git@gitlab.example.com:alice/app.git", "git@gitlab.example.com:team/app.git", "develop",
+        "app", "fork", "git@gitlab.example.com:alice/app.git", "git@gitlab.example.com:team/app.git", "develop",
         "tox -e linters, tox -e docs", "never-merge",
-        "docs", "https://github.com/team/docs.git", "", "", "", "context-only", ""])
+        "docs", "own", "https://github.com/team/docs.git", "", "", "context-only", ""])
     path = tmp_path / "config.yaml"
     setup_wizard.do_configure(path)
     expected = pc.build_config(FULL)
@@ -205,3 +205,51 @@ def test_happy_the_interview_makes_a_profile_for_a_new_name(monkeypatch, tmp_pat
     assert made == [("mine", "codex", "", "gpt-x")]
     assert "made profile mine" in capsys.readouterr().out
     assert yaml.safe_load((tmp_path / "config.yaml").read_text())["profiles"]["default"] == "mine"
+
+
+# --- own repository or fork ---------------------------------------------------------------
+
+def repo_answers(**repo):
+    return {"project": {"name": "p"}, "repos": [{"name": "app", "origin": "git@github.com:me/app.git", **repo}]}
+
+
+def test_happy_a_fork_keeps_its_upstream_and_an_own_repo_has_none():
+    fork = pc.build_config(repo_answers(fork=True, upstream="git@github.com:them/app.git"))["repos"][0]
+    assert fork["upstream"] == "git@github.com:them/app.git"
+    own = pc.build_config(repo_answers(fork="no"))["repos"][0]
+    assert not own.get("upstream")
+
+
+def test_happy_not_answering_fork_goes_by_the_upstream():
+    assert pc.build_config(repo_answers(upstream="git@github.com:them/app.git"))["repos"][0]["upstream"]
+    assert not pc.build_config(repo_answers())["repos"][0].get("upstream")
+
+
+def test_error_a_fork_without_an_upstream_is_refused():
+    with pytest.raises(pc.InvalidAnswers, match="a fork needs the upstream address"):
+        pc.build_config(repo_answers(fork=True))
+
+
+def test_error_an_own_repo_with_an_upstream_is_refused():
+    with pytest.raises(pc.InvalidAnswers, match="marked as your own repository"):
+        pc.build_config(repo_answers(fork=False, upstream="git@github.com:them/app.git"))
+
+
+def test_error_fork_must_be_yes_or_no():
+    with pytest.raises(pc.InvalidAnswers, match="fork must be yes or no"):
+        pc.build_config(repo_answers(fork="maybe"))
+
+
+def test_happy_the_interview_asks_again_until_a_fork_has_its_upstream(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr("factory.core.agent_profiles.names", lambda: ["work"])
+    scripted(monkeypatch, [
+        "Demo", "alice", "9000", "lbl", "br/", "jira", "ABC", "~/creds.env", "zuul", "zuul-bot",
+        "https://zuul.example/api", "t1", "local/dl",
+        "auto", "ask", "never", "ask", "auto", "ask", "ask", "never", "ask", "ask", "ask", "ask", "ask", "ask", "auto",
+        "auto", "show", "work", "work", "yes", "10",
+        "app", "fork", "git@github.com:me/app.git", "", "git@github.com:them/app.git", "", "", "", ""])
+    path = tmp_path / "config.yaml"
+    setup_wizard.do_configure(path)
+    assert "an answer is needed" in capsys.readouterr().out
+    repo = pc.load(path)["repos"][0] if hasattr(pc, "load") else yaml.safe_load(path.read_text())["repos"][0]
+    assert repo["upstream"] == "git@github.com:them/app.git"
