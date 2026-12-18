@@ -1472,8 +1472,8 @@ async function decide(id, verdict, note) {
     body: JSON.stringify(body)
   });
   if (r.ok) { flash(verdict === "approved" ? "approved: the runner picks it up now" : "declined"); refresh(); setTimeout(refresh, 1500); }  // the runner needs a moment
-  if (r.ok && DEC_OPEN) { viewDecisions(DEC_OPEN, true); setTimeout(() => viewDecisions(DEC_OPEN, true), 1800); }
-  else showError((await r.text()) || "decision failed");
+  if (!r.ok) showError((await r.text()) || "decision failed");
+  else if (DEC_OPEN) { viewDecisions(DEC_OPEN, true); setTimeout(() => viewDecisions(DEC_OPEN, true), 1800); }
 }
 
 // minimal markdown → HTML for the spec modal. Security: the

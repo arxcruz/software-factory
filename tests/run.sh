@@ -772,6 +772,11 @@ t "dashboard: refresh-repos button and endpoint run the sync"
     && echo "$resp" | grep -q "not cloned yet" \
     && grep -q 'id="update-repos"' <<<"$page3" \
     && ok || fail "resp: $resp page has button: $(echo "$page3" | grep -c update-repos)"
+t "board: a decision that worked never shows the server reply as an error (it showed {ok: true})"
+  grep -q 'if (!r.ok) showError((await r.text()) || "decision failed");' "$FACTORY_DIR/dashboard/server.py" \
+    && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/server.py" \
+    && ok || fail "a successful decision can still raise the error toast"
+
 t "board: a decision card keeps the line breaks of the text it shows (a comment with a list was one line)"
   grep -q '^\.dline\.desc { white-space: pre-wrap; }' "$FACTORY_DIR/dashboard/server.py" \
     && grep -q 'class="dline desc">${esc(d.description' "$FACTORY_DIR/dashboard/server.py" \
