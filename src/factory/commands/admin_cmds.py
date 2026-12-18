@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 from factory import agents
-from factory.core import agent_profiles, config, paths, project_config, projects, serve, setup
+from factory.core import agent_profiles, config, paths, project_config, projects, relabel, serve, setup
 from factory.errors import FactoryError, UsageError
 from factory.registry import add_object, command, verb
 
@@ -79,9 +79,12 @@ def _edit_args(parser):
     parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE", dest="sets",
                         help="repeatable, e.g. scheduler.enabled=yes policy.push=never ci.type=none; "
                              "sections: " + ", ".join(project_config.EDITABLE))
+    parser.add_argument("--relabel", choices=("yes", "no"),
+                        help="when prefixes.label changes: rename the labels already on the project's tasks (yes) "
+                             "or leave them (no). Asked on a terminal; without a terminal the answer is no")
 
 
-@add_object("edit", "project", "A project's scheduler, policy, profiles, tracker or CI; the rest of its config.yaml is kept.",
+@add_object("edit", "project", "A project's scheduler, policy, profiles, tracker, CI or prefixes; the rest of its config.yaml is kept.",
             _edit_args)
 def edit_project(args):
     import yaml
@@ -97,7 +100,18 @@ def edit_project(args):
         if not (eq and dot and field):
             raise UsageError(f"--set {item!r}: use SECTION.KEY=VALUE")
         changes.setdefault(section, {})[field] = yaml.safe_load(value)
-    project_config.edit(folder / "config.yaml", changes, lambda s: print(s))
+    old = relabel.label_prefix(folder / "config.yaml")
+    new = (changes.get("prefixes") or {}).get("label", old)
+    answer = args.relabel
+    if new is not None and str(new) != old:
+        print(f"The label prefix changes from {old!r} to {new!r}. Labels already on tasks keep {old!r}; the factory\n"
+              f"only looks for {new!r} from now on, so a task labelled {relabel.name(old, 'todo')} stops being listed as waiting.")
+        if answer is None and sys.stdin.isatty():
+            answer = "yes" if input(f"Rename the existing {old}:* labels on this project's tasks to {new}:* now? [y/N] "
+                                    ).strip().lower() in ("y", "yes") else "no"
+        elif answer is None:
+            print("not renaming them (no terminal to ask; pass --relabel yes to rename)")
+    relabel.edit(folder / "config.yaml", changes, answer == "yes", lambda s: print(s), folder / "jobs")
 
 
 verb("remove", "Take something out of the factory's registry.")

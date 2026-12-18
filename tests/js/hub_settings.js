@@ -14,11 +14,21 @@ class Node {
     return chosen ? (chosen._value !== undefined ? chosen._value : chosen._text) : "";
   }
   set value(v) { this._value = v; }
-  scrollIntoView() {} focus() {} querySelector() { return new Node("x"); }
+  scrollIntoView() {} focus() {} querySelector() { return new Node("x"); } remove() {} setAttribute() {}
   all() { return this.children.flatMap(c => typeof c === "string" ? [] : [c, ...c.all()]); }
 }
 const byId = {};
+// the yes/no modal: each time the page asks, the next scripted answer is "pressed" and the question is kept
+const asked = [], answers = [];
+const body = new Node("body");
+body.append = (overlay) => {
+  const buttons = overlay.all().filter(n => n.tag === "button");
+  asked.push({text: overlay.all().find(n => n.className === "cm-text")._text, no: buttons[0]._text, yes: buttons[1]._text});
+  (answers.shift() ? buttons[1] : buttons[0]).onclick();
+};
 const document = {
+  body,
+  removeEventListener() {},
   createElement: tag => new Node(tag),
   getElementById: id => byId[id] ??= new Node("div"),
   querySelectorAll: () => [],
@@ -34,9 +44,9 @@ globalThis.fetch = async (path, init) => {
   return {ok: true, json: async () => ({projects: []})};
 };
 const code = fs.readFileSync(process.argv[2], "utf8");
-const run = new Function(code + "\nreturn {openSettings, settingsChanges, syncSettings, get editing() { return editing; }};");
+const run = new Function(code + "\nreturn {openSettings, settingsChanges, syncSettings, saveSettings, get editing() { return editing; }};");
 const base = () => ({scheduler: {enabled: false, interval_minutes: 15}, policy: {push: "ask", new_task: "show"},
-  profiles: {}, tracker: {type: "github", repo: "o/r"}, ci: {type: "github-actions"}});
+  prefixes: {label: "factory", branch: "factory/"}, profiles: {}, tracker: {type: "github", repo: "o/r"}, ci: {type: "github-actions"}});
 let failed = 0;
 const check = (name, ok) => { if (!ok) { failed++; console.log("FAIL", name); } };
 (async () => {
@@ -85,6 +95,29 @@ const check = (name, ok) => { if (!ok) { failed++; console.log("FAIL", name); } 
   profile.value = "";
   check("(none) sends an empty profiles section", JSON.stringify(page.settingsChanges().profiles) === "{}");
   check("reopening starts on the first tab", JSON.stringify(visible()) === "[true,false,false,false,false]");
+  // label prefix: shown with its real default, sent only when changed, warned about and asked about
+  settings = base(); await page.openSettings("p");
+  const ph = page.editing.inputs["tracker.todo.labels"].placeholder;
+  check("the label default shows the real prefix: " + ph, ph === "default: factory:todo");
+  check("prefixes shown in the Tasks tab", page.editing.wraps["prefixes.label"] && page.editing.inputs["prefixes.label"].value === "factory"
+    && page.editing.inputs["prefixes.branch"].value === "factory/");
+  check("untouched prefixes are not sent", page.settingsChanges().prefixes === undefined);
+  page.editing.inputs["prefixes.label"].value = "team";
+  check("a changed prefix is sent", JSON.stringify(page.settingsChanges().prefixes) === '{"label":"team","branch":"factory/"}');
+  asked.length = 0; posted = null; answers.push(false);
+  check("saying no to the warning sends nothing", (await page.saveSettings()) === false && posted === null && asked.length === 1);
+  check("the warning names both prefixes and the consequence", asked[0].text.includes('"factory"') && asked[0].text.includes('"team"') && asked[0].text.includes("stops being listed"));
+  asked.length = 0; answers.push(true, true);
+  await page.saveSettings();
+  check("yes then rename: asked twice, relabel true sent", asked.length === 2 && posted.relabel === true && posted.prefixes.label === "team");
+  check("the second question has its own words", asked[1].yes === "Rename them" && asked[1].no === "Leave them");
+  asked.length = 0; answers.push(true, false);
+  await page.saveSettings();
+  check("yes then leave them: relabel false sent", posted.relabel === false);
+  page.editing.inputs["prefixes.label"].value = "factory"; page.editing.inputs["prefixes.branch"].value = "x/";
+  asked.length = 0; posted = null;
+  await page.saveSettings();
+  check("a branch prefix alone asks nothing and sends no relabel", asked.length === 0 && posted.relabel === undefined && posted.prefixes.branch === "x/");
   console.log(failed ? failed + " failed" : "ok");
   process.exit(failed ? 1 : 0);
 })();

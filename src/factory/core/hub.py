@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from factory import agents
-from factory.core import agent_profiles, confirm_modal, localonly, paths, project_config, projects, serve
+from factory.core import agent_profiles, confirm_modal, localonly, relabel, paths, project_config, projects, serve
 from factory.errors import FactoryError
 
 DEFAULT_PORT = 8760
@@ -125,8 +125,12 @@ def settings(name):
 def save_settings(name, form):
     if not isinstance(form, dict):
         raise FactoryError("expected an object")
-    project_config.edit(_config_file(name), form, say=lambda s: None)
-    return project_config.current(_config_file(name))
+    form = dict(form)
+    relabel_wanted = form.pop("relabel", False) is True     # the page asked, after warning, to rename existing labels
+    file = _config_file(name)
+    said = []
+    result = relabel.edit(file, form, relabel_wanted, said.append, file.parent / "jobs")
+    return {"settings": project_config.current(file), "relabeled": result["relabeled"], "notes": said}
 
 
 # ---- making a project from the form ---------------------------------------------------
@@ -273,7 +277,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, dict(agent_info(), ok=True, made=made))
             match = SETTINGS_PATH.match(path)
             if match:
-                return self._json(200, {"ok": True, "settings": save_settings(match.group(1), form)})
+                return self._json(200, dict(save_settings(match.group(1), form), ok=True))
             match = NAME_PATH.match(path)
             if match:
                 return self._json(200, {"ok": True, "output": board_action(*match.groups())})
@@ -453,9 +457,14 @@ async function openSettings(name) {
   add(tasks.body, "tracker.type", choice(["local", "github", "gitlab", "jira"], data.tracker.type), "Tasks come from");
   add(tasks.body, "tracker.repo", el("input", {value: data.tracker.repo || "", placeholder: "owner/name"}), "Repository with the issues");
   add(tasks.body, "tracker.project", el("input", {value: data.tracker.project || "", placeholder: "KEY"}), "Jira project key");
+  const prefixes = data.prefixes || {label: "factory", branch: "factory/"};
+  add(tasks.body, "prefixes.label", el("input", {value: prefixes.label, placeholder: "factory"}), "Label prefix",
+      "the factory labels tasks " + (prefixes.label || "<prefix>") + ":todo, :in-progress, :done ... Changing it asks what to do with labels already on tasks");
+  add(tasks.body, "prefixes.branch", el("input", {value: prefixes.branch, placeholder: "factory/"}), "Branch prefix",
+      "branches the factory makes start with this");
   const todo = data.tracker.todo || {};
   add(tasks.body, "tracker.todo.assigned", check(todo.assigned !== false), "Waiting tasks: those assigned to me");
-  add(tasks.body, "tracker.todo.labels", el("input", {value: (todo.labels || []).join(", "), placeholder: "default: <label prefix>:todo"}),
+  add(tasks.body, "tracker.todo.labels", el("input", {value: (todo.labels || []).join(", "), placeholder: "default: " + (prefixes.label ? prefixes.label + ":" : "") + "todo"}),
       "Waiting tasks: or carrying one of these labels", "comma separated");
   add(tasks.body, "tracker.todo.query", el("input", {value: todo.query || "", placeholder: "project = KEY AND ..."}),
       "Jira: waiting tasks by your own query", "your own JQL; replaces the two rules above");
@@ -530,6 +539,9 @@ function settingsChanges() {
   const get = k => { const n = editing.inputs[k]; return n.type === "checkbox" ? n.checked : n.value; };
   const changes = {scheduler: {enabled: get("scheduler.enabled")},
     policy: {}, ci: {type: get("ci.type")}, tracker: {type: get("tracker.type")}};
+  const was = editing.data.prefixes || {label: "factory", branch: "factory/"};
+  const label = get("prefixes.label").trim(), branch = get("prefixes.branch").trim();
+  if (label !== was.label || branch !== was.branch) changes.prefixes = {label, branch};   // only when changed
   if (changes.scheduler.enabled) changes.scheduler.interval_minutes = get("scheduler.interval_minutes");
   for (const k of Object.keys(editing.data.policy)) changes.policy[k] = get("policy." + k);
   const dflt = get("profiles.default").trim();
@@ -550,12 +562,26 @@ function settingsChanges() {
   }
   return changes;
 }
+// a changed label prefix is warned about and then asked about: labels already on tasks keep the old one
+async function saveSettings() {
+  const changes = settingsChanges();
+  const was = (editing.data.prefixes || {}).label, now = changes.prefixes && changes.prefixes.label;
+  if (now !== undefined && now !== was) {
+    if (!await confirmModal(`Change the label prefix from "${was}" to "${now}"?\n\nLabels already on tasks keep "${was}:". From now on the factory looks for "${now}:", so a task labelled "${was}:todo" stops being listed as waiting.`,
+        {yes: "Change it", no: "Keep it"})) return false;
+    changes.relabel = await confirmModal(`Rename the existing "${was}:" labels to "${now}:" on this project's tasks?\n\nIt writes to the tracker, on every task the factory has a job for and on the waiting ones. Leave them to rename by hand, or later.`,
+        {yes: "Rename them", no: "Leave them"});
+  }
+  const answer = await api("/api/projects/" + encodeURIComponent(editing.name) + "/settings", changes);
+  const done = answer.relabeled;
+  if (done && done.errors && done.errors.length) throw Object.assign(new Error("Some labels could not be renamed:"), {problems: done.errors});
+  showError(done ? `Renamed ${done.labels} label(s) on ${done.tasks} task(s).` : "");
+  return true;
+}
 $("settings").onsubmit = async ev => {
   ev.preventDefault();
   try {
-    await api("/api/projects/" + encodeURIComponent(editing.name) + "/settings", settingsChanges());
-    setSettingsOpen(false);
-    load();
+    if (await saveSettings()) { setSettingsOpen(false); load(); }
   } catch (e) { $("s-err").textContent = [e.message, ...(e.problems || [])].join("\n"); }
 };
 $("s-cancel").onclick = () => setSettingsOpen(false);

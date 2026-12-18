@@ -182,7 +182,7 @@ factory edit project scrubby --set scheduler.enabled=yes --set scheduler.interva
                              --set policy.push=never --set ci.type=none
 ```
 
-Sections you can change: `scheduler`, `policy`, `profiles`, `tracker`, `ci` (repositories and the
+Sections you can change: `scheduler`, `policy`, `profiles`, `tracker`, `ci`, `prefixes` (repositories and the
 project's name and port are edited in `config.yaml` by hand). The values are checked by the same code
 as a new project's answers and every problem is shown at once. Only the text of the sections you
 change is rewritten: comments, the order of the file and sections the factory does not know stay as
@@ -191,6 +191,24 @@ before anything is written, an older copy is kept as `config.yaml.bak-<time>`, a
 would touch anything else is refused. Policy keys you do not mention keep their value; changing the
 kind of tracker or CI starts that section afresh. A board that is already running may need a restart
 to see the change (not checked).
+
+### Changing the label prefix
+
+The factory labels tasks `<prefix>:todo`, `:in-progress`, `:in-review`, `:ci-failed`, `:done` and `:jira-refine`
+(`prefixes.label`, default `factory`; empty means bare names). Changing it only changes what the factory
+looks for from then on: labels already on tasks keep the old prefix, and a task labelled `factory:todo`
+stops being listed as waiting. So the change warns and asks whether to rename them:
+
+```
+factory edit project scrubby --set prefixes.label=team --relabel yes   # rename the existing labels too
+factory edit project scrubby --set prefixes.label=team --relabel no    # leave them
+```
+
+On a terminal without `--relabel` it asks; without a terminal the answer is no, with a note. The hub's
+settings (Tasks tab) warn and ask with two questions in a window. A rename covers the tasks that have a job
+and the waiting ones, adds the new label and removes the old one, per tracker (GitHub, GitLab, Jira), and
+reports a task it could not change without stopping on it. It does not happen when `policy.tracker_label`
+is `never`. Labels you list yourself in `tracker.todo.labels` are not touched. Branch names are not renamed.
 
 ## Repository paths
 

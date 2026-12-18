@@ -209,6 +209,10 @@ class Jira(Backend):
     def comment(self, cfg, ticket, text):
         _jira_comment(cfg, ticket, text)
 
+    def labels(self, cfg, ticket):
+        issue = _get(cfg, f"/rest/api/2/issue/{ticket}?fields=labels")
+        return list((issue.get("fields") or {}).get("labels") or [])
+
     def add_label(self, cfg, ticket, label):
         _jira_label(cfg, ticket, label)
 

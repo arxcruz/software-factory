@@ -105,6 +105,10 @@ class Backend:
     def comment(self, cfg, ticket, text):
         raise NotImplementedError
 
+    def labels(self, cfg, ticket):
+        """The labels on the task, as a list of names (trackers with none answer [])."""
+        return []
+
     def add_label(self, cfg, ticket, label):
         raise NotImplementedError
 
