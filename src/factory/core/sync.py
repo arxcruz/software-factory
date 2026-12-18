@@ -28,7 +28,9 @@ class Report:
 def targets(given):
     if given:
         return [Path(p) for p in given]
-    found = [paths.factory_dir()]
+    # the project directory only when it is itself a clone (a single-clone install); a project
+    # directory made by `factory create project` is not a repository
+    found = [paths.factory_dir()] if (paths.factory_dir() / ".git").exists() else []
     if paths.config_file().is_file():
         for name in config.repo_names():
             found.append(paths.repo_dir(name))
@@ -80,7 +82,7 @@ def update_worktrees(repo, ref, report):
 def update_repo(repo, report):
     base = config.repo_field(repo.name, "default_branch", "main")
     if not (repo / ".git").exists():
-        report.complain(f"SKIP     {repo}: not a git checkout")
+        report.complain(f"SKIP     {repo}: not a git checkout (not cloned yet? run: factory clone)")
         return
     if gitx.has_remote(repo, "upstream"):
         ref = f"upstream/{base}"

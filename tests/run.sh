@@ -752,7 +752,7 @@ t "failed fetch is reported and exit is nonzero"
   out="$($U "$SBX/deadrepo" 2>&1)"; rc=$?
   [[ $rc -ne 0 ]] && grep -q "FAIL.*deadrepo.*fetch failed" <<<"$out" && ok || fail "rc=$rc out: $out"
 t "dashboard: refresh-repos button and endpoint run the sync"
-  # A sandbox factory dir that is not a checkout: the sync skips it, offline.
+  # The project dir is not reported as a repo; a configured repo never cloned says how to clone it.
   UFBX="$SBX/factory-ufbx"; mkdir -p "$UFBX"
   PORT3=8798
   FACTORY_DIR="$UFBX" FACTORY_PORT=$PORT3 JOBS_DIR="$JOBS_DIR" \
@@ -762,9 +762,13 @@ t "dashboard: refresh-repos button and endpoint run the sync"
   resp=$(curl -s -X POST "http://127.0.0.1:$PORT3/api/update-repos")
   page3=$(curl -s "http://127.0.0.1:$PORT3/")
   { kill $UPID && wait $UPID; } 2>/dev/null
-  echo "$resp" | grep -q '"ok": *true' && echo "$resp" | grep -q "not a git checkout" \
+  echo "$resp" | grep -q '"ok": *true' && ! echo "$resp" | grep -q "factory-ufbx: not a git checkout" \
+    && echo "$resp" | grep -q "not cloned yet" \
     && grep -q 'id="update-repos"' <<<"$page3" \
     && ok || fail "resp: $resp page has button: $(echo "$page3" | grep -c update-repos)"
+t "dashboard: the page shows messages as toasts, never as browser alert() dialogs"
+  ! grep -q 'alert(' "$FACTORY_DIR/dashboard/server.py" && grep -q 'function showError' "$FACTORY_DIR/dashboard/server.py" \
+    && ok || fail "alert( found in the board page"
 t "dashboard: every <script> block in the served page parses as JS"
   # Skipped loudly (not failed, not silently passed) when no JS runtime exists.
   if command -v node >/dev/null 2>&1; then

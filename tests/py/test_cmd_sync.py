@@ -135,3 +135,16 @@ def test_error_a_diverged_main_is_reported_not_checked_out(cli, sandbox, repos):
     r = cli.python("sync", str(clone))
     assert r.rc != 0 and "rebase main onto origin/main failed" in r.err
     assert git("branch", "--show-current", cwd=clone).strip() == "feature"
+
+
+def test_happy_a_project_directory_that_is_not_a_checkout_is_not_reported(cli, sandbox, repos):
+    clone, seed = repos.plain_clone("app")
+    repos.config("app")  # the factory dir (repos.engine) has no .git here
+    r = cli.python("sync")
+    assert r.rc == 0 and "not a git checkout" not in r.err and str(clone) in r.out + r.err
+
+
+def test_error_a_repo_never_cloned_says_how_to_clone_it(cli, sandbox, repos):
+    repos.config("app")  # configured, but no clone made
+    r = cli.python("sync")
+    assert r.rc == 0 and "not cloned yet? run: factory clone" in r.err
