@@ -772,6 +772,12 @@ t "dashboard: refresh-repos button and endpoint run the sync"
     && echo "$resp" | grep -q "not cloned yet" \
     && grep -q 'id="update-repos"' <<<"$page3" \
     && ok || fail "resp: $resp page has button: $(echo "$page3" | grep -c update-repos)"
+t "board: a decision that worked never shows the server reply as an error (it showed {ok: true})"
+  grep -q 'if (!r.ok) showError((await r.text()) || "decision failed");' "$FACTORY_DIR/dashboard/server.py" \
+    && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/server.py" \
+    && ok || fail "a successful decision can still raise the error toast"
+
+
 t "board: the modal zoom (A+ / A-) scales the text inside it, not only the title"
   ! sed -n '/^\.dline {/p;/^\.q \.qt/p;/^\.meta {/p;/^\.pill {/p;/^\.lcard \.meta/p' "$FACTORY_DIR/dashboard/server.py" | grep -qE 'font(-size)?: [0-9.]+px' \
     && grep -q '^\.dline { font-size: calc(12.5px \* var(--mz, 1))' "$FACTORY_DIR/dashboard/server.py" \
