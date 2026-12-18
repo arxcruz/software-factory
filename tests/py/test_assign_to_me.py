@@ -203,3 +203,29 @@ def test_happy_status_of_reads_the_action_or_none(tmp_path):
     assert actions.status_of(tmp_path, "assign:me") is None
     (tmp_path / "actions.json").write_text(json.dumps({"assign:me": {"status": "done"}}))
     assert actions.status_of(tmp_path, "assign:me") == "done" and actions.status_of(tmp_path, "x") is None
+
+
+def test_happy_an_approved_assignment_updates_the_card_at_once(tmp_path, monkeypatch):
+    """#58: the job state said 'assigned to nobody' until the next start."""
+    job = tmp_path / "issue-5"
+    job.mkdir()
+    (job / "state.json").write_text(json.dumps({"phase": "fetch", "assignee": "", "assigned_to_me": False, "keep": 1}))
+    (job / "actions.json").write_text(json.dumps({"assign:me": {"kind": "assign", "value": "nobody", "status": "approved"}}))
+    monkeypatch.setattr(actions.tracker, "assign_to_me", lambda cfg, t: None)
+    monkeypatch.setattr(actions, "_note", lambda *a: None)
+    assert actions.execute({}, job) == []
+    state = json.loads((job / "state.json").read_text())
+    assert state["assignee"] == "you" and state["assigned_to_me"] is True and state["keep"] == 1
+    assert actions.status_of(job, "assign:me") == "done"
+
+
+def test_happy_the_refinement_label_has_a_neutral_name_and_the_old_one_still_counts(world, monkeypatch):
+    from factory import runner as r
+    assert r.label({"prefixes": {"label": "factory"}}, "needs-refinement") == "factory:needs-refinement"
+    from factory.core import relabel
+    got = []
+    monkeypatch.setattr(tracker, "labels", lambda cfg, t: ["old:jira-refine", "old:todo"])
+    monkeypatch.setattr(tracker, "add_label", lambda cfg, t, l: got.append(("add", l)))
+    monkeypatch.setattr(tracker, "remove_label", lambda cfg, t, l: got.append(("rm", l)))
+    relabel.rename({}, ["x"], "old", "new", lambda s: None)
+    assert ("add", "new:needs-refinement") in got and ("rm", "old:jira-refine") in got and ("add", "new:todo") in got

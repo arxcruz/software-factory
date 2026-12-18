@@ -10,11 +10,14 @@ from pathlib import Path
 from factory import config, tracker
 from factory.core import project_config
 
-NAMES = ("todo", "in-progress", "in-review", "ci-failed", "done", "jira-refine")   # what the factory adds
+NAMES = ("todo", "in-progress", "in-review", "ci-failed", "done", "needs-refinement")   # what the factory adds
 
 
 def name(prefix, label):
     return f"{prefix}:{label}" if prefix else label
+
+
+RENAMED = {"needs-refinement": "jira-refine"}      # the old name of a label: moved along with the prefix
 
 
 def label_prefix(path):
@@ -44,11 +47,13 @@ def rename(cfg, ticket_list, old, new, say):
             have = set(tracker.labels(cfg, ticket))
             moved = 0
             for label in NAMES:
-                before, after = name(old, label), name(new, label)
-                if before in have and before != after:
-                    tracker.add_label(cfg, ticket, after)
-                    tracker.remove_label(cfg, ticket, before)
-                    moved += 1
+                after = name(new, label)
+                for before in (name(old, label), name(old, RENAMED.get(label, label))):
+                    if before in have and before != after:
+                        tracker.add_label(cfg, ticket, after)
+                        tracker.remove_label(cfg, ticket, before)
+                        moved += 1
+                        break
         except Exception as e:      # one task failing must not leave the others half done
             done["errors"].append(f"{ticket}: {str(e).strip()[:200]}")
             continue

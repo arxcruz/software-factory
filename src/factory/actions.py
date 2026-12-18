@@ -166,6 +166,7 @@ def execute(cfg, job, handlers=None):
                 tracker.transition(cfg, job.name, action["value"])
             elif action["kind"] == "assign":
                 tracker.assign_to_me(cfg, job.name)
+                _record_assignee(job)
             elif action["kind"] == "points":
                 tracker.set_points(cfg, job.name, value_of(action))
             elif action["kind"] == "unlabel":
@@ -230,6 +231,17 @@ def _claim(job, tried, handlers):
             action["status"] = "running"
             return key, dict(action)
     return None
+
+
+def _record_assignee(job):
+    """The card reads the job's state: it says "you" as soon as the tracker does, not at the next start."""
+    path = Path(job) / "state.json"
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return
+    state.update(assignee="you", assigned_to_me=True)
+    path.write_text(json.dumps(state, indent=2) + "\n")
 
 
 def status_of(job, key):

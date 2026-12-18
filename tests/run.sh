@@ -2819,10 +2819,10 @@ export LS_ARGS="$LS/args"
 lrun() { JOBS_DIR="$LS/jobs" FACTORY_DIR="$LS/fx" FACTORY_CONFIG="$LS/fx/config.yaml" FACTORY_PROFILES_DIR="$LS/p" JIRA_ENV_FILE="$LS/jira.env" "$RUN" "$@" 2>&1; }
 ldash() { JOBS_DIR="$LS/jobs" "$FACTORY_DIR/bin/dash.sh" "$@"; }
 JOBS_DIR="$LS/jobs" $J init ABC-1 >/dev/null 2>&1; : > "$LS/jira.log"
-t "questions: the comment and the jira-refine label are asked, never automatic"
+t "questions: the comment and the needs-refinement label are asked, never automatic"
   out=$(lrun start ABC-1)
   got=$(ldash decisions --pending | jq -r '[.[].action|split(":")[0:2]|join(":")]|sort|join(",")')
-  assert_eq "runner:comment,runner:refine-label" "$got" "cards" && ! grep -q "comment\|jira-refine" "$LS/jira.log" && ok || fail "out: $out"
+  assert_eq "runner:comment,runner:refine-label" "$got" "cards" && ! grep -q "comment\|needs-refinement" "$LS/jira.log" && ok || fail "out: $out"
 t "story points are set from the spec's estimate when the task has none"
   JOBS_DIR="$LS/jobs" "$FACTORY_DIR/bin/refine.sh" answer ABC-1 '{"q":"v2"}' >/dev/null 2>&1; out=$(lrun start ABC-1)
   grep -q 'PUT /rest/api/2/issue/ABC-1 {"fields": {"customfield_7": 5.0}}' "$LS/jira.log" && ok || fail "out: $out log: $(cat "$LS/jira.log")"
