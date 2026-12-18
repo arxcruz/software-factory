@@ -1650,6 +1650,23 @@ t "dashboard: refresh reads the tasks (cache write on refresh only)"
     && assert_eq "0" "$n_poll" "poll makes no tracker call" \
     && assert_eq "1" "$n_after" "refresh writes the cache" \
     && ok || fail "before=$n_before poll=$n_poll after=$n_after"
+t "dashboard: the todo cache is .todos.json; the old .jira-todos.json is still read until it is replaced"
+  TCFX="$SBX/factory-tc"; mkdir -p "$TCFX" "$SBX/tc-tasks" "$SBX/tc-jobs"
+  printf 'tracker: {type: local, dir: "%s"}\n' "$SBX/tc-tasks" > "$SBX/tc.yaml"
+  printf '# New one\n' > "$SBX/tc-tasks/new-one.md"
+  echo '[{"ticket":"OLD-1","summary":"s","project":"x","status":"s","matched":"assigned"}]' > "$SBX/tc-jobs/.jira-todos.json"
+  PORT9=8806
+  FACTORY_DIR="$TCFX" FACTORY_PORT=$PORT9 JOBS_DIR="$SBX/tc-jobs" FACTORY_CONFIG="$SBX/tc.yaml" \
+    DASHBOARD_CHECK_INTERVAL=3600 \
+    python3 "$FACTORY_DIR/dashboard/server.py" --no-open >/dev/null 2>&1 &
+  SRV9=$!
+  for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$PORT9/api/jobs" && break; sleep 0.3; done
+  before=$(curl -s "http://127.0.0.1:$PORT9/api/jobs" | jq -c '[.todo_tickets[].ticket]')
+  curl -s -o /dev/null -X POST "http://127.0.0.1:$PORT9/api/refresh"
+  after=$(curl -s "http://127.0.0.1:$PORT9/api/jobs" | jq -c '[.todo_tickets[].ticket]')
+  { kill $SRV9 && wait $SRV9; } 2>/dev/null
+  assert_eq '["OLD-1"]' "$before" "old name read" && assert_eq '["new-one"]' "$after" "new name written and read" \
+    && [[ -f "$SBX/tc-jobs/.todos.json" ]] && ok || fail "before=$before after=$after"
 t "dashboard: page renders jira todo cards and drag-to-start JS"
   page7=$(curl -s "http://127.0.0.1:$PORT7/")
   grep -q 'jiraCardHtml' <<<"$page7" \

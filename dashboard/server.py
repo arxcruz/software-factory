@@ -94,8 +94,11 @@ CHECK_INTERVAL = int(os.environ.get("DASHBOARD_CHECK_INTERVAL", 3600))
 CHECK_TIMEOUT = int(os.environ.get("DASHBOARD_CHECK_TIMEOUT", 600))
 # cached Jira todo tickets. The query runs only on refresh
 # (button / background cycle); /api/jobs serves the cached file.
-JIRA_TODOS_CACHE = Path(os.environ.get("JIRA_TODOS_CACHE",
-                                       str(JOBS_DIR / ".jira-todos.json")))
+# The file holds the waiting tasks of whatever tracker the project uses; its first name was
+# ".jira-todos.json" (still read when the new one is missing; JIRA_TODOS_CACHE still names a file).
+TODOS_CACHE = Path(os.environ.get("TODOS_CACHE") or os.environ.get("JIRA_TODOS_CACHE")
+                   or str(JOBS_DIR / ".todos.json"))
+_OLD_TODOS_CACHE = JOBS_DIR / ".jira-todos.json"
 def task_settings():
     try:
         return config.load()
@@ -163,11 +166,12 @@ def load_decisions():
 
 
 def load_todo_tickets(job_tickets):
-    """Jira tickets waiting to be picked up, from the cache file
-    written on refresh. Never queries Jira; drops tickets that already have
+    """Tasks waiting to be picked up, from the cache file
+    written on refresh. Never queries the tracker; drops tickets that already have
     a factory job (the job card wins)."""
     try:
-        todos = json.loads(JIRA_TODOS_CACHE.read_text())
+        source = TODOS_CACHE if TODOS_CACHE.exists() or not _OLD_TODOS_CACHE.exists() else _OLD_TODOS_CACHE
+        todos = json.loads(source.read_text())
     except (OSError, json.JSONDecodeError):
         return []
     if not isinstance(todos, list):
@@ -579,13 +583,13 @@ def run_checks():
     waiting = None
     try:
         found = task_cache.todos()
-        task_cache.save(found, JIRA_TODOS_CACHE)
+        task_cache.save(found, TODOS_CACHE)
         waiting = len(found)
     except FactoryError as e:
-        print(f"jira-todos refresh failed: {e}", file=sys.stderr)
+        print(f"waiting-tasks refresh failed: {e}", file=sys.stderr)
         errors.append(f"waiting tasks: {e}")
     except Exception as e:
-        print(f"jira-todos refresh failed: {e}", file=sys.stderr)
+        print(f"waiting-tasks refresh failed: {e}", file=sys.stderr)
         errors.append(f"waiting tasks: {e}")
     return {"checked": checked, "waiting": waiting, "errors": errors}
 
