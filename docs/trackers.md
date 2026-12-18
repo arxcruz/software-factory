@@ -49,6 +49,9 @@ tracker:
   or in the hub's settings panel. No block means the default rule, so projects made earlier behave
   as before.
 - When the column is empty the board says which rule it used.
+- The board keeps the waiting tasks in `jobs/.todos.json`, written when you refresh. Older projects
+  have `jobs/.jira-todos.json` (the file's first name, from when only Jira existed); it is still read
+  until the next refresh writes the new file.
 
 ## Adding a tracker
 
