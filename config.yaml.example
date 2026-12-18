@@ -21,6 +21,12 @@ tracker:
   project: PROJ
   # done_status: Closed       # status used to close a finished task (jira)
   credentials: ~/.config/software-factory/jira.env   # JIRA_URL, JIRA_USERNAME, JIRA_PASSWORD
+  # Which tasks wait for you (not for local): any task assigned to you, OR carrying one of the
+  # labels. Without this block: assigned to you, or labeled "<label prefix>:todo".
+  # todo:
+  #   assigned: true
+  #   labels: [factory:todo]
+  #   query: project = PROJ AND sprint in openSprints()   # jira only: your own JQL, replaces both
   # github / gitlab issues (jobs are named issue-<number>; gh / glab login):
   #   repo: team/app
   #   host: github.com

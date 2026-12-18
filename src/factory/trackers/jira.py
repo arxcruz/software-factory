@@ -153,9 +153,7 @@ def _search(url, user, password, jql, matched):
             for i in issues]
 
 
-def _todos(cfg):
-    prefix = (cfg.get("prefixes") or {}).get("label", "")
-    todo_label = f"{prefix}:todo" if prefix else "todo"
+def _todos(cfg, rules):
     creds = (cfg.get("tracker") or {}).get("credentials") or "~/.config/software-factory/jira.env"
     path = Path(os.path.expanduser(os.environ.get("JIRA_ENV_FILE") or creds))
     if not path.is_file():
@@ -171,10 +169,16 @@ def _todos(cfg):
     if p.stdout.strip() != "200":
         raise FactoryError(f"jira-todos: Jira authentication failed (HTTP {p.stdout.strip()}) — "
                            f"check JIRA_USERNAME/JIRA_PASSWORD in {path}")
-    assigned = _search(url, user, password, 'assignee = currentUser() AND statusCategory = "To Do"', "assigned")
-    labeled = _search(url, user, password, f'labels = "{todo_label}"', "labeled")
+    if rules["query"]:
+        found = _search(url, user, password, rules["query"], "query")
+    else:
+        found = []
+        if rules["assigned"]:
+            found += _search(url, user, password, 'assignee = currentUser() AND statusCategory = "To Do"', "assigned")
+        for label in rules["labels"]:
+            found += _search(url, user, password, f'labels = "{label}"', "labeled")
     seen, result = set(), []
-    for record in assigned + labeled:  # assigned first: it keeps its record when a key is in both
+    for record in found:  # assigned first: it keeps its record when a key is in both
         if record["ticket"] not in seen:
             seen.add(record["ticket"])
             result.append(record)
@@ -185,6 +189,8 @@ def _todos(cfg):
 class Jira(Backend):
     name = "jira"
     id_pattern = r"[A-Z][A-Z0-9]*-[0-9]+"
+    filter_keys = ("assigned", "labels", "query")     # `query` is your own JQL, replacing the other two
+    task_word = "tickets"
 
     def validate(self, problems, section):
         section["project"] = (str(section.get("project") or "")).strip()
@@ -196,7 +202,7 @@ class Jira(Backend):
         return _jira_task(cfg, ticket)
 
     def todos(self, cfg):
-        return _todos(cfg)
+        return _todos(cfg, self.todo_rules(cfg))
 
     def comment(self, cfg, ticket, text):
         _jira_comment(cfg, ticket, text)

@@ -4,6 +4,8 @@ subclasses `Backend`, sets `name`, and calls `register`; nothing else changes (s
 docs/trackers.md)."""
 import re
 
+TODO_LABEL = re.compile(r"[\w.:/-]+")
+
 
 class TrackerError(Exception):
     pass
@@ -21,6 +23,76 @@ class Backend:
     def validate(self, problems, section):
         """Check and complete the `tracker:` answers of a new or edited project (in place);
         add one text per problem."""
+
+    # --- which tasks are "waiting" (tracker.todo) ---------------------------------------
+    # A task waits if it matches ANY enabled rule: assigned to me, or carrying one of the labels.
+    # No `todo:` block means: assigned, or labeled `<prefix>:todo`.
+    filter_keys = ("assigned", "labels")      # the keys of `tracker.todo` this tracker understands
+
+    def todo_rules(self, cfg):
+        asked = (cfg.get("tracker") or {}).get("todo") or {}
+        prefix = (cfg.get("prefixes") or {}).get("label", "")
+        labels = asked["labels"] if "labels" in asked else [f"{prefix}:todo" if prefix else "todo"]
+        return {"assigned": asked.get("assigned", True), "labels": list(labels or []),
+                "query": asked.get("query") or ""}
+
+    def validate_todo(self, problems, section):
+        """Check `tracker.todo` of new or edited answers and normalise it (in place)."""
+        if "todo" not in section or section["todo"] is None:
+            section.pop("todo", None)
+            return
+        asked = section["todo"]
+        if not self.filter_keys:
+            problems.append(f"tracker.todo: not available for {self.name} tasks")
+            return
+        if not isinstance(asked, dict):
+            problems.append("tracker.todo: expected assigned / labels")
+            return
+        out = {}
+        for key in asked:
+            if key not in self.filter_keys:
+                problems.append(f"tracker.todo.{key}: not one of {', '.join(self.filter_keys)}")
+        if "assigned" in asked:
+            value = asked["assigned"]
+            word = str(value).strip().lower()
+            if isinstance(value, bool):
+                out["assigned"] = value
+            elif word in ("yes", "true", "on", "1", "no", "false", "off", "0"):
+                out["assigned"] = word in ("yes", "true", "on", "1")
+            else:
+                problems.append(f"tracker.todo.assigned: {value!r} is not yes or no")
+        if "labels" in asked:
+            labels = asked["labels"]
+            labels = [labels] if isinstance(labels, str) else labels
+            if not isinstance(labels, list) or not all(isinstance(l, str) and TODO_LABEL.fullmatch(l.strip())
+                                                       for l in labels):
+                problems.append("tracker.todo.labels: a label or a list of labels (letters, digits, . : / _ -)")
+            else:
+                out["labels"] = [l.strip() for l in labels]
+        if "query" in asked:
+            if not isinstance(asked["query"], str) or not asked["query"].strip():
+                problems.append("tracker.todo.query: expected text")
+            else:
+                out["query"] = asked["query"].strip()
+        # an unset rule keeps its default (assigned: yes, the default label), so only an
+        # explicit "assigned: no" together with no labels leaves nothing
+        if not problems and not (out.get("assigned", True) or out.get("labels", ["default"]) or out.get("query")):
+            problems.append("tracker.todo: turn on at least one rule (assigned, or a label)")
+        if out:
+            section["todo"] = out
+        else:
+            section.pop("todo")
+
+    def todo_rule_text(self, cfg, where=""):
+        """The rule in words, for the empty To do column."""
+        rules = self.todo_rules(cfg)
+        if rules["query"]:
+            return f"nothing matches your query: {rules['query']}"
+        parts = (["assigned to you"] if rules["assigned"] else []) + (
+            ["labeled " + " or ".join(rules["labels"])] if rules["labels"] else [])
+        return f"no open {self.task_word}{where} " + " or ".join(parts)
+
+    task_word = "issues"
 
     def task(self, cfg, ticket):
         """The task as {summary, status, assigned_to_me, assignee, markdown}."""

@@ -367,6 +367,10 @@ async function openSettings(name) {
   add("tracker.type", choice(["local", "github", "gitlab", "jira"], data.tracker.type), "tracker");
   add("tracker.repo", el("input", {value: data.tracker.repo || "", placeholder: "owner/name (github, gitlab)"}), "tracker repository");
   add("tracker.project", el("input", {value: data.tracker.project || "", placeholder: "KEY (jira)"}), "jira project key");
+  const todo = data.tracker.todo || {};
+  add("tracker.todo.assigned", el("input", {type: "checkbox", checked: todo.assigned !== false, style: "width:auto"}), "waiting tasks: those assigned to me");
+  add("tracker.todo.labels", el("input", {value: (todo.labels || []).join(", "), placeholder: "default: <label prefix>:todo"}), "waiting tasks: or carrying one of these labels (comma separated)");
+  add("tracker.todo.query", el("input", {value: todo.query || "", placeholder: "JQL, replaces the two above"}), "jira: waiting tasks by your own query");
   add("ci.type", choice(["none", "github-actions", "gitlab-ci", "zuul"], data.ci.type), "CI");
   add("ci.api", el("input", {value: data.ci.api || ""}), "Zuul API URL");
   add("ci.tenant", el("input", {value: data.ci.tenant || ""}), "Zuul tenant");
@@ -384,6 +388,16 @@ function settingsChanges() {
   if (changes.ci.type === "zuul") { changes.ci.api = get("ci.api"); changes.ci.tenant = get("ci.tenant"); }
   if (["github", "gitlab"].includes(changes.tracker.type)) changes.tracker.repo = get("tracker.repo");
   if (changes.tracker.type === "jira") changes.tracker.project = get("tracker.project");
+  if (changes.tracker.type !== "local") {
+    // send the filter when there already is one, or when the owner changed it from the default
+    const before = editing.data.tracker.todo, assigned = get("tracker.todo.assigned"), query = get("tracker.todo.query").trim();
+    const labels = get("tracker.todo.labels").split(",").map(s => s.trim()).filter(Boolean);
+    if (before || !assigned || labels.length || query) {
+      const todo = {assigned, labels};
+      if (changes.tracker.type === "jira" && query) todo.query = query;
+      changes.tracker.todo = todo;
+    }
+  }
   return changes;
 }
 $("settings").onsubmit = async ev => {
