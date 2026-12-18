@@ -32,6 +32,18 @@ def test_happy_no_browser_dialog_is_used_for_messages():
     assert 'id="overlay"' in hub.PAGE and 'id="s-tabs"' in hub.PAGE and "<details" not in hub.PAGE
 
 
+def test_happy_the_board_cards_say_who_holds_the_task_and_the_hub_lists_the_policy():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location("board2", Path(__file__).resolve().parents[2] / "dashboard" / "server.py")
+    board = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(board)
+    assert board.PAGE.count("assigneeHtml(") == 3        # its definition, the todo card, the job card
+    assert "assigned to ${esc(who)}" in board.PAGE
+    assert "tracker_assign:" in hub.PAGE
+
+
+
 @pytest.mark.skipif(shutil.which("node") is None, reason="no node to run the page script")
 def test_happy_the_yes_no_modal_answers_yes_no_escape_and_outside(tmp_path):
     from pathlib import Path

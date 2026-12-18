@@ -137,7 +137,7 @@ def _read_env(path):
 
 
 def _search(url, user, password, jql, matched):
-    body = json.dumps({"jql": jql, "maxResults": 50, "fields": ["summary", "status", "project", "labels"]},
+    body = json.dumps({"jql": jql, "maxResults": 50, "fields": ["summary", "status", "project", "labels", "assignee"]},
                       separators=(",", ":"))
     p = proc.run(["curl", "-sf", "--max-time", "30", "-u", f"{user}:{password}", "-X", "POST",
                   "-H", "Content-Type: application/json", "-d", body, f"{url}/rest/api/3/search/jql"])
@@ -149,7 +149,9 @@ def _search(url, user, password, jql, matched):
         raise FactoryError(f"jira-todos: Jira query failed: {jql}")
     return [{"ticket": i["key"], "summary": i["fields"].get("summary"),
              "project": ((i["fields"].get("project") or {}).get("key") or ""),
-             "status": ((i["fields"].get("status") or {}).get("name") or ""), "matched": matched}
+             "status": ((i["fields"].get("status") or {}).get("name") or ""), "matched": matched,
+             "assignee": ((i["fields"].get("assignee") or {}).get("displayName") or ""),
+             "mine": matched == "assigned"}
             for i in issues]
 
 
@@ -215,6 +217,14 @@ class Jira(Backend):
 
     def transition(self, cfg, ticket, status):
         _jira_transition(cfg, ticket, status)
+
+    def assign_to_me(self, cfg, ticket):
+        me = _get(cfg, "/rest/api/2/myself")
+        # Jira Cloud names a user by accountId, Server and Data Center by name
+        who = {"accountId": me["accountId"]} if me.get("accountId") else {"name": me.get("name") or me.get("key")}
+        if not any(who.values()):
+            raise TrackerError("could not find your Jira user")
+        _call(cfg, "PUT", f"/rest/api/2/issue/{ticket}/assignee", who)
 
     def set_points(self, cfg, ticket, points):
         field = _points_field(cfg)

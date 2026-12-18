@@ -114,6 +114,10 @@ class Backend:
     def transition(self, cfg, ticket, status):
         """Trackers with no workflow states do nothing."""
 
+    def assign_to_me(self, cfg, ticket):
+        """Make the owner the task's only assignee (replaces whoever had it)."""
+        raise TrackerError(f"{self.name} tasks cannot be assigned from here")
+
     def set_points(self, cfg, ticket, points):
         raise TrackerError("this tracker has no story points field")
 
