@@ -157,7 +157,17 @@ Nothing is rewritten for you; this has been checked for the adoption step only.
   | `claude` | Claude Code | its login on this machine, or a config folder |
   | `opencode` | opencode | needs a model, `provider/model` |
   | `codex` | Codex CLI | its own sandbox enforces read-only / workspace-only writes; its config is not read |
-  | `agy` | Antigravity CLI | can be named but is **refused for every stage** until it can be restricted (#47) |
+  | `agy` | Antigravity CLI | can be named but is **refused for every stage** until it can be restricted (#47, see below) |
+
+  **Why `agy` is refused** (checked by hand with `agy` in print mode, 2026): none of its switches
+  enforces a limit the factory could rely on. `--settings '{"permissions":{"deny":[...]}}'` was ignored
+  (it still created a file); `--mode plan` writes its plan outside the work folder and relies on the
+  model keeping to it; `--sandbox` restricts only the *shell* (a write to the home folder failed there,
+  while a write to a sibling folder in the temp directory worked), and the file tool is not covered
+  (it created a file in the home folder under `--sandbox`). The factory only lets an agent run when
+  the agent's own tool enforces the stage's permissions (read-only for the spec, writes only in the
+  work folder for the build), so `agy` stays refused until it offers that, or the whole run is put in
+  an operating-system sandbox (#13).
 
   Choose it when you make the project (the form's *Agent* box, or the interview's question): that
   makes a profile named after the agent, or reuses the one that exists, and sets it as the project's
