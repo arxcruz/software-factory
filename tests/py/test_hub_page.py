@@ -29,3 +29,4 @@ def test_happy_the_form_carries_the_unattended_choice_and_defaults_to_off():
 
 def test_happy_no_browser_dialog_is_used_for_messages():
     assert "alert(" not in hub.PAGE
+    assert 'id="overlay"' in hub.PAGE and 'id="s-tabs"' in hub.PAGE and "<details" not in hub.PAGE
