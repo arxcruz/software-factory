@@ -59,9 +59,9 @@ def test_happy_the_create_form_carries_fork_and_upstream_into_the_answers():
 
 
 def test_happy_the_board_cards_say_who_holds_the_task_and_the_hub_lists_the_policy():
-    legacy = (BOARD / "legacy.js").read_text()
-    assert legacy.count("assigneeHtml(") == 3        # its definition, the todo card, the job card
-    assert "assigned to ${esc(who)}" in legacy
+    card = (BOARD / "components" / "Card.mjs").read_text()
+    assert card.count("<${Assignee}") == 2           # the job card and the todo card
+    assert "assigned to ${a.who}" in card
     assert "tracker_assign:" in (hub.PAGE_DIR / "settings.mjs").read_text()
 
 

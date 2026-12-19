@@ -45,90 +45,13 @@ const {flash, showError, notify, askNotifications} = window.board;
 // Used for external data like Zuul job names.
 const jsq = s => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 
-let openCard = null;
 let JOBS_BY_TICKET = {};
 let DECISIONS = [];
 let TODO_RULE = "";
 let TODO_TICKETS = [];   // Jira tickets waiting to be picked up
-let JIRA_TODO = new Set();
-
-// who holds the task, for the card: "assigned to you", "assigned to Ana", "assigned to nobody"
-function assigneeHtml(name, mine) {
-  const who = mine ? "you" : (name && name !== "you" ? name : (name === "you" ? "you" : "nobody"));
-  return `<div class="meta assignee${who === "you" ? "" : " warn"}">assigned to ${esc(who)}</div>`;
-}
-
-function jiraCardHtml(t) {
-  return `<div class="card" draggable="true" data-ticket="${esc(t.ticket)}"
-       data-jira="1" id="jira-${esc(t.ticket)}">
-    <div><a class="ticket" href="${jiraUrl(t.ticket)}" target="_blank" rel="noopener"
-           onclick="event.stopPropagation()">${esc(t.ticket)}</a>
-      <span class="pill muted">todo</span></div>
-    ${t.summary ? `<div class="sum">${esc(t.summary)}</div>` : ""}
-    <div class="meta">${esc(t.project || "")}${t.status ? " · " + esc(t.status) : ""}</div>
-    ${assigneeHtml(t.assignee, t.mine)}
-    <div class="badges"><span class="badge">${esc(t.matched || "assigned")}</span></div>
-    <div><button class="chk-btn" title="Investigate before speccing"
-            onclick="event.stopPropagation(); researchTask('${jsq(t.ticket)}')">research</button>
-      <button class="chk-btn" title="Fetch the task and write its spec"
-            onclick="event.stopPropagation(); startTodo('${jsq(t.ticket)}')">start</button></div>
-  </div>`;
-}
 
 function decisionsFor(ticket) {
   return (DECISIONS || []).filter(d => d.ticket === ticket);
-}
-
-function columnOf(j) {
-  const s = j.state || {};
-  if (s.repos?.some(r => ["ci-failed", "checks-failed"].includes(r.status))) return "failed";
-  for (const [key, , phases] of COLS) {
-    if (phases.includes(s.phase)) return key;
-  }
-  // "Needs me" column removed — unknown phases stay visible
-  // in In progress rather than vanishing with their column.
-  return "progress";
-}
-
-const PHASE_COLOR = {
-  "fetch": "p-blue", "scoping": "p-blue", "spec": "p-blue",
-  "build": "p-teal", "gate": "warn", "review": "p-purple",
-  "submitted": "p-cyan", "ci-checking": "p-cyan",
-  "changes-requested": "p-orange", "needs-refinement": "warn",
-  "needs-human": "crit", "done": "ok",
-};
-
-function pill(p) {
-  return `<span class="pill ${PHASE_COLOR[p] || "muted"}">${esc(p)}</span>`;
-}
-
-function cardBadges(j) {
-  const s = j.state || {};
-  const b = [];
-  for (const r of (s.repos || [])) {
-    if (r.status === "ci-failed") b.push(`<span class="badge crit">CI ✗ ${esc(r.name)}</span>`);
-    else if (r.mr?.web_url || r.mr?.url) b.push(`<span class="badge">MR ${esc(r.name)}</span>`);
-    else b.push(`<span class="badge">${esc(r.name)}</span>`);
-    // buildset green but non-voting jobs failed/skipped.
-    if (r.validation_incomplete)
-      b.push(`<span class="badge crit">validation incomplete</span>`);
-  }
-  if (j.questions?.length && s.phase === "needs-refinement")
-    b.push(`<span class="badge">${j.questions.length} questions</span>`);
-  if (j.reports) b.push(`<span class="badge ok">triage ✓</span>`);
-  if (j.rca?.some(r => r.has_report))
-    b.push(`<span class="badge ok">RCA ✓</span>`);
-  if (s.phase === "needs-refinement" || j.research_available)
-    b.push(j.research_available
-      ? `<span class="badge ok">research ✓</span>`
-      : `<span class="badge">no research yet</span>`);
-  const pend = decisionsFor(j.ticket).filter(d => d.status === "pending").length;
-  if (pend) b.push(`<span class="badge crit">${pend} approval${pend > 1 ? "s" : ""}?</span>`);
-  // a spec awaiting the owner's verdict is labeled explicitly.
-  if (s.phase === "spec" &&
-      decisionsFor(j.ticket).some(d => d.action === "spec:approve" && d.status === "pending"))
-    b.push(`<span class="badge crit">spec approval?</span>`);
-  return b.join("");
 }
 
 let TASK_URL = "";
@@ -912,88 +835,10 @@ async function requestCheckAll() {
   else showError((await r.text()) || "check-all request failed");
 }
 
+// the columns and cards are components (board/components/Board.mjs): hand them what the poll brought
 function render(jobs) {
   JOBS_BY_TICKET = Object.fromEntries(jobs.map(j => [j.ticket, j]));
-  JIRA_TODO = new Set(TODO_TICKETS.map(t => t.ticket));
-  const board = document.getElementById("board");
-  const byCol = {};
-  for (const j of jobs) (byCol[columnOf(j)] ??= []).push(j);
-  board.innerHTML = COLS.map(([key, title]) => {
-    const jobCards = (byCol[key] || []);
-    const extra = (key === "todo") ? TODO_TICKETS.map(jiraCardHtml).join("") : "";
-    const count = jobCards.length + ((key === "todo") ? TODO_TICKETS.length : 0);
-    const droppable = ["failed", "jira-refine"].includes(key) ? "" : ' draggable="true" data-col="' + key + '"';
-    return `<div class="col"${droppable} id="col-${key}">
-      <div class="colhead"><span class="t">${title}</span><span class="c">${count}</span></div>
-      ${jobCards.length ? jobCards.map(j => {
-        const att = columnOf(j) === "failed" || ["needs-human", "changes-requested"].includes(j.state?.phase);
-        return `<div class="card ${att ? "attention" : ""} ${openCard === j.ticket ? "open" : ""}"
-             draggable="true" data-ticket="${esc(j.ticket)}" id="card-${esc(j.ticket)}">
-          <div><a class="ticket" href="${jiraUrl(j.ticket)}" target="_blank" rel="noopener"
-                 onclick="event.stopPropagation()">${esc(j.ticket)}</a> ${pill(j.state?.phase || "?")}
-            <button class="chk-btn" title="Check this job's merge requests and CI"
-                    onclick="event.stopPropagation(); requestCheck('${jsq(j.ticket)}')">check</button>
-            ${["fetch", "scoping", "spec", "needs-refinement", "build", "review", "needs-human"].includes(j.state?.phase)
-              && !j.running && !(j.state?.repos || []).some(r => r.mr)
-              ? `<button class="chk-btn" title="Investigate before speccing"
-                   onclick="event.stopPropagation(); researchTask('${jsq(j.ticket)}')">research</button>
-                 <button class="chk-btn" title="Start or resume headless work on this ticket"
-                   onclick="event.stopPropagation(); startWork('${jsq(j.ticket)}')">start</button>` : ""}
-            <button class="chk-btn out-btn" title="Talk to the agent and read what it did"
-                    onclick="event.stopPropagation(); viewOutput('${jsq(j.ticket)}')">chat</button></div>
-          ${j.summary ? `<div class="sum">${esc(j.summary)}</div>` : ""}
-          <div class="meta">${esc((j.state?.repos || []).map(r => r.name).join(", ") || "—")}</div>
-          ${j.assigned === undefined ? "" : assigneeHtml(j.assignee, j.assigned)}
-          ${j.running ? progressHtml(j) : ""}
-          <div class="badges">${cardBadges(j)}</div>
-          <div class="detail">${detailHtml(j)}</div>
-        </div>`;
-      }).join("") : ""}${extra || (count ? "" : `<div class="empty">empty${key === "todo" && TODO_RULE ? " &mdash; " + esc(TODO_RULE) : ""}</div>`)}
-    </div>`;
-  }).join("");
-  wire();
-}
-
-function wire() {
-  document.querySelectorAll(".card").forEach(c => {
-    c.addEventListener("click", e => {
-      if (e.target.closest("textarea, button, a")) return;
-      const t = c.dataset.ticket;
-      openCard = openCard === t ? null : t;
-      document.querySelectorAll(".card").forEach(x => x.classList.remove("open"));
-      if (openCard) c.classList.add("open");
-    });
-    c.addEventListener("dragstart", e => {
-      e.dataTransfer.setData("text/plain", c.dataset.ticket);
-      c.classList.add("dragging");
-    });
-    c.addEventListener("dragend", () => c.classList.remove("dragging"));
-  });
-  document.querySelectorAll(".col[draggable]").forEach(col => {
-    col.addEventListener("dragover", e => { e.preventDefault(); col.classList.add("dragover"); });
-    col.addEventListener("dragleave", () => col.classList.remove("dragover"));
-    col.addEventListener("drop", async e => {
-      e.preventDefault(); col.classList.remove("dragover");
-      const ticket = e.dataTransfer.getData("text/plain");
-      const target = col.dataset.col;
-      // dropping a waiting task's card starts the job instead of
-      // moving a phase — it has no job to move yet.
-      // A ticket that gained a job since the last poll is a regular card.
-      if (JIRA_TODO.has(ticket) && !JOBS_BY_TICKET[ticket]) {
-        const r = await fetch("/api/jira-start/" + ticket, {method: "POST"});
-        if (r.ok) refresh(); else showError((await r.text()) || "start failed");
-        return;
-      }
-      const phase = {todo: "spec", progress: "build", review: "review",
-                     pending: "submitted", done: "done"}[target];
-      if (!phase) return;
-      const r = await fetch("/api/phase/" + ticket, {
-        method: "POST", headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({phase})
-      });
-      if (r.ok) refresh(); else showError((await r.text()) || "phase change failed");
-    });
-  });
+  window.board.state({cols: COLS, jobs, todos: TODO_TICKETS, decisions: DECISIONS, taskUrl: TASK_URL, todoRule: TODO_RULE});
 }
 
 async function saveAnswers(ticket) {
@@ -1021,15 +866,6 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal()
 let RUNNING = new Set(), lastPoll = 0, OUTPUT_OPEN = null;
 
 const lastStep = j => (j.events || []).slice(-1)[0] || {};
-const elapsed = (ts, now) => {
-  const s = Math.max(0, Math.floor((now - Date.parse(ts)) / 1000)) || 0;
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
-};
-function progressHtml(j) {
-  const step = lastStep(j);
-  return `<div class="progress"><span class="spin"></span><span>${esc(step.text || "running")} ` +
-    `<span class="elapsed" data-since="${esc(step.ts || "")}">${elapsed(step.ts, Date.now())}</span></span></div>`;
-}
 // Jobs that were running at the last poll and are not any more.
 function finishedNotices(before, jobs, decisions) {
   const quiet = j => (lastStep(j).text || "").startsWith("check: nothing new");
@@ -1042,7 +878,6 @@ const typing = () => [...document.querySelectorAll("#board textarea")].some(
   t => t === document.activeElement || t.value);
 function tick() {
   const now = Date.now();
-  document.querySelectorAll(".elapsed").forEach(e => { e.textContent = elapsed(e.dataset.since, now); });
   if (now - lastPoll >= (RUNNING.size ? 3000 : 15000)) refresh();
 }
 

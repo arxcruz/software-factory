@@ -59,7 +59,12 @@ export class Element extends Node {
   get value() { return this._value; }   set value(v) { this._value = v == null ? "" : String(v); }
   get checked() { return this._checked; } set checked(v) { this._checked = !!v; }
   get selected() { return this._selected || false; } set selected(v) { this._selected = !!v; }
-  get innerHTML() { return ""; } set innerHTML(v) { this.textContent = ""; }
+  get innerHTML() { return this._html || ""; } set innerHTML(v) { this._html = String(v); this.textContent = ""; }
+  get classList() {
+    const el = this, list = () => (el.attrs.class || "").split(/\s+/).filter(Boolean);
+    return {add: c => el.attrs.class = [...new Set([...list(), c])].join(" "), remove: c => el.attrs.class = list().filter(x => x !== c).join(" "), contains: c => list().includes(c)};
+  }
+  closest(sel) { for (let n = this; n && n.nodeType === ELEMENT; n = n.parentNode) if (n.matches(sel)) return n; return null; }
   focus() { this.ownerDocument.activeElement = this; }
   click() { this.dispatchEvent(new Event("click", {bubbles: true})); }
   // one compound selector: tag#id.class[attr="v"]:not(compound), several separated by commas
