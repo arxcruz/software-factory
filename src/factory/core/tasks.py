@@ -23,6 +23,16 @@ def todos():
         raise FactoryError(f"todos: {e}")
 
 
+def backlog(exclude):
+    """The Backlog's tasks, or [] when the project has none."""
+    from factory import tracker
+    cfg = config.load()
+    try:
+        return tracker.backlog(cfg, exclude)
+    except (tracker.TrackerError, subprocess.TimeoutExpired) as e:
+        raise FactoryError(f"backlog: {e}")
+
+
 def save(records, out):
     """Write the list as the board's cache file, atomically."""
     write_json(out, records, indent=None)

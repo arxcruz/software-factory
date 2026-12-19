@@ -136,8 +136,8 @@ def _read_env(path):
     return values
 
 
-def _search(url, user, password, jql, matched):
-    body = json.dumps({"jql": jql, "maxResults": 50, "fields": ["summary", "status", "project", "labels", "assignee"]},
+def _search(url, user, password, jql, matched, limit=50, me=""):
+    body = json.dumps({"jql": jql, "maxResults": limit, "fields": ["summary", "status", "project", "labels", "assignee"]},
                       separators=(",", ":"))
     p = proc.run(["curl", "-sf", "--max-time", "30", "-u", f"{user}:{password}", "-X", "POST",
                   "-H", "Content-Type: application/json", "-d", body, f"{url}/rest/api/3/search/jql"])
@@ -151,11 +151,12 @@ def _search(url, user, password, jql, matched):
              "project": ((i["fields"].get("project") or {}).get("key") or ""),
              "status": ((i["fields"].get("status") or {}).get("name") or ""), "matched": matched,
              "assignee": ((i["fields"].get("assignee") or {}).get("displayName") or ""),
-             "mine": matched == "assigned"}
+             "mine": matched == "assigned" or (bool(me) and ((i["fields"].get("assignee") or {}).get("displayName") or "") == me)}
             for i in issues]
 
 
-def _todos(cfg, rules):
+def _connect(cfg):
+    """(url, user, password) once Jira has said the credentials work."""
     creds = (cfg.get("tracker") or {}).get("credentials") or "~/.config/software-factory/jira.env"
     path = Path(os.path.expanduser(os.environ.get("JIRA_ENV_FILE") or creds))
     if not path.is_file():
@@ -171,6 +172,11 @@ def _todos(cfg, rules):
     if p.stdout.strip() != "200":
         raise FactoryError(f"jira-todos: Jira authentication failed (HTTP {p.stdout.strip()}) — "
                            f"check JIRA_USERNAME/JIRA_PASSWORD in {path}")
+    return url, user, password
+
+
+def _todos(cfg, rules):
+    url, user, password = _connect(cfg)
     if rules["query"]:
         found = _search(url, user, password, rules["query"], "query")
     else:
@@ -187,9 +193,26 @@ def _todos(cfg, rules):
     return result
 
 
+def _backlog(cfg, rules, exclude):
+    url, user, password = _connect(cfg)
+    project = (cfg.get("tracker") or {}).get("project") or ""
+    jql = f'project = "{project}" AND resolution = Unresolved'
+    if rules["labels"]:
+        jql += " AND labels in (" + ", ".join(f'"{l}"' for l in rules["labels"]) + ")"
+    jql += " ORDER BY created DESC"
+    who = proc.run(["curl", "-sf", "--max-time", "30", "-u", f"{user}:{password}", f"{url}/rest/api/3/myself"])
+    try:
+        me = json.loads(who.stdout).get("displayName") or ""
+    except ValueError:
+        me = ""
+    found = _search(url, user, password, jql, "backlog", limit=min(100, rules["limit"] + len(exclude)), me=me)
+    return [r for r in found if r["ticket"] not in exclude][:rules["limit"]]
+
+
 @register
 class Jira(Backend):
     name = "jira"
+    backlog_supported = True
     id_pattern = r"[A-Z][A-Z0-9]*-[0-9]+"
     filter_keys = ("assigned", "labels", "query")     # `query` is your own JQL, replacing the other two
     task_word = "tickets"
@@ -205,6 +228,9 @@ class Jira(Backend):
 
     def todos(self, cfg):
         return _todos(cfg, self.todo_rules(cfg))
+
+    def backlog(self, cfg, exclude):
+        return _backlog(cfg, self.backlog_rules(cfg), exclude)
 
     def comment(self, cfg, ticket, text):
         _jira_comment(cfg, ticket, text)

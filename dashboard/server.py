@@ -100,6 +100,8 @@ CHECK_TIMEOUT = int(os.environ.get("DASHBOARD_CHECK_TIMEOUT", 600))
 TODOS_CACHE = Path(os.environ.get("TODOS_CACHE") or os.environ.get("JIRA_TODOS_CACHE")
                    or str(JOBS_DIR / ".todos.json"))
 _OLD_TODOS_CACHE = JOBS_DIR / ".jira-todos.json"
+# the Backlog (open tasks that are not waiting), read from the tracker on refresh like the waiting tasks
+BACKLOG_CACHE = Path(os.environ.get("BACKLOG_CACHE") or str(JOBS_DIR / ".backlog.json"))
 def task_settings():
     try:
         return config.load()
@@ -187,6 +189,18 @@ def load_todo_tickets(job_tickets):
         out.append(t)
     return out
 
+
+
+def load_backlog(taken):
+    """The Backlog from the cache file written on refresh; never asks the tracker. Leaves out the tasks in
+    `taken` (waiting, or with a job), which may have changed since the file was written."""
+    try:
+        found = json.loads(BACKLOG_CACHE.read_text())
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(found, list):
+        return []
+    return [t for t in found if isinstance(t, dict) and t.get("ticket") and t["ticket"] not in taken]
 
 
 def rca_builds(rca_dir):
@@ -606,7 +620,21 @@ def _run_checks():
     except Exception as e:
         print(f"waiting-tasks refresh failed: {e}", file=sys.stderr)
         errors.append(f"waiting tasks: {e}")
+    else:
+        _refresh_backlog({t["ticket"] for t in found} | {j["ticket"] for j in load_jobs()}, errors)
     return {"checked": checked, "waiting": waiting, "errors": errors}
+
+
+def _refresh_backlog(taken, errors):
+    """Read the Backlog when the project has one (the old file stays when the tracker does not answer)."""
+    if not tracker.backlog_enabled(task_settings()):
+        BACKLOG_CACHE.unlink(missing_ok=True)
+        return
+    try:
+        task_cache.save(task_cache.backlog(taken), BACKLOG_CACHE)
+    except Exception as e:                      # FactoryError, or a tracker that answers nonsense
+        print(f"backlog refresh failed: {e}", file=sys.stderr)
+        errors.append(f"backlog: {e}")
 
 
 def todo_rule(cfg=None):
@@ -777,6 +805,9 @@ class Handler(BaseHTTPRequestHandler):
                                  {j["ticket"] for j in jobs}),
                              "task_url": tracker.url_template(task_settings()),
                              "todo_rule": todo_rule(),
+                             "backlog_enabled": tracker.backlog_enabled(task_settings()),
+                             "backlog_tickets": load_backlog({j["ticket"] for j in jobs}
+                                                             | {t["ticket"] for t in load_todo_tickets({})}),
                              "refresh": dict(LAST_REFRESH),
                              "profiles": project_profiles(),
                              "now": datetime.now(timezone.utc).isoformat()})

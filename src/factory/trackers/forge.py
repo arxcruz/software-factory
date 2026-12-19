@@ -10,6 +10,9 @@ from factory.trackers.base import Backend, TrackerError, register
 class Forge(Backend):
     """What GitHub and GitLab issues share; each subclass fills in the differences."""
 
+    backlog_supported = True
+    BACKLOG_PAGES = 5            # pages of 100 read at most while filling the limit
+
     tool = ""            # command line client
     default_host = ""
 
@@ -86,6 +89,37 @@ class Forge(Backend):
                 record["mine"] = me in record.pop("people")
         return list(found.values())
 
+    def backlog(self, cfg, exclude):
+        host, repo = self.repo(cfg)
+        rules = self.backlog_rules(cfg)
+        # a forge's label filter means "has ALL of these", so each label is its own query and the answers are
+        # merged: the newest N of the union are among the newest N of each query
+        found = {}
+        for label in rules["labels"] or [None]:
+            kept = 0
+            for page in range(1, self.BACKLOG_PAGES + 1):
+                issues = self.api(cfg, self.backlog_path(repo, label, page)) or []
+                for issue in issues:
+                    if "pull_request" in issue:
+                        continue                              # github lists pull requests as issues
+                    number = issue.get("number") or issue.get("iid")
+                    if f"issue-{number}" in exclude or number in found:
+                        continue
+                    found[number] = issue
+                    kept += 1
+                if kept >= rules["limit"] or len(issues) < 100:
+                    break
+        newest = sorted(found.values(), key=lambda i: i.get("created_at") or "", reverse=True)[:rules["limit"]]
+        me = self.me(cfg) if newest else None
+        out = []
+        for issue in newest:
+            people = self.names_of(issue)
+            number = issue.get("number") or issue.get("iid")
+            out.append({"ticket": f"issue-{number}", "summary": issue.get("title", ""), "project": repo,
+                        "status": issue.get("state", ""), "matched": "backlog", "assignee": ", ".join(people),
+                        "mine": me in people})
+        return out
+
     def url_template(self, cfg):
         host, repo = self.repo(cfg)
         return f"https://{host}/{repo}/{self.web_issues}/{{n}}"
@@ -103,6 +137,10 @@ class GitHub(Forge):
 
     def list_path(self, repo, key, value):
         return f"repos/{repo}/issues?state=open&per_page=50&{key}={quote(value)}"
+
+    def backlog_path(self, repo, label, page):
+        return (f"repos/{repo}/issues?state=open&sort=created&direction=desc&per_page=100&page={page}"
+                + (f"&labels={quote(label)}" if label else ""))
 
     def task(self, cfg, ticket):
         path = self.issue_path(cfg, ticket)
@@ -139,6 +177,10 @@ class GitLab(Forge):
         key = "assignee_username" if key == "assignee" else key
         return (f"projects/{quote(repo, safe='')}/issues?state=opened&per_page=50"
                 f"&{key}={quote(value)}")
+
+    def backlog_path(self, repo, label, page):
+        return (f"projects/{quote(repo, safe='')}/issues?state=opened&order_by=created_at&sort=desc&per_page=100&page={page}"
+                + (f"&labels={quote(label)}" if label else ""))
 
     def task(self, cfg, ticket):
         path = self.issue_path(cfg, ticket)

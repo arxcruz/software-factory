@@ -27,6 +27,11 @@ tracker:
   #   assigned: true
   #   labels: [factory:todo]
   #   query: project = PROJ AND sprint in openSprints()   # jira only: your own JQL, replaces both
+  # The Backlog column: the newest open tasks that are not waiting for you (not for local). Off by default.
+  # backlog:
+  #   enabled: true
+  #   labels: []        # empty: every open task. Otherwise only tasks carrying ANY of these labels
+  #   limit: 20         # 1 to 100, newest first, counted after the labels and after leaving out the waiting ones
   # github / gitlab issues (jobs are named issue-<number>; gh / glab login):
   #   repo: team/app
   #   host: github.com

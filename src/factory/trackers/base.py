@@ -94,6 +94,69 @@ class Backend:
 
     task_word = "issues"
 
+    # --- the Backlog: open tasks that are not waiting (tracker.backlog) ------------------
+    # Off by default. `labels` empty means no filter: every open task. `limit` keeps the newest N, counted
+    # after the label rule and after leaving out the tasks that already wait or have a job.
+    backlog_supported = False
+    backlog_keys = ("enabled", "labels", "limit")
+    BACKLOG_LIMIT = 20          # the default
+    BACKLOG_MAX = 100
+
+    def backlog_rules(self, cfg):
+        asked = (cfg.get("tracker") or {}).get("backlog") or {}
+        return {"enabled": bool(asked.get("enabled", False)) and self.backlog_supported,
+                "labels": list(asked.get("labels") or []), "limit": int(asked.get("limit") or self.BACKLOG_LIMIT)}
+
+    def validate_backlog(self, problems, section):
+        """Check `tracker.backlog` of new or edited answers and normalise it (in place)."""
+        if "backlog" not in section or section["backlog"] is None:
+            section.pop("backlog", None)
+            return
+        asked = section["backlog"]
+        if not self.backlog_supported:
+            problems.append(f"tracker.backlog: not available for {self.name} tasks")
+            return
+        if not isinstance(asked, dict):
+            problems.append("tracker.backlog: expected enabled / labels / limit")
+            return
+        out = {}
+        for key in asked:
+            if key not in self.backlog_keys:
+                problems.append(f"tracker.backlog.{key}: not one of {', '.join(self.backlog_keys)}")
+        if "enabled" in asked:
+            value = asked["enabled"]
+            word = str(value).strip().lower()
+            if isinstance(value, bool):
+                out["enabled"] = value
+            elif word in ("yes", "true", "on", "1", "no", "false", "off", "0"):
+                out["enabled"] = word in ("yes", "true", "on", "1")
+            else:
+                problems.append(f"tracker.backlog.enabled: {value!r} is not yes or no")
+        if "labels" in asked:
+            labels = asked["labels"]
+            labels = [labels] if isinstance(labels, str) else labels
+            if not isinstance(labels, list) or not all(isinstance(l, str) and TODO_LABEL.fullmatch(l.strip()) for l in labels):
+                problems.append("tracker.backlog.labels: a label or a list of labels (letters, digits, . : / _ -); empty for every open task")
+            else:
+                out["labels"] = [l.strip() for l in labels]
+        if "limit" in asked:
+            value = asked["limit"]
+            number = int(value) if isinstance(value, int) and not isinstance(value, bool) else (
+                int(value) if isinstance(value, str) and value.strip().isdigit() else None)
+            if number is None or not 1 <= number <= self.BACKLOG_MAX:
+                problems.append(f"tracker.backlog.limit: a whole number from 1 to {self.BACKLOG_MAX}")
+            else:
+                out["limit"] = number
+        if out:
+            section["backlog"] = out
+        else:
+            section.pop("backlog")
+
+    def backlog(self, cfg, exclude):
+        """The newest open tasks that are not in `exclude`, by the `backlog` rules, as the same records
+        `todos()` gives (matched is "backlog"). Only called when the Backlog is on."""
+        raise NotImplementedError
+
     def task(self, cfg, ticket):
         """The task as {summary, status, assigned_to_me, assignee, markdown}."""
         raise NotImplementedError

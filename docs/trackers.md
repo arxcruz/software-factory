@@ -20,6 +20,7 @@ except the places that explain a tracker to the owner (the hub form's fields, th
 | `name`, `id_pattern` | the `tracker.type` value; what a task id looks like (also a safe file name) |
 | `validate(problems, section)` | check and complete the `tracker:` answers of a new or edited project; one text per problem |
 | `task(cfg, id)` | the task as `{summary, status, assigned_to_me, assignee, markdown}` |
+| `backlog(cfg, exclude)` | the Backlog's tasks (same records, `matched` is `backlog`), only for trackers that set `backlog_supported` (github, gitlab, jira); `backlog_rules`, `validate_backlog` in the base class |
 | `todos(cfg)` | waiting tasks, `[{ticket, summary, project, status, matched, assignee, mine}]`, by the `tracker.todo` rules (`todo_rules`, `filter_keys`, `validate_todo`, `todo_rule_text` in the base class) |
 | `comment`, `add_label`, `remove_label` | the only writes (the runner applies the `ask` / `auto` / `never` policy first) |
 | `transition(cfg, id, status)` | move through a workflow; trackers with none do nothing |
@@ -53,6 +54,36 @@ tracker:
 - The board keeps the waiting tasks in `jobs/.todos.json`, written when you refresh. Older projects
   have `jobs/.jira-todos.json` (the file's first name, from when only Jira existed); it is still read
   until the next refresh writes the new file.
+
+## Which issues show in the Backlog
+
+The To do column lists only the tasks that *wait* for you (above). A new issue that nobody holds and that has no
+label is not in it, so you cannot see it on the board. The **Backlog** lists those: the open tasks that are not
+waiting and have no job yet. It is off by default; a project switches it on with a `backlog:` block in `tracker:`:
+
+```yaml
+tracker:
+  type: github
+  repo: team/app
+  backlog:
+    enabled: true            # default false: no block means no Backlog
+    labels: []               # empty = every open task; otherwise tasks carrying ANY of these labels
+    limit: 20                # 1 to 100 (default 20): the newest N
+```
+
+- **No label filter means everything.** `labels: [low-hanging-fruit]` lists only tasks carrying that label; with
+  several labels a task is listed if it carries any of them.
+- **The limit counts what you would see.** The labels are applied first, then the tasks that already wait (To do)
+  or have a job are left out, then the newest `limit` of what remains are kept.
+- **Pull requests never appear** (GitHub lists them as issues; they are skipped).
+- **Local tasks have no backlog**: asking for one is refused with a message.
+- Change it with `factory edit project NAME --set 'tracker.backlog={enabled: true, labels: [ready], limit: 10}'`.
+- How each tracker is asked: GitHub and GitLab read the open issues newest first, 100 at a time, at most 5 pages
+  while filling the limit. Their label filter means "has all of these", so each label is its own query and the answers
+  are merged. Jira runs `project = KEY AND resolution = Unresolved [AND labels in (...)] ORDER BY created DESC`.
+- The board keeps it in `jobs/.backlog.json`, written when you refresh (like `.todos.json`); a refresh that cannot
+  reach the tracker keeps the old file and reports the error. Turning the Backlog off removes the file.
+- `/api/jobs` carries `backlog_enabled` and `backlog_tickets`. (The column itself is the next step, issue #73.)
 
 ## Adding a tracker
 
