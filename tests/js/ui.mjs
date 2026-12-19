@@ -16,6 +16,7 @@ const {Toasts, toasts, flash, showError, notify} = await import("/ui/components/
 const cardsLib = await import("/board/cards.mjs");
 const {Card, TodoCard, Pill} = await import("/board/components/Card.mjs");
 const {Board, boardState, drop, setFilter} = await import("/board/components/Board.mjs");
+const {Modal, modal, show, Title, clampZoom, savedPrefs} = await import("/board/components/Modal.mjs");
 const {Header, header, refreshText, refreshSummary} = await import("/board/components/Header.mjs");
 
 let failures = 0;
@@ -29,6 +30,49 @@ async function t(name, fn) {
 }
 const texts = (root, sel) => root.querySelectorAll(sel).map(n => n.textContent);
 const button = (root, label) => root.querySelectorAll("button").find(b => b.textContent.trim() === label);
+
+// ---- the board's window ----
+await t("the window: hidden until shown; the title links a task and not the project windows; Escape, the close button and a press that starts on the backdrop close it", async root => {
+  const closed = [];
+  localStorage.removeItem("factory.modal");
+  render(html`<${Modal} onClose=${() => closed.push(1)} />`, root); await settle();
+  assert.equal(root.querySelector("#modal").attrs.hidden, "");
+  show({ticket: "T-1", suffix: " — spec", url: "https://x/T-1"}); show({open: true}); await settle();
+  assert.equal(root.querySelector("#modal").attrs.hidden, undefined);
+  assert.equal(root.querySelector("#modal-title a").attrs.href, "https://x/T-1");
+  assert.equal(root.querySelector("#modal-title").textContent, "T-1 — spec");
+  show({ticket: ".project", suffix: "Lessons", url: ""}); await settle();
+  assert.equal(root.querySelector("#modal-title a"), null); assert.equal(root.querySelector("#modal-title").textContent, "Lessons");
+  show({ticket: ".project", suffix: ""}); await settle(); assert.equal(root.querySelector("#modal-title").textContent, "project chat");
+  show({ticket: "T-2", suffix: "", url: ""}); await settle(); assert.equal(root.querySelector("#modal-title").textContent, "T-2");   // no link to give: plain text
+  document.dispatchEvent(new Event("keydown", {key: "Escape", bubbles: true})); await settle(); assert.equal(closed.length, 1);
+  await click(button(root, "close")); assert.equal(closed.length, 2);
+  const backdrop = root.querySelector("#modal"), card = root.querySelector(".modal-card");
+  backdrop.dispatchEvent(new Event("mousedown", {bubbles: true})); backdrop.dispatchEvent(new Event("click", {bubbles: true})); await settle(); assert.equal(closed.length, 3);
+  card.dispatchEvent(new Event("mousedown", {bubbles: true})); backdrop.dispatchEvent(new Event("click", {bubbles: true})); await settle(); assert.equal(closed.length, 3, "a press that began in the card is not a backdrop click");
+  show({open: false}); await settle();
+  document.dispatchEvent(new Event("keydown", {key: "Escape", bubbles: true})); await settle(); assert.equal(closed.length, 3, "Escape does nothing while it is closed");
+  assert.equal(root.querySelector("#modal-body").childNodes.length, 0);
+});
+await t("the window: text size steps by a tenth within 60% and 300% and is remembered; the wide button toggles and remembers", async root => {
+  localStorage.removeItem("factory.modal");
+  render(html`<${Modal} onClose=${() => {}} />`, root); await settle();
+  show({open: true}); await settle();
+  assert.equal(root.querySelector("#modal-zl").textContent, "100%");
+  await click(button(root, "A+")); await click(button(root, "A+")); assert.equal(root.querySelector("#modal-zl").textContent, "120%");
+  assert.equal(root.querySelector(".modal-card").style["--mz"], 1.2); assert.equal(savedPrefs().zoom, 1.2);
+  await click(button(root, "A−")); assert.equal(root.querySelector("#modal-zl").textContent, "110%");
+  for (let i = 0; i < 30; i++) await click(button(root, "A+")); assert.equal(root.querySelector("#modal-zl").textContent, "300%");
+  for (let i = 0; i < 40; i++) await click(button(root, "A−")); assert.equal(root.querySelector("#modal-zl").textContent, "60%");
+  document.dispatchEvent(new Event("keydown", {key: "=", ctrlKey: true, bubbles: true})); await settle(); assert.equal(root.querySelector("#modal-zl").textContent, "70%");
+  document.dispatchEvent(new Event("keydown", {key: "-", metaKey: true, bubbles: true})); await settle(); assert.equal(root.querySelector("#modal-zl").textContent, "60%");
+  const card = root.querySelector(".modal-card"); card.offsetWidth = 500;
+  await click(button(root, "↔")); assert.deepEqual([savedPrefs().w, savedPrefs().h], [960, 736]); assert.equal(card.style["--modal-w"], "960px");
+  card.offsetWidth = 990; await click(button(root, "↔")); assert.deepEqual([savedPrefs().w, savedPrefs().h], [0, 0]); assert.ok(!card.style["--modal-w"]);
+  show({zoom: 1}); localStorage.setItem("factory.modal", JSON.stringify({zoom: 1.5})); show({open: false}); show({open: true}); await settle();
+  assert.equal(root.querySelector("#modal-zl").textContent, "150%", "opening re-reads what is remembered");
+  assert.equal(clampZoom(0.1), 0.6); assert.equal(clampZoom(9), 3);
+});
 
 // ---- the yes/no modal ----
 await t("confirm: the buttons are Cancel and the first word; Enter-by-default is on Cancel", async root => {

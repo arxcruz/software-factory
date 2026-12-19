@@ -1545,15 +1545,15 @@ const checks = [
 ];
 // the modal title links to the task in the tracker
 const grab = (from, to) => body.slice(body.indexOf(from), body.indexOf(to, body.indexOf(from)));
-const titleEl = {innerHTML: ""};
-const setTitle = new Function("document", "let TASK_URL = 'https://j.example/browse/{id}';\n" +
+let asked = null;
+const setTitle = new Function("window", "let TASK_URL = 'https://j.example/browse/{id}';\n" +
   grab("const esc", "const jsq") + grab("const jiraUrl", "function modalHtml") +
   grab("function setModalTitle", "function showModal") + "; return setModalTitle;")(
-  {getElementById: () => titleEl});
+  {board: {modal: patch => { asked = patch; }}});
 setTitle("ABC-1", " — spec");
-checks.push([/^<a href="https:\/\/j\.example\/browse\/ABC-1" target="_blank" rel="noopener"[^>]*>ABC-1<\/a> — spec$/.test(titleEl.innerHTML) ? /^/ : /never/, "title links to the ticket"]);
+checks.push([asked.ticket === "ABC-1" && asked.suffix === " — spec" && asked.url === "https://j.example/browse/ABC-1" ? /^/ : /never/, "the window is given the task's link"]);
 setTitle(".project", "project chat");
-checks.push([titleEl.innerHTML === "project chat" ? /^/ : /never/, "project chat title is not a link"]);
+checks.push([asked.ticket === ".project" && asked.url === "" ? /^/ : /never/, "the project windows are given no link"]);
 // approval cards explain what approving does, and escape what the agent wrote
 const about = new Function("document", grab("const esc", "const jsq") +
   grab("function aboutHtml", "async function retryStep") + "; return aboutHtml;")({});
