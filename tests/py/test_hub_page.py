@@ -3,6 +3,7 @@ shows only the fields that apply, and sends only what applies (issues #29, #30, 
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -78,3 +79,25 @@ def test_happy_the_create_form_carries_fork_and_upstream_into_the_answers():
 def test_happy_the_fork_checkbox_sits_beside_its_text_not_across_the_row():
     row = hub.PAGE[hub.PAGE.index('className: "r-forklabel"'):hub.PAGE.index('className: "r-upstream"')]
     assert "display:flex" in row and 'className: "r-fork", style: "width:auto"' in row
+
+
+def test_happy_the_pages_are_files_served_as_one_document():
+    """#69: each page is index.html + style.css + app.js, inlined at start; no asset URLs, modal included."""
+    from factory.core import page
+    root = Path(__file__).resolve().parents[2]
+    for folder, rendered in ((root / "src/factory/core/hub_page", hub.PAGE), (root / "dashboard/board", None)):
+        for name in ("index.html", "style.css", "app.js"):
+            assert (folder / name).is_file()
+        html = page.load(folder)
+        assert "<style>" in html and "<script>" in html and 'src="app.js"' not in html and 'href="style.css"' not in html
+        assert "confirmModal" in html and html.count("<script>") == 1
+        if rendered:
+            assert html == rendered
+
+
+def test_error_a_page_folder_without_its_tags_is_refused(tmp_path):
+    from factory.core import page
+    for name, text in (("index.html", "<html></html>"), ("style.css", ""), ("app.js", "")):
+        (tmp_path / name).write_text(text)
+    with pytest.raises(ValueError, match="must contain"):
+        page.load(tmp_path)
