@@ -61,7 +61,8 @@ after each poll and the header redraws. New board work should be a component; `l
 
 ## What the board shows
 
-One column per stage of the work: To do, In progress, Review, Pending, Done. Two conditions are not stages
+One column per stage of the work: To do, In progress, Review, Pending, Done, and in front of them the optional
+**Backlog** (open tasks that are not waiting and have no job; see `docs/trackers.md`). Two conditions are not stages
 and show on the card instead (`cards.mjs`): **needs answers** (phase `needs-refinement`, the card sits in
 To do) and **CI failed** (any repository `ci-failed`; the card keeps its column and gets a red border).
 The header's **needs me (N)** and **failing (N)** switches dim every card that does not match; they are

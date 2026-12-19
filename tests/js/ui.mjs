@@ -154,7 +154,7 @@ function api(table) {
     log.push([url, body]);
     const answer = table[url] || (() => ({ok: true, data: {}}));
     const r = answer(body);
-    return {ok: r.ok !== false, statusText: "err", json: async () => r.data};
+    return {ok: r.ok !== false, statusText: "err", json: async () => r.data, text: async () => ""};
   };
   return log;
 }
@@ -195,6 +195,21 @@ await t("settings: a save sends the sections, then closes; the escape key and ca
   assert.deepEqual(events.saved, [""]);
   document.dispatchEvent(new Event("keydown", {key: "Escape", bubbles: true})); await settle(); assert.equal(events.closed.length, 1);
   await click(button(root, "cancel")); await click(root.querySelector("#overlay")); assert.equal(events.closed.length, 3);
+});
+await t("settings: the Backlog fields are off until the box is ticked, then a save sends the rules; local hides them", async root => {
+  const {log} = await mountSettings(root);
+  const field = label => root.querySelectorAll("label").find(l => l.textContent === label).parentNode;
+  const labels = "Backlog: only tasks with one of these labels", limit = "Backlog: show at most";
+  assert.equal(field("Show a Backlog column").attrs.hidden, undefined);
+  assert.equal(field(labels).querySelector("input").attrs.disabled, ""); assert.equal(field(limit).querySelector("input").attrs.disabled, "");
+  await tick(field("Show a Backlog column").querySelector("input"), true);
+  assert.equal(field(labels).querySelector("input").attrs.disabled, undefined);
+  await type(field(labels).querySelector("input"), "low-hanging-fruit, ready"); await type(field(limit).querySelector("input"), "10");
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  const post = log.find(([u, b]) => u === "/api/projects/demo/settings" && b);
+  assert.deepEqual(post[1].tracker.backlog, {enabled: true, labels: ["low-hanging-fruit", "ready"], limit: "10"});
+  await pick(root.querySelectorAll(".panel")[0].querySelector("select"), "local");
+  assert.equal(field("Show a Backlog column").attrs.hidden, ""); assert.equal(field(labels).attrs.hidden, "");
 });
 await t("settings: a changed label prefix asks twice, and the answers go with the save", async root => {
   const {log, events} = await mountSettings(root, {relabeled: {labels: 3, tasks: 2, errors: []}});
@@ -373,6 +388,43 @@ await t("dropping: a card moves its phase, a waiting task starts a job, a refuse
   assert.deepEqual(log[0][1], {phase: "review"}); assert.equal(refreshed, 3);
 });
 
+await t("the Backlog: a column of its own only when it is on, its cards start or are claimed by a drag to To do, and the grid follows", async root => {
+  window.detailHtml = () => ""; const calls = []; window.startTodo = x => calls.push("s " + x); window.researchTask = x => calls.push("r " + x);
+  const holder = {ticket: "issue-4", summary: "Taken by Ana", project: "o/r", status: "open", assignee: "Ana", mine: false, matched: "backlog"};
+  const mine = {ticket: "issue-5", summary: "Mine", project: "o/r", status: "open", assignee: "me", mine: true, matched: "backlog"};
+  boardState.set({cols: COLS, jobs: [], todos: [], backlog: [holder, mine], backlogEnabled: false, decisions: [], taskUrl: "", todoRule: "", open: null, filter: {}});
+  render(html`<div id="board"><${Board} /></div>`, root); await settle();
+  assert.equal(root.querySelector("#col-backlog"), null);
+  boardState.set({backlogEnabled: true}); await settle();
+  assert.deepEqual(texts(root, ".colhead").slice(0, 2), ["Backlog2", "To do0"]);                // first column
+  assert.equal(root.querySelector("#board").style["--ncols"], "6");
+  const card = root.querySelector("#jira-issue-4");
+  assert.equal(card.querySelector(".pill").textContent, "backlog");
+  assert.equal(card.querySelector(".assignee").textContent, "assigned to Ana"); assert.ok(card.querySelector(".assignee").attrs.class.includes("warn"));
+  assert.equal(root.querySelector("#jira-issue-5 .assignee").textContent, "assigned to you");
+  assert.deepEqual(texts(card, "button"), ["start"]);                                            // no research; no badge of the rule
+  assert.equal(card.querySelector(".badge"), null);
+  await click(button(card, "start")); assert.deepEqual(calls, ["s issue-4"]);
+  assert.equal(root.querySelector("#col-backlog").attrs["data-col"], undefined);                // nothing is dropped on it
+  boardState.set({backlog: []}); await settle();
+  assert.equal(root.querySelector("#col-backlog .empty").textContent, "empty — no open task matches the Backlog settings");
+  boardState.set({backlogEnabled: false}); await settle();
+  assert.equal(root.querySelector("#board").style["--ncols"], "5");
+});
+await t("dropping a Backlog task: on To do it is claimed, anywhere else nothing happens; a task that has a job is a normal card", async () => {
+  const log = api({"/api/claim/issue-4": () => ({data: {}}), "/api/claim/issue-6": () => ({ok: false, data: {}})});
+  let refreshed = 0; const opts = {todoTickets: new Set(), backlogTickets: new Set(["issue-4", "issue-6", "issue-7"]), jobs: {"issue-7": 1}, refresh: () => refreshed++};
+  toasts.set({list: []});
+  await drop("issue-4", "progress", opts); await drop("issue-4", "failed", opts);
+  assert.deepEqual(log, []);
+  await drop("issue-4", "todo", opts);
+  assert.deepEqual(log.map(l => l[0]), ["/api/claim/issue-4"]); assert.equal(refreshed, 1);
+  await drop("issue-6", "todo", opts); assert.equal(toasts.get().list.at(-1).text, "could not take it");
+  await drop("issue-7", "review", opts);                                                          // it has a job meanwhile: the phase moves
+  assert.equal(log.at(-1)[0], "/api/phase/issue-7");
+  globalThis.fetch = async () => ({ok: false, text: async () => '"job created, but not started: no profile"'});
+  await drop("issue-4", "todo", opts); assert.equal(toasts.get().list.at(-1).text, "job created, but not started: no profile");   // no JSON quotes
+});
 // ---- the board's header ----
 
 await t("the filters: the header counts what needs me and what fails, a switched-on one dims the other cards and is remembered", async root => {

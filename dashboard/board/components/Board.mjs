@@ -1,5 +1,5 @@
 // The columns. What they show comes from `boardState`, which legacy.js fills after each poll.
-import {html, useState, createStore, useStore} from "/ui/lib.mjs";
+import {html, useState, useEffect, createStore, useStore} from "/ui/lib.mjs";
 import {showError} from "/ui/components/Toasts.mjs";
 import {byColumn, DROP_PHASE} from "/board/cards.mjs";
 import {Card, TodoCard} from "/board/components/Card.mjs";
@@ -12,19 +12,31 @@ export function setFilter(key, on) {
   boardState.set({filter});
 }
 
-export const boardState = createStore({cols: [], jobs: [], todos: [], decisions: [], taskUrl: "", todoRule: "", open: null, filter: loadFilter()});
+export const boardState = createStore({cols: [], jobs: [], todos: [], backlog: [], backlogEnabled: false, decisions: [], taskUrl: "", todoRule: "", open: null, filter: loadFilter()});
 
-// what a drop does: a waiting task starts a job; a job moves to the phase of the column
-export async function drop(ticket, column, {todoTickets, jobs, refresh = () => window.refresh()}) {
+// the server answers an error as a JSON string: show the text, not its quotes
+const said = async (r, fallback) => ((await r.text()).replace(/^"|"$/g, "")) || fallback;
+
+export const BACKLOG_COLUMN = ["backlog", "Backlog", []];
+
+// what a drop does: a waiting task starts a job; a job moves to the phase of the column; a Backlog task
+// dropped on To do is claimed (made yours, not started) and anywhere else stays where it is
+export async function drop(ticket, column, {todoTickets, jobs, backlogTickets = new Set(), refresh = () => window.refresh()}) {
+  if (backlogTickets.has(ticket) && !jobs[ticket] && !todoTickets.has(ticket)) {
+    if (column !== "todo") return;
+    const r = await fetch("/api/claim/" + ticket, {method: "POST"});
+    if (r.ok) refresh(); else showError(await said(r, "could not take it"));
+    return;
+  }
   if (todoTickets.has(ticket) && !jobs[ticket]) {          // a ticket that gained a job meanwhile is a regular card
     const r = await fetch("/api/jira-start/" + ticket, {method: "POST"});
-    if (r.ok) refresh(); else showError((await r.text()) || "start failed");
+    if (r.ok) refresh(); else showError(await said(r, "start failed"));
     return;
   }
   const phase = DROP_PHASE[column];
   if (!phase) return;
   const r = await fetch("/api/phase/" + ticket, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({phase})});
-  if (r.ok) refresh(); else showError((await r.text()) || "phase change failed");
+  if (r.ok) refresh(); else showError(await said(r, "phase change failed"));
 }
 
 function Column({id, title, jobs, todos, over, onOver, onDrop, children}) {
@@ -38,7 +50,7 @@ function Column({id, title, jobs, todos, over, onOver, onDrop, children}) {
   return html`<div class=${"col" + (over ? " dragover" : "")} id=${"col-" + id} data-col=${droppable ? id : undefined} ...${events}>
     <div class="colhead"><span class="t">${title}</span><span class="c">${count}</span></div>
     ${children}
-    ${count ? "" : html`<div class="empty">empty${id === "todo" && boardState.get().todoRule ? html` — ${boardState.get().todoRule}` : ""}</div>`}
+    ${count ? "" : html`<div class="empty">empty${id === "todo" && boardState.get().todoRule ? html` — ${boardState.get().todoRule}` : ""}${id === "backlog" ? " — no open task matches the Backlog settings" : ""}</div>`}
   </div>`;
 }
 
@@ -46,14 +58,20 @@ export function Board() {
   const st = useStore(boardState);
   const [over, setOver] = useState(null);
   const jobs = byColumn(st.jobs, st.cols);
+  const cols = st.backlogEnabled ? [BACKLOG_COLUMN, ...st.cols] : st.cols;
+  useEffect(() => {                                   // the grid has one track per column, the Backlog's included
+    const el = document.getElementById("board");
+    if (el) el.style.setProperty("--ncols", String(cols.length));
+  }, [cols.length]);
   const toggle = ticket => boardState.set({open: st.open === ticket ? null : ticket});
   const doDrop = (ticket, column) => drop(ticket, column, {
-    todoTickets: new Set(st.todos.map(t => t.ticket)), jobs: Object.fromEntries(st.jobs.map(j => [j.ticket, j]))});
-  return html`${st.cols.map(([key, title]) => html`
-    <${Column} id=${key} title=${title} jobs=${jobs[key] || []} todos=${key === "todo" ? st.todos : []}
+    todoTickets: new Set(st.todos.map(t => t.ticket)), backlogTickets: new Set(st.backlog.map(t => t.ticket)), jobs: Object.fromEntries(st.jobs.map(j => [j.ticket, j]))});
+  return html`${cols.map(([key, title]) => html`
+    <${Column} id=${key} title=${title} jobs=${jobs[key] || []} todos=${key === "todo" ? st.todos : key === "backlog" ? st.backlog : []}
         over=${over === key} onOver=${setOver} onDrop=${doDrop}>
       ${(jobs[key] || []).map(j => html`<${Card} key=${j.ticket} job=${j} filter=${st.filter} decisions=${st.decisions} taskUrl=${st.taskUrl}
           open=${st.open === j.ticket} onToggle=${toggle} detail=${j => window.detailHtml(j)} />`)}
       ${key === "todo" ? st.todos.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} />`) : ""}
+      ${key === "backlog" ? st.backlog.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} backlog=${true} />`) : ""}
     </${Column}>`)}`;
 }

@@ -21,17 +21,20 @@ export const POLICY_HELP = {
   log_download: "download failed CI logs (Zuul)",
   new_task: "show new waiting tasks, or start them by itself"};
 
+export const BACKLOG_LIMIT = 20;      // what the server uses when none is set
 export const DEFAULT_PREFIXES = {label: "factory", branch: "factory/"};
 const words = text => text.split(",").map(s => s.trim()).filter(Boolean);
 
 // every field's starting value, keyed "section.name"
 export function initialValues(data) {
-  const todo = data.tracker.todo || {}, prefixes = data.prefixes || DEFAULT_PREFIXES, profiles = data.profiles || {};
+  const todo = data.tracker.todo || {}, backlog = data.tracker.backlog || {}, prefixes = data.prefixes || DEFAULT_PREFIXES, profiles = data.profiles || {};
   const values = {
     "tracker.type": data.tracker.type, "tracker.repo": data.tracker.repo || "", "tracker.project": data.tracker.project || "",
     "prefixes.label": prefixes.label, "prefixes.branch": prefixes.branch,
     "tracker.todo.assigned": todo.assigned !== false, "tracker.todo.labels": (todo.labels || []).join(", "),
     "tracker.todo.query": todo.query || "",
+    "tracker.backlog.enabled": !!backlog.enabled, "tracker.backlog.labels": (backlog.labels || []).join(", "),
+    "tracker.backlog.limit": String(backlog.limit || BACKLOG_LIMIT),
     "ci.type": data.ci.type, "ci.api": data.ci.api || "", "ci.tenant": data.ci.tenant || "",
     "scheduler.enabled": !!data.scheduler.enabled, "scheduler.interval_minutes": String(data.scheduler.interval_minutes),
     "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).join(", ")};
@@ -45,6 +48,7 @@ export function applies(values) {
   return {
     "tracker.repo": forge, "tracker.project": tracker === "jira", "tracker.todo.assigned": tracker !== "local",
     "tracker.todo.labels": tracker !== "local", "tracker.todo.query": tracker === "jira",
+    "tracker.backlog.enabled": tracker !== "local", "tracker.backlog.labels": tracker !== "local", "tracker.backlog.limit": tracker !== "local",
     "ci.api": zuul, "ci.tenant": zuul, "scheduler.interval_minutes": values["scheduler.enabled"]};
 }
 
@@ -70,6 +74,13 @@ export function changesFor(data, values) {
       const todo = {assigned, labels};
       if (changes.tracker.type === "jira" && query) todo.query = query;
       changes.tracker.todo = todo;
+    }
+    // the Backlog: sent when there already is a block, or when the owner switched it on or changed its rules
+    const backlog = data.tracker.backlog, enabled = get("tracker.backlog.enabled"), shown = words(get("tracker.backlog.labels"));
+    const limit = get("tracker.backlog.limit").trim();
+    if (backlog || enabled || shown.length || (limit && limit !== String(BACKLOG_LIMIT))) {
+      changes.tracker.backlog = {enabled, labels: shown};
+      if (limit) changes.tracker.backlog.limit = limit;
     }
   }
   return changes;

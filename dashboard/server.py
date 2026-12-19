@@ -650,6 +650,13 @@ def todo_rule(cfg=None):
     return found.todo_rule_text(cfg, f" in {repo}" if repo else "")
 
 
+def _read_json(path, default):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return default
+
+
 def _write_json(path, data):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n")
@@ -662,6 +669,17 @@ def create_job(ticket):
         jobstate.create(ticket)
     except FactoryError:
         pass
+
+
+def _carry_on_after_assign(applying, ticket):
+    """Approving "assign the task to you" only assigns it; the job that was waiting for it goes on from there."""
+    applying.wait()
+    job = JOBS_DIR / ticket
+    state = _read_json(job / "state.json", {})
+    if state.get("phase") == "fetch" and actions.status_of(job, "assign:me") == "done":
+        error = start_runner(ticket, "start")
+        if error:
+            print(f"after the assignment: {ticket}: {error}", file=sys.stderr)
 
 
 def follow(ticket, name, wanted):
@@ -1061,18 +1079,31 @@ class Handler(BaseHTTPRequestHandler):
                     start_runner(d["ticket"], "start")
                 if (str(d.get("id")) == did and verdict == "approved"
                         and str(d.get("action", "")).startswith("runner:")):
-                    subprocess.Popen([str(ENGINE_DIR / "bin/factory"), "apply", d["ticket"]],
-                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL, start_new_session=True)
+                    applying = subprocess.Popen([str(ENGINE_DIR / "bin/factory"), "apply", d["ticket"]],
+                                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                stderr=subprocess.DEVNULL, start_new_session=True)
+                    if d.get("action") == "runner:assign:me":
+                        # the job was waiting for this yes: carry on once it is assigned, no second press of start
+                        threading.Thread(target=_carry_on_after_assign, args=(applying, d["ticket"]), daemon=True).start()
             return self._json(200, {"ok": True})
-        if self.path.startswith("/api/jira-start/"):
-            # A waiting task dragged to a column, or its start button.
+        if self.path.startswith(("/api/jira-start/", "/api/claim/")):
+            # A waiting task (or one from the Backlog) dragged to a column, or its start button; claiming
+            # only makes the task the owner's and stops there.
+            claim = self.path.startswith("/api/claim/")
             ticket = self.path.rsplit("/", 1)[-1]
             if not tracker.valid_id(task_settings(), ticket):
                 return self._json(400, "not a task id of this project's tracker")
-            todos = load_todo_tickets({})  # raw cache, no job dedup
-            if not any(t.get("ticket") == ticket for t in todos):
-                return self._json(400, "ticket is not in the todo list")
+            listed = load_todo_tickets({}) + load_backlog(set())  # raw caches, no job dedup
+            if not any(t.get("ticket") == ticket for t in listed):
+                return self._json(400, "ticket is not in the todo list or the backlog")
+            if claim:
+                memory = JOBS_DIR / ticket / "runner.json"
+                try:
+                    jobstate.create(ticket)
+                except FactoryError as e:
+                    if "already exists" not in str(e):
+                        return self._json(400, str(e).strip() or "creating the job failed")
+                _write_json(memory, {**_read_json(memory, {}), "claim_only": True})
             try:
                 jobstate.create(ticket)
             except FactoryError as e:

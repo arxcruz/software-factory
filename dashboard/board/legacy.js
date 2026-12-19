@@ -48,6 +48,7 @@ const jsq = s => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 let JOBS_BY_TICKET = {};
 let DECISIONS = [];
 let TODO_RULE = "";
+let BACKLOG = [], BACKLOG_ON = false;
 let TODO_TICKETS = [];   // Jira tickets waiting to be picked up
 
 function decisionsFor(ticket) {
@@ -838,7 +839,7 @@ async function requestCheckAll() {
 // the columns and cards are components (board/components/Board.mjs): hand them what the poll brought
 function render(jobs) {
   JOBS_BY_TICKET = Object.fromEntries(jobs.map(j => [j.ticket, j]));
-  window.board.state({cols: COLS, jobs, todos: TODO_TICKETS, decisions: DECISIONS, taskUrl: TASK_URL, todoRule: TODO_RULE});
+  window.board.state({cols: COLS, jobs, todos: TODO_TICKETS, backlog: BACKLOG, backlogEnabled: BACKLOG_ON, decisions: DECISIONS, taskUrl: TASK_URL, todoRule: TODO_RULE});
 }
 
 async function saveAnswers(ticket) {
@@ -889,6 +890,8 @@ async function refresh() {
   if (LESSONS_OPEN) viewLessons(true);
   if (AGENTS_OPEN) viewAgents(true);
   TODO_TICKETS = data.todo_tickets || [];
+  BACKLOG = data.backlog_tickets || [];
+  BACKLOG_ON = !!data.backlog_enabled;
   TASK_URL = data.task_url || "";
   TODO_RULE = data.todo_rule || "";
   window.board.header({refresh: data.refresh || {}, lessonsPending: LESSONS_PENDING, profiles: data.profiles || {allowed: []}});

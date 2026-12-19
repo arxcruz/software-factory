@@ -45,6 +45,21 @@ t("a jira query goes only with jira; zuul keys only with zuul; local sends no re
   const local = changesFor(data, {...v, "tracker.type": "local", "tracker.todo.assigned": false});
   assert.deepEqual(local.tracker, {type: "local"});
 });
+t("the Backlog fields: shown except for local, a default form sends nothing, a switch-on or a rule is sent, an existing block keeps being sent", () => {
+  const data = base(), v = initialValues(data);
+  assert.deepEqual([v["tracker.backlog.enabled"], v["tracker.backlog.labels"], v["tracker.backlog.limit"]], [false, "", "20"]);
+  for (const k of ["enabled", "labels", "limit"]) assert.ok(shown(v, "tracker.backlog." + k) && !shown({...v, "tracker.type": "local"}, "tracker.backlog." + k));
+  assert.equal(changesFor(data, v).tracker.backlog, undefined);                                   // untouched: no block is invented
+  assert.deepEqual(changesFor(data, {...v, "tracker.backlog.enabled": true}).tracker.backlog, {enabled: true, labels: [], limit: "20"});
+  assert.deepEqual(changesFor(data, {...v, "tracker.backlog.enabled": true, "tracker.backlog.labels": "low-hanging-fruit, ready", "tracker.backlog.limit": " 10 "}).tracker.backlog,
+    {enabled: true, labels: ["low-hanging-fruit", "ready"], limit: "10"});
+  assert.deepEqual(changesFor(data, {...v, "tracker.backlog.limit": "5"}).tracker.backlog, {enabled: false, labels: [], limit: "5"});   // a rule changed while off is kept
+  assert.deepEqual(changesFor(data, {...v, "tracker.backlog.enabled": true, "tracker.backlog.limit": ""}).tracker.backlog, {enabled: true, labels: []});   // empty: the server's default
+  const had = {...base(), tracker: {type: "github", repo: "o/r", backlog: {enabled: true, labels: ["a"], limit: 7}}}, hv = initialValues(had);
+  assert.deepEqual([hv["tracker.backlog.enabled"], hv["tracker.backlog.labels"], hv["tracker.backlog.limit"]], [true, "a", "7"]);
+  assert.deepEqual(changesFor(had, {...hv, "tracker.backlog.enabled": false}).tracker.backlog, {enabled: false, labels: ["a"], limit: "7"});
+  assert.equal(changesFor(data, {...v, "tracker.type": "local", "tracker.backlog.enabled": true}).tracker.backlog, undefined);       // local: never sent
+});
 t("the profile choice: sent as the default and the only one allowed; none sends an empty section", () => {
   const data = base(), v = initialValues(data);
   assert.deepEqual(changesFor(data, v).profiles, {default: "work", allowed: ["work"]});
