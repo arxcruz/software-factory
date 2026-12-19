@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>software-factory board</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+<div class="head">
+<h1>software-factory</h1>
+<button id="refresh" title="Run bin/check.sh on jobs with submitted MRs">refresh status</button>
+<span id="refresh-state" class="note"></span>
+<button id="update-repos" title="Fetch remotes, rebase main branches and job worktrees (factory sync)">refresh repos</button>
+<button id="project-chat" title="Ask about the whole project: standup, factory problems">project chat</button>
+<button id="agents-btn" onclick="viewAgents()" title="The agents the factory runs, and the ones your pack adds">agents</button>
+<button id="lessons-btn" onclick="viewLessons()" title="What the factory proposes to learn from its mistakes">lessons<span id="lessons-n"></span></button>
+<button id="build-rca-btn" onclick="viewBuildRcas()" title="Root-cause a CI build from its link, no ticket needed">RCA build</button>
+<span id="default-profile"></span>
+<button id="check-all" title="Check every job that has a merge request">check all</button>
+</div>
+<div class="sub">live board &middot; drag cards between columns &middot; monitor: <code>/factory run &lt;ticket&gt; --check</code></div>
+<div class="board" id="board"></div>
+</div>
+<div id="toasts"></div>
+<div id="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true">
+    <div class="modal-head">
+      <span class="t" id="modal-title"></span>
+      <span class="modal-tools">
+        <button onclick="modalZoom(-0.1)" title="smaller text" aria-label="smaller text">A&minus;</button>
+        <span class="zl" id="modal-zl">100%</span>
+        <button onclick="modalZoom(0.1)" title="larger text" aria-label="larger text">A+</button>
+        <button onclick="modalWide()" title="toggle wide / default width">&harr;</button>
+      </span>
+      <button class="modal-close" onclick="closeModal()">close</button>
+    </div>
+    <div id="modal-body"></div>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

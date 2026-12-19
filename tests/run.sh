@@ -773,29 +773,31 @@ t "dashboard: refresh-repos button and endpoint run the sync"
     && grep -q 'id="update-repos"' <<<"$page3" \
     && ok || fail "resp: $resp page has button: $(echo "$page3" | grep -c update-repos)"
 t "board: the check buttons check at once, without asking (clicking is the confirmation)"
-  ! grep -qE 'confirmModal\((`Check \$\{ticket\}\?`|"Check all jobs)' "$FACTORY_DIR/dashboard/server.py" \
-    && grep -q 'async function requestCheck(ticket) {' "$FACTORY_DIR/dashboard/server.py" \
+  ! grep -qE 'confirmModal\((`Check \$\{ticket\}\?`|"Check all jobs)' "$FACTORY_DIR/dashboard/board/app.js" \
+    && grep -q 'async function requestCheck(ticket) {' "$FACTORY_DIR/dashboard/board/app.js" \
     && ok || fail "a check button still asks before checking"
 
 t "board: a decision that worked never shows the server reply as an error (it showed {ok: true})"
-  grep -q 'if (!r.ok) showError((await r.text()) || "decision failed");' "$FACTORY_DIR/dashboard/server.py" \
-    && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/server.py" \
+  grep -q 'if (!r.ok) showError((await r.text()) || "decision failed");' "$FACTORY_DIR/dashboard/board/app.js" \
+    && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/board/app.js" \
     && ok || fail "a successful decision can still raise the error toast"
 
 
 t "board: the modal zoom (A+ / A-) scales the text inside it, not only the title"
-  ! sed -n '/^\.dline {/p;/^\.q \.qt/p;/^\.meta {/p;/^\.pill {/p;/^\.lcard \.meta/p' "$FACTORY_DIR/dashboard/server.py" | grep -qE 'font(-size)?: [0-9.]+px' \
-    && grep -q '^\.dline { font-size: calc(12.5px \* var(--mz, 1))' "$FACTORY_DIR/dashboard/server.py" \
+  ! sed -n '/^\.dline {/p;/^\.q \.qt/p;/^\.meta {/p;/^\.pill {/p;/^\.lcard \.meta/p' "$FACTORY_DIR/dashboard/board/style.css" | grep -qE 'font(-size)?: [0-9.]+px' \
+    && grep -q '^\.dline { font-size: calc(12.5px \* var(--mz, 1))' "$FACTORY_DIR/dashboard/board/style.css" \
     && ok || fail "text in the modal has a fixed pixel size and ignores the zoom"
 
 t "board: a decision card keeps the line breaks of the text it shows (a comment with a list was one line)"
-  grep -q '^\.dline\.desc { white-space: pre-wrap; }' "$FACTORY_DIR/dashboard/server.py" \
-    && grep -q 'class="dline desc">${esc(d.description' "$FACTORY_DIR/dashboard/server.py" \
+  grep -q '^\.dline\.desc { white-space: pre-wrap; }' "$FACTORY_DIR/dashboard/board/style.css" \
+    && grep -q 'class="dline desc">${esc(d.description' "$FACTORY_DIR/dashboard/board/app.js" \
     && ok || fail "the decision text is not shown with its line breaks"
 
 t "dashboard and hub: messages are toasts and questions are our own modal, never alert(), confirm() or prompt()"
   ! grep -qE '(^|[^A-Za-z])(alert|confirm|prompt)\(' "$FACTORY_DIR/dashboard/server.py" "$FACTORY_DIR/src/factory/core/hub.py" \
-    && grep -q 'function showError' "$FACTORY_DIR/dashboard/server.py" \
+      "$FACTORY_DIR/dashboard/board/app.js" "$FACTORY_DIR/dashboard/board/index.html" \
+      "$FACTORY_DIR/src/factory/core/hub_page/app.js" "$FACTORY_DIR/src/factory/core/hub_page/index.html" \
+    && grep -q 'function showError' "$FACTORY_DIR/dashboard/board/app.js" \
     && ok || fail "a browser dialog (alert, confirm, prompt) is used in the board or hub page"
 t "dashboard: every <script> block in the served page parses as JS"
   # Skipped loudly (not failed, not silently passed) when no JS runtime exists.
