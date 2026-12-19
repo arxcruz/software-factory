@@ -2,6 +2,11 @@
 // What goes inside is still written by legacy.js into `#modal-body` (it has no children of its own, so
 // a redraw of the frame never touches what a view put there). legacy.js drives it through `window.board.modal`.
 import {html, useEffect, useRef, createStore, useStore} from "/ui/lib.mjs";
+import {Decisions} from "/board/components/Decisions.mjs";
+import {Spec} from "/board/components/Spec.mjs";
+
+// the views that are components: legacy.js asks for one by name; the others still fill #modal-body themselves
+export const VIEWS = {decisions: Decisions, spec: Spec};
 
 const KEY = "factory.modal";
 
@@ -9,7 +14,7 @@ const KEY = "factory.modal";
 export const savedPrefs = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } };
 const remember = patch => { try { localStorage.setItem(KEY, JSON.stringify({...savedPrefs(), ...patch})); } catch (e) { /* private mode: not remembered */ } };
 
-export const modal = createStore({open: false, ticket: "", suffix: "", url: "", zoom: 1, w: 0, h: 0});
+export const modal = createStore({open: false, view: null, ticket: "", suffix: "", url: "", zoom: 1, w: 0, h: 0});
 
 // what legacy.js asks for: opening re-reads the remembered size, so another tab's choice is not lost
 export const show = patch => modal.set(patch.open ? {...savedPrefs(), ...patch} : patch);
@@ -25,7 +30,7 @@ export function Title({ticket, suffix, url}) {
 export function Modal({onClose}) {
   const m = useStore(modal);
   const card = useRef(null), pressed = useRef(false);
-  const zoom = m.zoom || 1;
+  const zoom = m.zoom || 1, View = VIEWS[m.view];
   const setZoom = step => { const z = clampZoom((modal.get().zoom || 1) + step); remember({zoom: z}); modal.set({zoom: z}); };
   const toggleWide = () => {
     const wide = card.current.offsetWidth < innerWidth * 0.9;
@@ -61,7 +66,8 @@ export function Modal({onClose}) {
         </span>
         <button class="modal-close" onClick=${onClose}>close</button>
       </div>
-      <div id="modal-body"></div>
+      <div id="modal-body" hidden=${!!View}></div>
+      ${View ? html`<div id="modal-view"><${View} key=${m.ticket} /></div>` : null}
     </div>
   </div>`;
 }

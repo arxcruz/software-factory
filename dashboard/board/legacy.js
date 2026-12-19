@@ -66,7 +66,7 @@ function setModalTitle(ticket, suffix) {
   const url = ticket && ticket !== ".project" ? jiraUrl(ticket) : "#";
   window.board.modal({ticket: ticket || "", suffix: suffix || "", url: url !== "#" ? url : ""});
 }
-function showModal() { window.board.modal({open: true}); }
+function showModal(view) { window.board.modal({open: true, view: view || null}); }
 
 function openModal(j) {
   OUTPUT_OPEN = null;
@@ -74,7 +74,7 @@ function openModal(j) {
   document.getElementById("modal-body").innerHTML = modalHtml(j);
   showModal();
 }
-function closeModal() { window.board.modal({open: false}); OUTPUT_OPEN = null; DEC_OPEN = null; LESSONS_OPEN = false; AGENTS_OPEN = false; }
+function closeModal() { window.board.modal({open: false, view: null}); OUTPUT_OPEN = null; DEC_OPEN = null; LESSONS_OPEN = false; AGENTS_OPEN = false; }
 
 function detailHtml(j) {
   const s = j.state || {};
@@ -140,39 +140,13 @@ function detailHtml(j) {
 // request, with what it did (details, report, diff).
 let DEC_OPEN = null;
 let LES_TTL = 90, AGENTS_OPEN = false, LESSONS_PENDING = 0, LESSONS_OPEN = false, LES_FILTER = {agent: "", signal: ""};
+// The decisions window: the list is loaded here, drawn by components/Decisions.mjs
 async function viewDecisions(ticket, update) {
-  const r = await fetch("/api/decisions/" + encodeURIComponent(ticket));
-  if (!r.ok) { showError((await r.text()) || "no decisions"); return; }
-  const list = await r.json();
   if (update && DEC_OPEN !== ticket) return;
-  const keep = new Set([...document.querySelectorAll("#modal details[data-dec][open]")].map(d => d.dataset.dec));
-  const seen = update && document.querySelector("#modal details[data-dec]");
-  const when = ts => esc((ts || "").replace("T", " ").slice(0, 16));
-  const html = list.map(d => {
-    const pending = d.status === "pending";
-    const pill = pending ? "warn" : d.status === "approved" ? "ok" : "crit";
-    const open = seen ? keep.has(String(d.id)) : pending;
-    let h = `<div class="dline desc">${esc(d.description || "")}</div>` + aboutHtml(d);
-    if (d.note) h += `<div class="dline"><b>your note:</b> ${esc(d.note)}</div>`;
-    if (d.report) h += `<div class="mdspec">${md(d.report)}</div>`;
-    if (d.patch) h += `<div class="dline"><b>declined patch</b></div>` + diffHtml(esc(d.patch));
-    if (pending)
-      h += `<button onclick="decide(${d.id}, 'approved')">Approve</button> ` +
-        `<button onclick="decide(${d.id}, 'declined')">Decline</button>`;
-    return `<details class="out" data-dec="${d.id}" ${open ? "open" : ""}><summary>#${d.id} · ` +
-      `${esc((d.action || "").replace(/^runner:/, "").split(":").slice(0, 2).join(" "))} ` +
-      `<span class="pill ${pill}">${esc(d.status)}</span> · ${when(d.decided_at || d.raised_at)} UTC</summary>${h}</details>`;
-  }).join("") || `<div class="dline">no decisions yet</div>`;
-  if (update) {
-    const el = document.getElementById("dec-list");
-    if (el && el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
-    return;
-  }
+  if (!await window.board.loadDecisions(ticket) || update) return;
   OUTPUT_OPEN = null; DEC_OPEN = ticket;
   setModalTitle(ticket, " — decisions");
-  document.getElementById("modal-body").innerHTML = `<div id="dec-list">${html}</div>`;
-  document.getElementById("dec-list").dataset.html = html;
-  showModal();
+  showModal("decisions");
 }
 
 // The Lessons view: what the curator proposes to teach the agents, decided by
@@ -361,129 +335,16 @@ async function decide(id, verdict, note) {
   else if (DEC_OPEN) { viewDecisions(DEC_OPEN, true); setTimeout(() => viewDecisions(DEC_OPEN, true), 1800); }
 }
 
-// minimal markdown → HTML for the spec modal. Security: the
-// input is HTML-escaped FIRST, then markdown structure is applied to the
-// escaped text — so raw HTML in a spec can never reach the DOM as
-// markup. Supports what specs use: headings, fenced code blocks, bold,
-// italic, inline code, links (http/https only), bullet/numbered lists,
-// pipe tables, horizontal rules.
-// A unified diff: tagged diff/patch, or recognisable by its headers.
-function isDiff(lang, code) {
-  return /^(diff|patch)$/i.test(lang) || /^(diff --git |@@ -\d)/m.test(code) ||
-    (/^--- /m.test(code) && /^\+\+\+ /m.test(code) && /^@@ /m.test(code));
-}
-// `code` is already HTML-escaped. Rendered like a review page: one block per
-// file with +/- counts, hunk headers, old/new line numbers, colored rows.
-function diffHtml(code) {
-  const files = [];
-  let f = null, oldN = 0, newN = 0;
-  const start = name => (f = {name, add: 0, del: 0, rows: []}, files.push(f));
-  const row = (cls, a, b, sign, text) =>
-    `<tr class="${cls}"><td class="n">${a}</td><td class="n">${b}</td><td class="c" data-s="${sign}">${text}</td></tr>`;
-  const all = code.split("\n");
-  for (let i = 0; i < all.length; i++) {
-    const line = all[i], nextPlus = (all[i + 1] || "").startsWith("+++ ");
-    let m;
-    if ((m = line.match(/^diff --git a\/(.*?) b\/(.*)$/))) { start(m[2]); }
-    else if (/^(index |new file|deleted file|old mode|new mode|similarity|rename |Binary )/.test(line)) { if (f) f.rows.push(row("meta", "", "", "", line)); }
-    else if (nextPlus && (m = line.match(/^--- (?:a\/)?(.*)$/)) && !(f && f.hunks && !/^(\+\+\+ )/.test(all[i + 1]))) {
-      if (!f || f.hunks) start(m[1]);
-    }
-    else if (line.startsWith("+++ ") && f && !f.hunks) { const n = line.slice(4).replace(/^b\//, ""); if (n !== "/dev/null") f.name = n; }
-    else if ((m = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/))) {
-      if (!f) start("changes");
-      f.hunks = true; oldN = +m[1]; newN = +m[2];
-      f.rows.push(row("hunk", "…", "…", "", line));
-    }
-    else if (!f) { continue; }
-    else if (line.startsWith("+")) { f.add++; f.rows.push(row("add", "", newN++, "+", line.slice(1))); }
-    else if (line.startsWith("-")) { f.del++; f.rows.push(row("del", oldN++, "", "−", line.slice(1))); }
-    else if (line.startsWith("\\")) { f.rows.push(row("meta", "", "", "", line)); }
-    else if (f.hunks) { f.rows.push(row("ctx", oldN++, newN++, "", line.slice(1))); }
-  }
-  if (!files.length) return `<pre class="code">${code}</pre>`;
-  return files.map(x =>
-    `<div class="diff"><div class="diff-file" onclick="this.parentNode.classList.toggle('collapsed')">` +
-    `<span>${x.name}</span><span class="st"><span class="a">+${x.add}</span> <span class="d">&minus;${x.del}</span></span></div>` +
-    `<div class="diff-body diff-scroll"><table>${x.rows.join("")}</table></div></div>`).join("");
-}
-
-function md(src) {
-  const stash = [];
-  let t = esc(src);
-  // fenced code blocks first — their content must not be touched again
-  t = t.replace(/```([a-zA-Z0-9_-]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
-    code = code.replace(/^\n|\n$/g, "");
-    stash.push(isDiff(lang, code) ? diffHtml(code) : `<pre class="code">${code}</pre>`);
-    return `\u0000${stash.length - 1}\u0000`;
-  });
-  const inline = s => s
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
-    .replace(/\*([^*]+)\*/g, '<i>$1</i>')
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
-  const lines = t.split("\n");
-  const out = [];
-  let list = null, table = null;
-  const flush = () => {
-    if (list) { out.push(`<${list.tag}${list.start > 1 ? ` start="${list.start}"` : ""}>` + list.items.map(i => `<li>${inline(i)}</li>`).join("") + `</${list.tag}>`); list = null; }
-    if (table) {
-      out.push('<table class="mdtab">' + table.rows.map((r, ri) =>
-        "<tr>" + r.map(c => (ri === 0 ? "<th>" : "<td>") + inline(c) + (ri === 0 ? "</th>" : "</td>")).join("") + "</tr>").join("") + "</table>");
-      table = null;
-    }
-  };
-  for (const line of lines) {
-    const m = line.match(/^(#{1,4})\s+(.*)/);
-    const cells = line.includes("|") ? line.replace(/^\s*\|/, "").replace(/\|\s*$/, "").split("|").map(c => c.trim()) : null;
-    const quote = line.match(/^\s*&gt;\s?(.*)/);
-    if (quote) { flush(); out.push(`<blockquote>${inline(quote[1])}</blockquote>`); }
-    else if (m) { flush(); out.push(`<h${m[1].length + 1}>${inline(m[2])}</h${m[1].length + 1}>`); }
-    else if (/^\s*\|\s*[-:]+/.test(line) && table) { /* separator row, already counted header */ }
-    else if (cells && cells.length > 1 && !/^\s*$/.test(cells.join(""))) { if (!table) table = {rows: []}; table.rows.push(cells); }
-    else if (/^\s*[-*]\s+/.test(line)) { if (list?.tag !== "ul") { flush(); list = {tag: "ul", items: []}; } list.items.push(line.replace(/^\s*[-*]\s+/, "")); }
-    else if (/^\s*\d+\.\s+/.test(line)) { if (list?.tag !== "ol") { flush(); list = {tag: "ol", items: [], start: parseInt(line, 10)}; } list.items.push(line.replace(/^\s*\d+\.\s+/, "")); }
-    else if (/^\s*(---+|\*\*\*)\s*$/.test(line)) { flush(); out.push("<hr>"); }
-    else if (/^\s*$/.test(line)) { flush(); }
-    else { flush(); out.push(`<p>${inline(line)}</p>`); }
-  }
-  flush();
-  return out.join("\n").replace(/\u0000(\d+)\u0000/g, (_, i) => stash[+i]);
-}
-
-// view the job's spec in the modal; when the agent has raised
-// a pending spec:approve request and the job sits at the spec phase, the
-// modal also offers Approve / Request changes (feedback note rides on
-// the declined decision).
+// The spec window (drawn by components/Spec.mjs); it offers Approve / Request changes while an approval waits for it
 async function viewSpec(ticket) {
   OUTPUT_OPEN = null;
   const r = await fetch("/api/spec/" + ticket);
   if (!r.ok) { showError((await r.text()) || "no spec"); return; }
   const d = await r.json();
-  const j = JOBS_BY_TICKET[ticket];
-  const pend = decisionsFor(ticket).find(
-    x => x.action === "spec:approve" && x.status === "pending");
-  let ctl = "";
-  if (j?.state?.phase === "spec" && pend) {
-    ctl = `<div class="dline" style="margin-top:8px">` +
-      `<button onclick="event.stopPropagation(); decide(${pend.id}, 'approved')">Approve spec</button> ` +
-      `<button onclick="event.stopPropagation(); document.getElementById('specrc-${jsq(ticket)}').hidden = false">Request changes</button>` +
-      `<div id="specrc-${esc(ticket)}" hidden style="margin-top:6px">` +
-      `<textarea id="specnote-${esc(ticket)}" placeholder="what should change?"></textarea>` +
-      `<button onclick="event.stopPropagation(); decideSpecNote(${pend.id}, '${jsq(ticket)}')">submit feedback</button></div></div>`;
-  }
+  const pend = decisionsFor(ticket).find(x => x.action === "spec:approve" && x.status === "pending");
+  window.board.spec({ticket, text: d.spec, pending: JOBS_BY_TICKET[ticket]?.state?.phase === "spec" && pend ? pend.id : 0});
   setModalTitle(ticket, " — spec");
-  document.getElementById("modal-body").innerHTML =
-    `<div class="mdspec">${md(d.spec)}</div>` + ctl;
-  showModal();
-}
-
-async function decideSpecNote(id, ticket) {
-  const ta = document.getElementById("specnote-" + ticket);
-  const note = (ta.value || "").trim();
-  if (!note) { showError("describe what should change"); return; }
-  await decide(id, "declined", note);
-  closeModal();
+  showModal("spec");
 }
 
 // Per-ticket output: reports and messages rendered, then the activity log.
@@ -575,30 +436,6 @@ async function readDiff(ticket) {
   if (!target) return;
   target.open = true;
   target.scrollIntoView({block: "start"});
-}
-
-// What approving does, in words, for the cards that edit or push.
-function aboutHtml(x) {
-  const a = x.about;
-  if (!a) return "";
-  const pre = t => `<pre class="code" style="margin:4px 0">${esc(t)}</pre>`;
-  let h = "";
-  if (a.kind === "fix") {
-    h += `<div><b>What it will do:</b> a builder agent edits the files in this job's local copy of ` +
-      `<code>${esc(a.value)}</code> and runs the checks. <b>Nothing is pushed or sent.</b> ` +
-      `If it works, a second card asks to push; it replaces the merge request's one commit.</div>`;
-    if (a.instructions) h += `<div><b>It is told:</b>${pre(a.instructions)}</div>`;
-    else h += `<div>No file edit: only the commit message changes.</div>`;
-    if (a.message) h += `<div><b>New commit message:</b>${pre(a.message)}</div>`;
-  } else if (a.kind === "push" && a.info) {
-    const i = a.info;
-    h += `<div><b>Pushing:</b> replaces the merge request's commit <code>${esc(i.was || "?")}</code> ` +
-      `with <code>${esc(i.now)}</code> (force-push to <code>${esc(a.value)}</code>). Checks passed locally.</div>`;
-    h += `<div><b>Commit message:</b> ${esc(i.subject)}</div>`;
-    if (i.asked) h += `<div><b>It was asked to:</b>${pre(i.asked)}</div>`;
-    h += `<div><b>Files in this commit, as pushed:</b>${i.files ? pre(i.files) : " (none)"}</div>`;
-  }
-  return h ? `<details class="about" open><summary>what this does</summary>${h}</details>` : "";
 }
 
 async function retryStep(ticket, key) {
