@@ -13,6 +13,9 @@ const {Settings} = await import("/hub/components/Settings.mjs");
 const {App} = await import("/hub/components/App.mjs");
 const {createStore, useStore} = await import("/ui/lib.mjs");
 const {Toasts, toasts, flash, showError, notify} = await import("/ui/components/Toasts.mjs");
+const cardsLib = await import("/board/cards.mjs");
+const {Card, TodoCard, Pill} = await import("/board/components/Card.mjs");
+const {Board, boardState, drop} = await import("/board/components/Board.mjs");
 const {Header, header, refreshText, refreshSummary} = await import("/board/components/Header.mjs");
 
 let failures = 0;
@@ -270,6 +273,92 @@ await t("toasts: a good one goes by itself, a bad one and a notice stay until cl
   assert.equal(root.querySelectorAll(".toast").length, 2);
   await click(root.querySelectorAll(".toast")[0]);
   assert.deepEqual(texts(root, ".toast"), ["issue-1 finished  ✕"]);
+});
+
+// ---- the board's columns and cards ----
+const COLS = [["todo", "To do", ["fetch", "scoping", "spec"]], ["progress", "In progress", ["build", "gate", "changes-requested", "needs-human"]],
+  ["review", "Review", ["review"]], ["pending", "Pending", ["submitted", "ci-checking"]], ["failed", "Failed", []], ["done", "Done", ["done"]]];
+const job = (ticket, phase, more = {}) => ({ticket, summary: "sum " + ticket, state: {phase, repos: [{name: "app"}]}, ...more});
+await t("cards logic: the column of a job, who holds it, the link, the badges", async () => {
+  const {columnOf, assigneeOf, taskLink, badgesOf, canWork, elapsed, byColumn, needsAttention} = cardsLib;
+  assert.equal(columnOf(job("a", "review"), COLS), "review");
+  assert.equal(columnOf(job("a", "weird"), COLS), "progress");
+  assert.equal(columnOf({state: {phase: "review", repos: [{status: "ci-failed"}]}}, COLS), "failed");
+  assert.equal(needsAttention(job("a", "needs-human"), COLS), true); assert.equal(needsAttention(job("a", "build"), COLS), false);
+  assert.deepEqual(assigneeOf("Ana", false), {who: "Ana", mine: false});
+  assert.deepEqual(assigneeOf("x", true), {who: "you", mine: true});
+  assert.deepEqual(assigneeOf("", false), {who: "nobody", mine: false});
+  assert.equal(taskLink("https://h/r/issues/{n}", "issue-7"), "https://h/r/issues/7");
+  assert.equal(taskLink("", "issue-7"), "#");
+  assert.equal(canWork(job("a", "spec")), true); assert.equal(canWork(job("a", "spec", {running: true})), false);
+  assert.equal(canWork({ticket: "a", state: {phase: "spec", repos: [{mr: {url: "u"}}]}}), false); assert.equal(canWork(job("a", "done")), false);
+  assert.equal(elapsed("2026-01-01T00:00:00Z", Date.parse("2026-01-01T00:01:05Z")), "1m 05s"); assert.equal(elapsed("2026-01-01T00:00:00Z", Date.parse("2026-01-01T00:00:09Z")), "9s");
+  const j = job("T-1", "spec", {reports: true, questions: [1, 2], rca: [{has_report: true}], research_available: true,
+    state: {phase: "spec", repos: [{name: "app", status: "ci-failed"}, {name: "lib", mr: {url: "u"}, validation_incomplete: true}]}});
+  const decisions = [{ticket: "T-1", status: "pending", action: "spec:approve"}, {ticket: "T-1", status: "pending", action: "x"}, {ticket: "other", status: "pending"}];
+  assert.deepEqual(badgesOf(j, decisions).map(b => b.text), ["CI ✗ app", "MR lib", "validation incomplete", "triage ✓", "RCA ✓", "research ✓", "2 approvals?", "spec approval?"]);
+  assert.deepEqual(badgesOf(job("T-2", "needs-refinement", {questions: [1]}), []).map(b => b.text), ["app", "1 questions", "no research yet"]);
+  assert.deepEqual(Object.keys(byColumn([job("a", "review"), job("b", "spec"), job("c", "review")], COLS)), ["review", "todo"]);
+});
+await t("a job card: the pill, the buttons that fit, the assignee, the detail, opening on a click but not on a button", async root => {
+  const calls = []; for (const n of ["requestCheck", "researchTask", "startWork", "viewOutput"]) window[n] = ticket => calls.push(n + " " + ticket);
+  let toggled = [];
+  const j = job("issue-3", "spec", {assigned: false, assignee: "Ana", running: true, events: [{text: "writing the spec", ts: new Date().toISOString()}]});
+  render(html`<${Card} job=${j} cols=${COLS} decisions=${[]} taskUrl="https://h/r/issues/{n}" open=${false} onToggle=${x => toggled.push(x)} detail=${() => "<b>detail</b>"} />`, root); await settle();
+  const card = root.querySelector(".card");
+  assert.equal(card.querySelector(".ticket").attrs.href, "https://h/r/issues/3");
+  assert.equal(card.querySelector(".pill").textContent, "spec"); assert.ok(card.querySelector(".pill").attrs.class.includes("p-blue"));
+  assert.deepEqual(texts(card, ".chk-btn"), ["check", "chat"]);          // it is running: nothing to start
+  render(html`<${Card} job=${{...j, running: false}} cols=${COLS} decisions=${[]} taskUrl="https://h/r/issues/{n}" open=${false} onToggle=${x => toggled.push(x)} detail=${() => "<b>detail</b>"} />`, root); await settle();
+  assert.deepEqual(texts(root, ".chk-btn"), ["check", "research", "start", "chat"]); assert.equal(root.querySelector(".progress"), null);
+  render(html`<${Card} job=${j} cols=${COLS} decisions=${[]} taskUrl="https://h/r/issues/{n}" open=${false} onToggle=${x => toggled.push(x)} detail=${() => "<b>detail</b>"} />`, root); await settle();
+  assert.equal(card.querySelector(".assignee").textContent, "assigned to Ana"); assert.ok(card.querySelector(".assignee").attrs.class.includes("warn"));
+  assert.match(card.querySelector(".progress").textContent, /writing the spec 0s/);
+  assert.equal(card.querySelector(".detail").innerHTML, "<b>detail</b>");
+  render(html`<${Card} job=${{...j, running: false}} cols=${COLS} decisions=${[]} taskUrl="" open=${false} onToggle=${x => toggled.push(x)} />`, root); await settle();
+  await click(button(root, "start")); await click(button(root, "chat")); await click(button(root, "check"));
+  assert.deepEqual(calls, ["startWork issue-3", "viewOutput issue-3", "requestCheck issue-3"]); assert.deepEqual(toggled, []);
+  await click(card.querySelector(".sum")); assert.deepEqual(toggled, ["issue-3"]);
+});
+await t("a job card with CI failing is marked, an open one shows open, a finished one offers only check and chat", async root => {
+  const done = job("T-9", "done", {state: {phase: "done", repos: [{name: "app", status: "ci-failed"}]}});
+  render(html`<${Card} job=${done} cols=${COLS} decisions=${[]} taskUrl="" open=${true} onToggle=${() => {}} />`, root); await settle();
+  const cls = root.querySelector(".card").attrs.class;
+  assert.ok(cls.includes("attention") && cls.includes("open"));
+  assert.deepEqual(texts(root, ".chk-btn"), ["check", "chat"]);
+  assert.equal(root.querySelector(".ticket").attrs.href, "#");
+});
+await t("a waiting task card: its rule, who holds it, research and start", async root => {
+  const calls = []; window.researchTask = x => calls.push("r " + x); window.startTodo = x => calls.push("s " + x);
+  render(html`<${TodoCard} task=${{ticket: "issue-8", summary: "Fix it", project: "me/app", status: "open", assignee: "", mine: false, matched: "labeled"}} taskUrl="" />`, root); await settle();
+  assert.equal(root.querySelector(".sum").textContent, "Fix it");
+  assert.equal(texts(root, ".meta")[0], "me/app · open");
+  assert.equal(root.querySelector(".assignee").textContent, "assigned to nobody");
+  assert.equal(root.querySelector(".badge").textContent, "labeled");
+  await click(button(root, "research")); await click(button(root, "start"));
+  assert.deepEqual(calls, ["r issue-8", "s issue-8"]);
+});
+await t("the board: cards in their columns with counts, the rule when To do is empty, a click opens a card", async root => {
+  window.detailHtml = () => "";
+  boardState.set({cols: COLS, jobs: [job("A-1", "review"), job("A-2", "build"), job("A-3", "review")], todos: [], decisions: [], taskUrl: "", todoRule: "assigned to me", open: null});
+  render(html`<${Board} />`, root); await settle();
+  assert.deepEqual(texts(root, ".colhead"), ["To do0", "In progress1", "Review2", "Pending0", "Failed0", "Done0"]);
+  assert.equal(root.querySelector("#col-todo .empty").textContent, "empty — assigned to me");
+  assert.equal(root.querySelector("#col-review").querySelectorAll(".card").length, 2);
+  await click(root.querySelector("#card-A-1 .sum")); assert.ok(root.querySelector("#card-A-1").attrs.class.includes("open"));
+  await click(root.querySelector("#card-A-1 .sum")); assert.ok(!root.querySelector("#card-A-1").attrs.class.includes("open"));
+  boardState.set({todos: [{ticket: "issue-9", summary: "x", assignee: "", mine: false}]}); await settle();
+  assert.equal(root.querySelector("#col-todo .colhead .c").textContent, "1"); assert.ok(!root.querySelector("#col-todo .empty"));
+  assert.equal(root.querySelector("#col-failed").attrs["data-col"], undefined);
+});
+await t("dropping: a card moves its phase, a waiting task starts a job, a refused move says so, and the failed column takes nothing", async () => {
+  const log = api({"/api/phase/A-1": () => ({data: {}}), "/api/jira-start/issue-9": () => ({data: {}}), "/api/phase/A-2": () => ({ok: false, data: {}})});
+  let refreshed = 0; const opts = {todoTickets: new Set(["issue-9", "issue-4"]), jobs: {"A-1": 1, "A-2": 1, "issue-4": 1}, refresh: () => refreshed++};
+  toasts.set({list: []});
+  await drop("A-1", "review", opts); await drop("issue-9", "progress", opts); await drop("issue-4", "review", opts);   // issue-4 has a job already
+  await drop("A-1", "failed", opts);
+  assert.deepEqual(log.map(l => l[0]), ["/api/phase/A-1", "/api/jira-start/issue-9", "/api/phase/issue-4"]);
+  assert.deepEqual(log[0][1], {phase: "review"}); assert.equal(refreshed, 3);
 });
 
 // ---- the board's header ----

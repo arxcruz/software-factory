@@ -5,9 +5,11 @@ import {html, render} from "/ui/lib.mjs";
 import {ConfirmHost, confirmModal} from "/ui/components/Confirm.mjs";
 import {Toasts, flash, showError, notify, askNotifications} from "/ui/components/Toasts.mjs";
 import {Header, header} from "/board/components/Header.mjs";
+import {Board, boardState} from "/board/components/Board.mjs";
 
 window.confirmModal = confirmModal;
-window.board = {flash, showError, notify, askNotifications, header: patch => header.set(patch)};
+window.board = {flash, showError, notify, askNotifications, header: patch => header.set(patch), state: patch => boardState.set(patch)};
 
 render(html`<${Header} />`, document.getElementById("header"));
+render(html`<${Board} />`, document.getElementById("board"));
 render(html`<${ConfirmHost} /><${Toasts} />`, document.getElementById("components"));

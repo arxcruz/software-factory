@@ -20,6 +20,9 @@ get = lambda path: urllib.request.urlopen(base + path, timeout=10).read().decode
 html = get("/")
 html = html.replace('<link rel="stylesheet" href="/board/style.css">', "<style>\n" + get("/board/style.css") + "</style>")
 html = html.replace('<script defer src="/board/legacy.js"></script>', "<script>\n" + get("/board/legacy.js") + "</script>")
+# the cards and columns are components now: their source follows as plain text, so "the board has this code" still reads
+for name in ("cards.mjs", "components/Card.mjs", "components/Board.mjs"):
+    html += '<script type="text/plain" data-file="%s">\n%s</script>\n' % (name, get("/board/" + name))
 print(html)
 PY
 }
@@ -1724,9 +1727,9 @@ t "dashboard: the todo cache is .todos.json; the old .jira-todos.json is still r
     && [[ -f "$SBX/tc-jobs2/.todos.json" && ! -f "$SBX/tc-jobs2/.jira-todos.json" ]] && ok || fail "before=$before after=$after"
 t "dashboard: page renders jira todo cards and drag-to-start JS"
   page7=$(page_of $PORT7)
-  grep -q 'jiraCardHtml' <<<"$page7" \
+  grep -q 'export function TodoCard' <<<"$page7" \
     && grep -q '/api/jira-start/' <<<"$page7" \
-    && grep -q 'data-jira="1"' <<<"$page7" \
+    && grep -q 'data-jira="1"' <<<"$page7" && grep -q 'DROP_PHASE' <<<"$page7" \
     && ok || fail "page missing jira card code"
 t "page JS still parses with the jira card code"
   if command -v node >/dev/null 2>&1; then
@@ -1965,7 +1968,7 @@ t "dashboard: page renders the check buttons"
   page8=$(page_of $PORT8)
   grep -q 'id="check-all"' "$FACTORY_DIR/dashboard/board/components/Header.mjs" \
     && grep -q 'requestCheckAll' <<<"$page8" \
-    && grep -q 'requestCheck(' <<<"$page8" \
+    && grep -q 'name="requestCheck"' <<<"$page8" \
     && grep -q 'chk-btn' <<<"$page8" \
     && ok || fail "page missing check-button code"
   rm -rf "$JOBS_DIR/.events-lock"
@@ -3010,7 +3013,7 @@ t "to-do cards have start and research; research on one creates its job"
   curl -s -o /dev/null -X POST "http://127.0.0.1:$TPORT/api/research/TODO-9"
   other=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$TPORT/api/research/TODO-8")
   { kill $TPID && wait $TPID; } 2>/dev/null
-  grep -q "startTodo('" <<<"$page9" && assert_file "$SBX/todojobs/TODO-9/state.json" \
+  grep -q 'name="startTodo"' <<<"$page9" && assert_file "$SBX/todojobs/TODO-9/state.json" \
     && assert_eq "404" "$other" "unlisted" && ok || fail "page or job missing"
 
 t "new conversation: transcript archived, session and context forgotten"
