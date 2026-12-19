@@ -23,3 +23,26 @@ def test_the_documented_commands_exist():
     known = {c.name for c in registry.all_commands()}
     for verb in re.findall(r"^\| `factory (\w+)", DOC, flags=re.M):
         assert verb in known, f"docs/cli.md mentions a command that is gone: {verb}"
+
+
+def test_every_link_in_the_docs_leads_somewhere():
+    """A page that links to a file or an anchor that is gone is a bug in the page."""
+    import re
+    root = Path(__file__).resolve().parents[2]
+    pages = [root / "README.md", root / "INSTALL.md", *sorted((root / "docs").glob("*.md"))]
+    broken = []
+    for page in pages:
+        text = page.read_text()
+        text = re.sub(r"```.*?```", "", text, flags=re.S)
+        for target in re.findall(r"\]\(([^)\s]+)\)", text):
+            if re.match(r"[a-z]+:", target):
+                continue                                              # http(s), mailto
+            path, _, anchor = target.partition("#")
+            found = (page.parent / path).resolve() if path else page
+            if not found.exists():
+                broken.append(f"{page.name}: {target}")
+            elif anchor and found.suffix == ".md":
+                heads = {re.sub(r"[^\w\- ]", "", h.lower()).strip().replace(" ", "-") for h in re.findall(r"^#+ (.+)$", found.read_text(), flags=re.M)}
+                if anchor not in heads:
+                    broken.append(f"{page.name}: {target} (no such heading)")
+    assert not broken, broken
