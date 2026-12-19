@@ -10,6 +10,9 @@ from factory import tracker, trackers
 from factory.core import project_config
 from factory.trackers import forge, jira
 
+from test_hub import box, call, server  # noqa: F401  (the hub fixtures)
+from test_project_edit import make
+
 
 def cfg_of(kind="github", **backlog):
     cfg = {"tracker": {"type": kind, "repo": "o/r", "host": f"{kind}.example"}, "prefixes": {"label": "factory"}}
@@ -274,3 +277,113 @@ def test_happy_the_refresh_reads_the_backlog_after_the_waiting_tasks_and_leaves_
     monkeypatch.setattr(board.task_cache, "todos", lambda: (_ for _ in ()).throw(board.FactoryError("down")))
     got.clear()
     assert board._run_checks()["errors"] == ["waiting tasks: down"] and got == []        # no tracker answer: no backlog guess either
+
+
+# ---- starting and claiming from the Backlog -------------------------------------------------
+
+def post(board, path):
+    import threading
+    import urllib.error
+    import urllib.request
+    srv = board.ThreadingHTTPServer(("127.0.0.1", 0), board.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        try:
+            r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}{path}", data=b"{}", method="POST"))
+            return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+    finally:
+        srv.shutdown()
+
+
+@pytest.fixture
+def listed(board, monkeypatch):
+    """A board whose backlog holds issue-1 and whose To do holds issue-2; job creation and starting are recorded."""
+    monkeypatch.setattr(board, "task_settings", lambda: cfg_of(enabled=True))
+    board.BACKLOG_CACHE.write_text(json.dumps([{"ticket": "issue-1"}]))
+    board.TODOS_CACHE.write_text(json.dumps([{"ticket": "issue-2"}]))
+    seen = []
+
+    def create(ticket):
+        folder = board.JOBS_DIR / ticket
+        if folder.exists():
+            raise board.FactoryError("job already exists")
+        folder.mkdir()
+        (folder / "state.json").write_text(json.dumps({"ticket": ticket, "phase": "fetch", "repos": []}))
+    monkeypatch.setattr(board.jobstate, "create", create)
+    monkeypatch.setattr(board, "start_runner", lambda ticket, command="check", **kw: seen.append((ticket, command)) or None)
+    return board, seen
+
+
+def test_happy_start_works_for_a_backlog_task_and_for_a_waiting_one(listed):
+    board, seen = listed
+    assert post(board, "/api/jira-start/issue-1")[0] == 200 and post(board, "/api/jira-start/issue-2")[0] == 200
+    assert seen == [("issue-1", "start"), ("issue-2", "start")]
+    assert not (board.JOBS_DIR / "issue-1" / "runner.json").exists()            # a start is a start: no claim flag
+
+
+def test_happy_claiming_makes_the_job_and_marks_it_to_stop_once_the_task_is_yours(listed):
+    board, seen = listed
+    assert post(board, "/api/claim/issue-1")[0] == 200
+    assert json.loads((board.JOBS_DIR / "issue-1" / "runner.json").read_text())["claim_only"] is True
+    assert seen == [("issue-1", "start")]                                      # the runner does the assigning, then stops
+
+
+def test_error_a_task_that_is_in_neither_list_or_is_not_a_task_cannot_be_started_or_claimed(listed):
+    board, seen = listed
+    assert post(board, "/api/claim/issue-77")[0] == 400 and post(board, "/api/jira-start/issue-77")[0] == 400
+    assert post(board, "/api/claim/not-an-issue")[0] == 400
+    assert seen == []
+
+
+def test_happy_approving_the_assignment_carries_the_waiting_job_on_by_itself(board, monkeypatch):
+    started = []
+    monkeypatch.setattr(board, "start_runner", lambda ticket, command="check", **kw: started.append((ticket, command)))
+    job = board.JOBS_DIR / "issue-1"
+    job.mkdir()
+    state = {"ticket": "issue-1", "phase": "fetch"}
+    (job / "state.json").write_text(json.dumps(state))
+    status = {"v": "done"}
+    monkeypatch.setattr(board.actions, "status_of", lambda j, key: status["v"] if key == "assign:me" else None)
+    applying = type("P", (), {"wait": lambda self: None})()
+    board._carry_on_after_assign(applying, "issue-1")
+    assert started == [("issue-1", "start")]
+    started.clear(); status["v"] = "stopped"                                    # the tracker refused: nothing to carry on
+    board._carry_on_after_assign(applying, "issue-1")
+    status["v"] = "done"; (job / "state.json").write_text(json.dumps({**state, "phase": "spec"}))    # already past fetch
+    board._carry_on_after_assign(applying, "issue-1")
+    assert started == []
+
+
+def test_happy_a_claimed_job_stops_after_fetch_and_a_started_one_goes_on_to_the_spec(tmp_path, monkeypatch):
+    from factory import runner
+    job = tmp_path / "issue-1"
+    job.mkdir()
+    (job / "state.json").write_text(json.dumps({"ticket": "issue-1", "phase": "fetch", "repos": []}))
+    (job / "runner.json").write_text(json.dumps({"claim_only": True}))
+    said, spec = [], []
+    monkeypatch.setattr(runner.config, "load", lambda: {})
+    monkeypatch.setattr(runner, "prepare", lambda cfg, j, r: ("claude", {}, None))
+    monkeypatch.setattr(runner, "fetch", lambda cfg, j, r: True)
+    monkeypatch.setattr(runner, "run_actions", lambda cfg, j, r=None: [])
+    monkeypatch.setattr(runner, "write_spec", lambda cfg, j, r, feedback="": spec.append(j.name))
+    monkeypatch.setattr(runner, "dash", lambda *a: said.append(a))
+    runner.start("issue-1", job, None)
+    assert spec == [] and any("press start" in a[-1] for a in said)
+    assert "claim_only" not in json.loads((job / "runner.json").read_text())      # claimed once; the next start is a start
+    runner.start("issue-1", job, None)
+    assert spec == ["issue-1"]
+
+
+# ---- the hub's settings panel saves and returns it ------------------------------------------
+
+def test_happy_the_hub_saves_the_backlog_rules_returns_them_and_refuses_a_bad_one(server, box):
+    import yaml
+    folder = make(box)
+    status, data = call(server, "/api/projects/a/settings", {"tracker": {"type": "github", "repo": "o/r", "backlog": {"enabled": True, "labels": ["ready"], "limit": "10"}}})
+    assert status == 200 and data["settings"]["tracker"]["backlog"] == {"enabled": True, "labels": ["ready"], "limit": 10}
+    assert yaml.safe_load((folder / "config.yaml").read_text())["tracker"]["backlog"]["limit"] == 10
+    before = (folder / "config.yaml").read_text()
+    status, data = call(server, "/api/projects/a/settings", {"tracker": {"backlog": {"limit": "0"}}})
+    assert status == 400 and "tracker.backlog.limit" in " ".join(data["problems"]) and (folder / "config.yaml").read_text() == before

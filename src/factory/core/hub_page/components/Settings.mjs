@@ -67,6 +67,9 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
       <${Field} label="Branch prefix" help="branches the factory makes start with this">${text("prefixes.branch", {placeholder: "factory/"})}<//>
       <${Field} label="Waiting tasks: those assigned to me" hidden=${!shown("tracker.todo.assigned")}><${Check} checked=${values["tracker.todo.assigned"]} onChange=${set("tracker.todo.assigned")} /><//>
       <${Field} label="Waiting tasks: or carrying one of these labels" help="comma separated" hidden=${!shown("tracker.todo.labels")}>${text("tracker.todo.labels", {placeholder: "default: " + (prefixLabel ? prefixLabel + ":" : "") + "todo"})}<//>
+      <${Field} label="Show a Backlog column" help="the newest open tasks that are not waiting for you and have no job yet" hidden=${!shown("tracker.backlog.enabled")}><${Check} checked=${values["tracker.backlog.enabled"]} onChange=${set("tracker.backlog.enabled")} /><//>
+      <${Field} label="Backlog: only tasks with one of these labels" help="comma separated; empty shows every open task" hidden=${!shown("tracker.backlog.labels")}>${text("tracker.backlog.labels", {placeholder: "every open task", disabled: !values["tracker.backlog.enabled"]})}<//>
+      <${Field} label="Backlog: show at most" help="the newest tasks, 1 to 100" hidden=${!shown("tracker.backlog.limit")}>${text("tracker.backlog.limit", {type: "number", min: "1", max: "100", disabled: !values["tracker.backlog.enabled"]})}<//>
       <${Field} label="Jira: waiting tasks by your own query" help="your own JQL; replaces the two rules above" hidden=${!shown("tracker.todo.query")}>${text("tracker.todo.query", {placeholder: "project = KEY AND ..."})}<//>`,
     html`<${Field} label="CI"><${Choice} options=${["none", "github-actions", "gitlab-ci", "zuul"]} value=${values["ci.type"]} onChange=${set("ci.type")} /><//>
       <${Field} label="Zuul API URL" hidden=${!shown("ci.api")}>${text("ci.api")}<//>

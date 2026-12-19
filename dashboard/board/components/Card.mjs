@@ -51,18 +51,19 @@ export function Card({job, decisions, taskUrl, open, onToggle, detail, filter = 
   </div>`;
 }
 
-// a task waiting in the tracker: it has no job until it is started
-export function TodoCard({task, taskUrl, filter = {}}) {
+// a task waiting in the tracker, or one from the Backlog: it has no job until it is started
+export function TodoCard({task, taskUrl, filter = {}, backlog = false}) {
   const dim = Object.values(filter).some(Boolean);          // a task with no job is neither waiting for me nor failing
   return html`<div class=${"card" + (dim ? " dim" : "")} id=${"jira-" + task.ticket} draggable="true" data-ticket=${task.ticket} data-jira="1"
       onDragStart=${startDrag(task.ticket)} onDragEnd=${endDrag}>
     <div><a class="ticket" href=${taskLink(taskUrl, task.ticket)} target="_blank" rel="noopener" onClick=${e => e.stopPropagation()}>${task.ticket}</a>
-      <span class="pill muted">todo</span></div>
+      <span class="pill muted">${backlog ? "backlog" : "todo"}</span></div>
     ${task.summary ? html`<div class="sum">${task.summary}</div>` : ""}
     <div class="meta">${task.project || ""}${task.status ? " · " + task.status : ""}</div>
     <${Assignee} name=${task.assignee} mine=${task.mine} />
-    <div class="badges"><span class="badge">${task.matched || "assigned"}</span></div>
-    <div><${Button} title="Investigate before speccing" name="researchTask" ticket=${task.ticket}>research</${Button}>
-      <${Button} title="Fetch the task and write its spec" name="startTodo" ticket=${task.ticket}>start</${Button}></div>
+    ${backlog ? "" : html`<div class="badges"><span class="badge">${task.matched || "assigned"}</span></div>`}
+    <div>${backlog ? "" : html`<${Button} title="Investigate before speccing" name="researchTask" ticket=${task.ticket}>research</${Button}> `}<${Button}
+        title=${backlog ? "Assign it to you, fetch it and write its spec (drag it to To do to only take it)" : "Fetch the task and write its spec"}
+        name="startTodo" ticket=${task.ticket}>start</${Button}></div>
   </div>`;
 }

@@ -594,7 +594,7 @@ def take_assignment(cfg, job, task, requested):
     who = task["assignee"]
     # a task somebody else holds is only taken over on an explicit yes, whatever the policy says
     actions.propose(cfg, job, "assign:me", "assign", who or "nobody",
-                    description=(f"assign {job.name} to you (now assigned to {who})" if who
+                    description=(f"{job.name} is assigned to {who}, not to you. Take it? This assigns it to you directly." if who
                                  else f"assign {job.name} to you (now assigned to nobody)"),
                     always_ask=bool(who))
     for error in run_actions(cfg, job, requested):
@@ -871,6 +871,11 @@ def start(ticket, job, requested):
         for error in run_actions(cfg, job, requested):
             print(f"runner: {error}", file=sys.stderr)
         if not proceed:
+            return
+        memory = read_json(job / "runner.json", {})
+        if memory.pop("claim_only", None):        # taken from the Backlog without starting: stop once it is the owner's
+            write_json(job / "runner.json", memory)
+            dash("note", job.name, "it is yours now; press start when you want it worked on")
             return
     write_spec(cfg, job, requested)
     for error in run_actions(cfg, job, requested):

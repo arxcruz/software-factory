@@ -83,7 +83,23 @@ tracker:
   are merged. Jira runs `project = KEY AND resolution = Unresolved [AND labels in (...)] ORDER BY created DESC`.
 - The board keeps it in `jobs/.backlog.json`, written when you refresh (like `.todos.json`); a refresh that cannot
   reach the tracker keeps the old file and reports the error. Turning the Backlog off removes the file.
-- `/api/jobs` carries `backlog_enabled` and `backlog_tickets`. (The column itself is the next step, issue #73.)
+- `/api/jobs` carries `backlog_enabled` and `backlog_tickets`.
+
+On the board and in the settings:
+
+- **Settings, Tasks tab**: *Show a Backlog column*, *Backlog: only tasks with one of these labels* (comma separated,
+  empty = every open task) and *Backlog: show at most*. The last two are greyed while the box is off. None of them is
+  shown for local tasks.
+- **The column** is the first one, shown only when the Backlog is on. Its cards say who holds the task ("assigned to
+  nobody", "assigned to you", or a name).
+- **Start** on a Backlog card assigns the task to you (by the `tracker_assign` policy), fetches it and writes its spec.
+  With `ask` there is one question to answer; once you approve it the job carries on by itself, you do not press start
+  again.
+- **Dragging a Backlog card to To do** only takes it: the job appears in To do, the task is assigned to you, and nothing
+  else happens until you press start. Dropping it on any other column does nothing.
+- **A task someone else holds always asks**, whatever the policy (even `auto`): "*issue-7 is assigned to Ana, not to you.
+  Take it? This assigns it to you directly.*" Say no and nothing is changed. (`tracker_assign: never` assigns nothing and
+  does not ask: the job stops saying so.)
 
 ## Adding a tracker
 

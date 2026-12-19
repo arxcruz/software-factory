@@ -178,7 +178,7 @@ def test_happy_a_task_held_by_someone_else_always_asks_even_on_auto(world):
     job, task, log = world
     task["assignee"] = "Ana"
     assert runner.fetch(cfg_with("auto"), job) is False
-    assert ("card", "assign issue-5 to you (now assigned to Ana)") in log
+    assert ("card", "issue-5 is assigned to Ana, not to you. Take it? This assigns it to you directly.") in log
     assert ("assign", "issue-5") not in log
     assert read(job)["assignee"] == "Ana"
 
