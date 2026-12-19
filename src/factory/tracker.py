@@ -43,6 +43,19 @@ def todos(cfg):
     return backend(cfg).todos(cfg)
 
 
+def backlog_enabled(cfg):
+    try:
+        return backend(cfg).backlog_rules(cfg)["enabled"]
+    except TrackerError:
+        return False
+
+
+def backlog(cfg, exclude=()):
+    """The Backlog: newest open tasks that are not waiting or taken. [] when the project does not use one."""
+    found = backend(cfg)
+    return found.backlog(cfg, set(exclude)) if found.backlog_rules(cfg)["enabled"] else []
+
+
 def comment(cfg, ticket, text):
     return backend(cfg).comment(cfg, ticket, text)
 

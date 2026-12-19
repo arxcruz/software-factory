@@ -139,6 +139,7 @@ def _tracker(problems, answers):
     if t["type"] in trackers.REGISTRY:
         trackers.REGISTRY[t["type"]].validate(problems, t)
         trackers.REGISTRY[t["type"]].validate_todo(problems, t)
+        trackers.REGISTRY[t["type"]].validate_backlog(problems, t)
     return t
 
 
