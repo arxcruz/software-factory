@@ -625,7 +625,8 @@ function addRepo() {
     el("input", {placeholder: "name", className: "r-name"}),
     el("input", {placeholder: "clone URL (git@github.com:you/app.git)", className: "r-origin"}),
     el("input", {placeholder: "check command", className: "r-checks"}),
-    el("label", {className: "r-forklabel"}, el("input", {type: "checkbox", className: "r-fork"}), " fork of another repository"),
+    el("label", {className: "r-forklabel", style: "display:flex;gap:8px;align-items:center;margin:2px 0"},
+      el("input", {type: "checkbox", className: "r-fork", style: "width:auto"}), "fork of another repository"),
     el("input", {placeholder: "upstream URL: the original repository, where pull requests go", className: "r-upstream", hidden: true}));
   const fork = row.querySelector(".r-fork"), up = row.querySelector(".r-upstream");
   fork.onchange = () => { up.hidden = !fork.checked; if (!fork.checked) up.value = ""; };

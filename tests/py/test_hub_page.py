@@ -73,3 +73,8 @@ def test_happy_the_create_form_carries_fork_and_upstream_into_the_answers():
     assert got[0] == {"name": "a", "origin": "o", "upstream": "u", "fork": True}
     assert got[1]["fork"] is False and "fork" not in got[2]
     assert 'className: "r-fork"' in hub.PAGE and 'fork: r.querySelector(".r-fork").checked' in hub.PAGE
+
+
+def test_happy_the_fork_checkbox_sits_beside_its_text_not_across_the_row():
+    row = hub.PAGE[hub.PAGE.index('className: "r-forklabel"'):hub.PAGE.index('className: "r-upstream"')]
+    assert "display:flex" in row and 'className: "r-fork", style: "width:auto"' in row
