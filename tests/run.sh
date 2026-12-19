@@ -19,7 +19,7 @@ base = sys.argv[1]
 get = lambda path: urllib.request.urlopen(base + path, timeout=10).read().decode()
 html = get("/")
 html = html.replace('<link rel="stylesheet" href="/board/style.css">', "<style>\n" + get("/board/style.css") + "</style>")
-html = html.replace('<script src="/board/legacy.js"></script>', "<script>\n" + get("/board/legacy.js") + "</script>")
+html = html.replace('<script defer src="/board/legacy.js"></script>', "<script>\n" + get("/board/legacy.js") + "</script>")
 print(html)
 PY
 }
@@ -782,7 +782,7 @@ t "dashboard: refresh-repos button and endpoint run the sync"
   { kill $UPID && wait $UPID; } 2>/dev/null
   echo "$resp" | grep -q '"ok": *true' && ! echo "$resp" | grep -q "factory-ufbx: not a git checkout" \
     && echo "$resp" | grep -q "not cloned yet" \
-    && grep -q 'id="update-repos"' <<<"$page3" \
+    && grep -q 'id="update-repos"' "$FACTORY_DIR/dashboard/board/components/Header.mjs" \
     && ok || fail "resp: $resp page has button: $(echo "$page3" | grep -c update-repos)"
 t "board: the check buttons check at once, without asking (clicking is the confirmation)"
   ! grep -qE 'confirmModal\((`Check \$\{ticket\}\?`|"Check all jobs)' "$FACTORY_DIR/dashboard/board/legacy.js" \
@@ -809,7 +809,7 @@ t "dashboard and hub: messages are toasts and questions are our own modal, never
   ! grep -rqE '(^|[^A-Za-z.])(alert|confirm|prompt)\(' "$FACTORY_DIR/dashboard/server.py" "$FACTORY_DIR/src/factory/core/hub.py" \
       --include='*.js' --include='*.mjs' --include='*.html' --include='*.py' --exclude-dir=vendor --exclude-dir=__pycache__ \
       "$FACTORY_DIR/dashboard/board" "$FACTORY_DIR/src/factory/core/hub_page" "$FACTORY_DIR/src/factory/core/ui" \
-    && grep -q 'function showError' "$FACTORY_DIR/dashboard/board/legacy.js" \
+    && grep -q 'export const showError' "$FACTORY_DIR/src/factory/core/ui/components/Toasts.mjs" \
     && ok || fail "a browser dialog (alert, confirm, prompt) is used in the board or hub page"
 t "dashboard: every <script> block in the served page parses as JS"
   # Skipped loudly (not failed, not silently passed) when no JS runtime exists.
@@ -1178,7 +1178,7 @@ lessons.add([{'agent':'triage','rule':'Say which logs are missing.'},{'agent':'s
   echo "$st" | jq -e '.pending == 2 and .pack.writable == true and .pack.commit == "ask" and (.proposals[0].id == "L2")' >/dev/null \
     && assert_eq "2" "$np" "badge count" && assert_eq "200 200 400 404" "$ca $cr $cr2 $c404" "codes" \
     && [[ "$cbad" != 200 ]] && grep -q "List what is out of scope, briefly" "$SBX/lp/lessons/demo/spec.md" \
-    && grep -q 'id="lessons-btn"' <<<"$pg" && ok || fail "st=$st np=$np codes=$ca $cr $cr2 $c404 $cbad"
+    && grep -q 'id="lessons-btn"' "$FACTORY_DIR/dashboard/board/components/Header.mjs" && ok || fail "st=$st np=$np codes=$ca $cr $cr2 $c404 $cbad"
 t "lessons: recurrence compares the time after approval with the same time before; expiry is a review date"
   got=$("$PY" - "$LIB" <<'PYX'
 import sys, json, calendar, time; sys.path.insert(0, sys.argv[1]); import lessons
@@ -1312,7 +1312,7 @@ import sys; sys.path.insert(0, '$LIB'); import incidents; incidents.ensure_backf
 t "page: every button shows it was pressed (busy until its requests finish), actions confirm what they did, lessons are cards"
   pgx=$(page_of $PORT6 2>/dev/null)
   [[ -n "$pgx" ]] || pgx=$(cat "$FACTORY_DIR/dashboard/board/index.html" "$FACTORY_DIR/dashboard/board/style.css" "$FACTORY_DIR/dashboard/board/legacy.js")
-  grep -q 'button.busy' <<<"$pgx" && grep -q 'window.fetch = ' <<<"$pgx" && grep -q 'function flash(' <<<"$pgx" \
+  grep -q 'button.busy' <<<"$pgx" && grep -q 'window.fetch = ' <<<"$pgx" && grep -q 'export const flash' "$FACTORY_DIR/src/factory/core/ui/components/Toasts.mjs" \
     && grep -q 'class="lcard' <<<"$pgx" && grep -q "flash(" <<<"$pgx" && ! grep -q 'alert((await r.text()) || "failed")' <<<"$pgx" && ok || fail "markers"
 t "review fixes: approve and reject racing never leave a rule in the pack that is recorded as rejected"
   rm -rf "$SBX/rc" "$SBX/jobs-race"; "$FACTORY_DIR/bin/pack.sh" init "$SBX/rc" >/dev/null 2>&1; pcfg "$SBX/rc1.yaml" "$SBX/rc"
@@ -1514,6 +1514,7 @@ const body = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
 // stub the DOM enough for the page script to load
 const el = () => ({innerHTML: "", textContent: "", hidden: true, value: "",
   addEventListener() {}, classList: {add() {}, remove() {}}, appendChild() {}});
+globalThis.window = {board: {flash() {}, showError() {}, notify() {}, askNotifications() {}, header() {}}};
 globalThis.document = {getElementById: id => id === "boot" ? {textContent: "[]"} : el(), querySelectorAll: () => [], querySelector: el,
   addEventListener() {}};
 globalThis.setInterval = () => 0;
@@ -1552,7 +1553,7 @@ setTitle(".project", "project chat");
 checks.push([titleEl.innerHTML === "project chat" ? /^/ : /never/, "project chat title is not a link"]);
 // approval cards explain what approving does, and escape what the agent wrote
 const about = new Function("document", grab("const esc", "const jsq") +
-  grab("function aboutHtml", "function showDefaultProfile") + "; return aboutHtml;")({});
+  grab("function aboutHtml", "async function retryStep") + "; return aboutHtml;")({});
 const fixCard = about({about: {kind: "fix", value: "app", instructions: "do <b>x</b>", message: "Subj"}});
 checks.push([/Nothing is pushed or sent/.test(fixCard) && /do &lt;b&gt;x&lt;\/b&gt;/.test(fixCard) && /New commit message/.test(fixCard) ? /^/ : /never/, "fix card says what it does"]);
 const pushCard = about({about: {kind: "push", value: "app", info: {subject: "S", files: " a.yaml | 2 +-", was: "aaaa", now: "bbbb", asked: "q"}}});
@@ -1692,7 +1693,7 @@ t "dashboard: the board refreshes once by itself at start, then only on the time
     && assert_eq "$m1" "$m2" "polling makes no tracker call" \
     && assert_eq "[true,1]" "$btn" "the button still refreshes" \
     && assert_eq "button" "$by" "who asked is kept" \
-    && grep -q 'id="refresh-state"' <<<"$page8" && grep -q 'showRefreshState' <<<"$page8" \
+    && grep -q 'id="refresh-state"' "$FACTORY_DIR/dashboard/board/components/Header.mjs" && grep -q 'refreshText' "$FACTORY_DIR/dashboard/board/components/Header.mjs" \
     && ok || fail "first=$first m1=$m1 m2=$m2 btn=$btn by=$by"
 t "dashboard: the todo cache is .todos.json; the old .jira-todos.json is still read when the tracker cannot be asked"
   TCFX="$SBX/factory-tc"; mkdir -p "$TCFX" "$SBX/tc-tasks" "$SBX/tc-jobs" "$SBX/tc-jobs2"
@@ -1933,7 +1934,7 @@ t "page: a finished run is announced, with the approval waiting"
   if command -v node >/dev/null 2>&1; then
     cat > "$SBX/fin.js" <<'JSEOF'
 const src = require("fs").readFileSync(0, "utf8");
-const body = src.match(/const lastStep[\s\S]*?\n}\nfunction notify/)[0].replace(/function notify$/, "");
+const body = src.match(/const lastStep[\s\S]*?\n}\nconst typing/)[0].replace(/const typing$/, "");
 const f = new Function("const esc = s => s;" + body + "return finishedNotices;")();
 const jobs = [{ticket: "A-1", running: false, events: [{text: "fix ready"}]},
               {ticket: "B-2", running: true, events: []}];
@@ -1962,7 +1963,7 @@ JSEOF
   fi
 t "dashboard: page renders the check buttons"
   page8=$(page_of $PORT8)
-  grep -q 'id="check-all"' <<<"$page8" \
+  grep -q 'id="check-all"' "$FACTORY_DIR/dashboard/board/components/Header.mjs" \
     && grep -q 'requestCheckAll' <<<"$page8" \
     && grep -q 'requestCheck(' <<<"$page8" \
     && grep -q 'chk-btn' <<<"$page8" \
@@ -2961,7 +2962,7 @@ t "agents view: /api/agents lists them; only a runnable pack agent can be starte
                       and (.agents | map(select(.name == "fix")) | .[0] | (.runnable | not) and .source == "built-in")
                       and (.agents | map(select(.name == "sweep")) | .[0] | (.enabled | not))
                       and (.agents | map(select(.name == "editor")) | .[0] | (.runnable | not)) and .pack' >/dev/null \
-    && assert_eq "400 400 404 200" "$c1 $c2 $c3 $c4" "codes" && grep -q 'id="agents-btn"' <<<"$pg" && ok || fail "st=$st codes=$c1 $c2 $c3 $c4"
+    && assert_eq "400 400 404 200" "$c1 $c2 $c3 $c4" "codes" && grep -q 'id="agents-btn"' "$FACTORY_DIR/dashboard/board/components/Header.mjs" && ok || fail "st=$st codes=$c1 $c2 $c3 $c4"
 sleep 3
 t "curator: a long ledger is read oldest first in batches, nothing skipped"
   rm -f "$LS/jobs/.incidents.jsonl" "$LS/jobs/.curator.json"; touch "$LS/jobs/.incidents.backfilled"

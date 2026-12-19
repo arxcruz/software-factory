@@ -10,14 +10,15 @@ internet when it runs).
 ```
 src/factory/core/ui/            shared by both pages, served under /ui/
   vendor/                       preact, hooks, htm (pinned, hashes in VENDOR.md)
-  lib.mjs                       `html`, `render`, the hooks and `api()`: what every page imports
+  lib.mjs                       `html`, `render`, the hooks, `api()`, `createStore()`/`useStore()`: what every page imports
   ui.css                        styles of the shared components
   components/Confirm.mjs        confirmModal(text) + <ConfirmHost/>: the yes/no question
   components/Field.mjs          Field, Choice, Text, Check: form pieces
+  components/Toasts.mjs         flash(), showError(), notify() and <Toasts/>: the messages in the corner
 src/factory/core/hub_page/      the hub, served under /hub/
   index.html  style.css  main.mjs  settings.mjs  components/{App,ProjectCard,NewProject,Settings}.mjs
 dashboard/board/                the board, served under /board/
-  index.html  style.css  main.mjs  legacy.js
+  index.html  style.css  main.mjs  components/Header.mjs  legacy.js
 src/factory/core/page.py        the one place that turns a URL into one of these files
 ```
 
@@ -45,9 +46,15 @@ so it is tested without a browser.
 
 ## The board is moving over
 
-The board was one 1,100-line script. It is being moved to components a view at a time: today the
-confirm modal is a component, and `dashboard/board/legacy.js` still draws the rest and calls
-`window.confirmModal`. New board work should be a component; `legacy.js` shrinks as views move.
+The board was one 1,100-line script. It is being moved to components a view at a time (issue #71). Today the
+confirm modal, the toasts and the header bar (refresh buttons, shortcuts, default profile) are components;
+`dashboard/board/legacy.js` still draws the rest and reaches them through `window.board`
+(`flash`, `showError`, `notify`, `header({...})`) and `window.confirmModal`. `main.mjs` runs before
+`legacy.js` (both are deferred, in page order), so those exist when the old script starts.
+
+`createStore()` / `useStore()` in `ui/lib.mjs` is the small shared state that lets the old script and a
+component talk without a common parent: legacy.js calls `window.board.header({refresh, lessonsPending, profiles})`
+after each poll and the header redraws. New board work should be a component; `legacy.js` shrinks as views move.
 
 ## Server side
 

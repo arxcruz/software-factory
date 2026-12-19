@@ -1,7 +1,13 @@
-// The board is being moved onto Preact components one view at a time (issue #69's follow-up). Until then
-// legacy.js draws most of the page and calls these through `window`.
+// The board is being moved onto Preact components one view at a time (issues #69 and #71). Until then
+// legacy.js draws most of the page and reaches the components through `window.board`.
+// This module runs before legacy.js (both are deferred, in page order), so `window.board` is ready for it.
 import {html, render} from "/ui/lib.mjs";
 import {ConfirmHost, confirmModal} from "/ui/components/Confirm.mjs";
+import {Toasts, flash, showError, notify, askNotifications} from "/ui/components/Toasts.mjs";
+import {Header, header} from "/board/components/Header.mjs";
 
 window.confirmModal = confirmModal;
-render(html`<${ConfirmHost} />`, document.getElementById("components"));
+window.board = {flash, showError, notify, askNotifications, header: patch => header.set(patch)};
+
+render(html`<${Header} />`, document.getElementById("header"));
+render(html`<${ConfirmHost} /><${Toasts} />`, document.getElementById("components"));

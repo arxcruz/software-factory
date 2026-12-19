@@ -20,3 +20,21 @@ export async function api(path, body) {
 export function problemText(e, sep = "\n") {
   return [e.message, ...(e.problems || [])].join(sep);
 }
+
+// A small shared state for pieces that do not have a parent in common (the old board script and a
+// component, two components far apart): `store.set({...})` merges and tells every `useStore(store)`.
+export function createStore(initial) {
+  let state = initial;
+  const listeners = new Set();
+  return {
+    get: () => state,
+    set(patch) { state = {...state, ...patch}; listeners.forEach(fn => fn(state)); },
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+  };
+}
+
+export function useStore(store) {
+  const [state, setState] = useState(store.get());
+  useEffect(() => { setState(store.get()); return store.subscribe(setState); }, [store]);
+  return state;
+}

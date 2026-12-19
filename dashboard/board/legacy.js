@@ -38,17 +38,8 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
     return req;
   };
 })();
-// An error as a toast (never a browser dialog); it stays until dismissed.
-function showError(text) { flash(String(text), true); }
-// A short confirmation of what an action did; failures stay until dismissed.
-function flash(text, bad) {
-  const t = document.createElement("div");
-  t.className = "toast " + (bad ? "bad" : "good");
-  t.textContent = text + (bad ? "  ✕" : "");
-  t.onclick = () => t.remove();
-  document.getElementById("toasts").appendChild(t);
-  if (!bad) setTimeout(() => t.remove(), 5000);
-}
+// toasts and the notifications live in the components (main.mjs)
+const {flash, showError, notify, askNotifications} = window.board;
 // jsq: escape for single-quoted JS string literals in onclick attributes
 // (esc's HTML entities decode back to raw quotes before JS parses them).
 // Used for external data like Zuul job names.
@@ -732,18 +723,6 @@ function aboutHtml(x) {
   return h ? `<details class="about" open><summary>what this does</summary>${h}</details>` : "";
 }
 
-function showDefaultProfile(p) {
-  const el = document.getElementById("default-profile");
-  if (!el || p.allowed.length < 2) return;
-  const html = `default profile <select onchange="setDefaultProfile(this.value)">` + p.allowed.map(n =>
-    `<option value="${esc(n)}" ${n === p.default ? "selected" : ""}>${esc(n)}</option>`).join("") + `</select>`;
-  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
-}
-async function setDefaultProfile(profile) {
-  const r = await fetch("/api/default-profile", {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({profile})});
-  if (!r.ok) showError((await r.text()) || "could not switch");
-}
 async function retryStep(ticket, key) {
   const r = await fetch("/api/retry/" + ticket, {
     method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key})});
@@ -1038,37 +1017,6 @@ async function saveAnswers(ticket) {
 
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
 
-document.getElementById("check-all").addEventListener("click", requestCheckAll);
-document.getElementById("project-chat").addEventListener("click", () => viewOutput(".project"));
-document.getElementById("update-repos").addEventListener("click", async e => {
-  const b = e.target;
-  b.disabled = true; b.textContent = "refreshing repos…";
-  try {
-    const r = await fetch("/api/update-repos", {method: "POST"});
-    const j = await r.json();
-    flash((j.output || "repos are up to date").trim(), !j.ok);
-  } catch (err) { showError("update failed: " + err); }
-  b.disabled = false; b.textContent = "refresh repos";
-  refresh();
-});
-document.getElementById("refresh").addEventListener("click", async e => {
-  const b = e.target;
-  b.disabled = true; b.textContent = "refreshing…";
-  try {
-    const r = await fetch("/api/refresh", {method: "POST"});
-    const j = await r.json();
-    if (j.status === "already running") flash("a refresh is already running");
-    else {
-      const said = [`${j.checked} job${j.checked === 1 ? "" : "s"} with an open merge request checked`,
-        j.waiting === null ? "waiting tasks: could not read" : `${j.waiting} waiting task${j.waiting === 1 ? "" : "s"}`];
-      if ((j.errors || []).length) showError(said.join(" · ") + "\n" + j.errors.join("\n"));
-      else flash(said.join(" · "));
-    }
-  } catch (err) { showError("refresh failed: " + err); }
-  b.disabled = false; b.textContent = "refresh status";
-  refresh();
-});
-
 // Progress: what a running job is doing, for how long, and a notice when it ends.
 let RUNNING = new Set(), lastPoll = 0, OUTPUT_OPEN = null;
 
@@ -1090,18 +1038,6 @@ function finishedNotices(before, jobs, decisions) {
     return `${j.ticket}: ${lastStep(j).text || "finished"}` + (waiting ? " (approval waiting)" : "");
   });
 }
-function notify(text) {
-  const t = document.createElement("div");
-  t.className = "toast";
-  t.textContent = text + "  ✕";
-  t.onclick = () => t.remove();  // stays until dismissed
-  document.getElementById("toasts").appendChild(t);
-  if (window.Notification && Notification.permission === "granted")
-    new Notification("software-factory", {body: text});
-}
-function askNotifications() {
-  if (window.Notification && Notification.permission === "default") Notification.requestPermission();
-}
 const typing = () => [...document.querySelectorAll("#board textarea")].some(
   t => t === document.activeElement || t.value);
 function tick() {
@@ -1110,34 +1046,17 @@ function tick() {
   if (now - lastPoll >= (RUNNING.size ? 3000 : 15000)) refresh();
 }
 
-let SEEN_REFRESH = null;
-// "refreshing…" while the board looks at its tasks (also the first time, right after it starts), then
-// when it last did; an error from a refresh nobody clicked shows once as a toast
-function showRefreshState(r) {
-  const out = document.getElementById("refresh-state");
-  if (r.running) out.textContent = "refreshing…";
-  else if (r.at) out.textContent = "refreshed " + new Date(r.at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})
-    + (r.waiting === null || r.waiting === undefined ? "" : " · " + r.waiting + " waiting");
-  else out.textContent = "";
-  if (!r.running && r.at && r.at !== SEEN_REFRESH) {
-    SEEN_REFRESH = r.at;
-    if (r.by === "timer" && (r.errors || []).length) showError("refresh: " + r.errors.join("\n"));
-  }
-}
-
 async function refresh() {
   lastPoll = Date.now();
   const data = await (await fetch("/api/jobs")).json();
   DECISIONS = data.decisions || [];
   LESSONS_PENDING = data.lessons_pending || 0;
-  document.getElementById("lessons-n").innerHTML = LESSONS_PENDING ? ` <span class="pill warn">${LESSONS_PENDING}</span>` : "";
   if (LESSONS_OPEN) viewLessons(true);
   if (AGENTS_OPEN) viewAgents(true);
   TODO_TICKETS = data.todo_tickets || [];
   TASK_URL = data.task_url || "";
   TODO_RULE = data.todo_rule || "";
-  showRefreshState(data.refresh || {});
-  showDefaultProfile(data.profiles || {allowed: []});
+  window.board.header({refresh: data.refresh || {}, lessonsPending: LESSONS_PENDING, profiles: data.profiles || {allowed: []}});
   finishedNotices(RUNNING, data.jobs, DECISIONS).forEach(notify);
   RUNNING = new Set(data.jobs.filter(j => j.running).map(j => j.ticket));
   document.title = (RUNNING.size ? `(${RUNNING.size} running) ` : "") + "software-factory board";
