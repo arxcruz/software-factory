@@ -9,10 +9,12 @@ import {Board, boardState} from "/board/components/Board.mjs";
 import {Modal, show} from "/board/components/Modal.mjs";
 import {loadDecisions} from "/board/components/Decisions.mjs";
 import {specView} from "/board/components/Spec.mjs";
+import {loadOutput, outputView} from "/board/components/Output.mjs";
+import {rcaView} from "/board/components/Rca.mjs";
 import {aboutHtml, diffHtml, md} from "/board/markdown.mjs";
 
 window.confirmModal = confirmModal;
-window.board = {flash, showError, notify, askNotifications, header: patch => header.set(patch), state: patch => boardState.set(patch), modal: show, loadDecisions, spec: patch => specView.set(patch)};
+window.board = {flash, showError, notify, askNotifications, header: patch => header.set(patch), state: patch => boardState.set(patch), modal: show, loadDecisions, spec: patch => specView.set(patch), loadOutput, output: patch => outputView.set(patch), rca: patch => rcaView.set(patch)};
 Object.assign(window, {md, diffHtml, aboutHtml});   // what the views still in legacy.js render with
 
 render(html`<${Header} />`, document.getElementById("header"));

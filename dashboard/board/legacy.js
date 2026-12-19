@@ -347,107 +347,24 @@ async function viewSpec(ticket) {
   showModal("spec");
 }
 
-// Per-ticket output: reports and messages rendered, then the activity log.
+// A job's window: its reports, the conversation, what waits for you (drawn by components/Output.mjs)
 async function viewOutput(ticket, update) {
-  const r = await fetch("/api/output/" + ticket);
-  if (!r.ok) { showError((await r.text()) || "no output"); return; }
-  const d = await r.json();
-  if (update && OUTPUT_OPEN !== ticket) return;  // closed while loading
+  if (update && OUTPUT_OPEN !== ticket) return;
+  if (!await window.board.loadOutput(ticket)) return;
+  if (update && OUTPUT_OPEN !== ticket) return;   // closed while loading
   if (!update) {
-    // built once, so refreshing never wipes what is being typed
     setModalTitle(ticket, ticket === ".project" ? "project chat" : "");
-    document.getElementById("modal-body").innerHTML =
-      `<div id="out-profile"></div><div id="out-reports"></div><div id="out-chat"></div><div id="out-live"></div>` +
-      `<div id="out-asks"></div>` +
-      `<textarea id="out-text" rows="3" placeholder="message the agent (⌘/Ctrl+Enter to send)"` +
-      ` onkeydown="if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) sendChat('${jsq(ticket)}')"></textarea>` +
-      `<button onclick="sendChat('${jsq(ticket)}')">send</button> ` +
-      `<button title="Forget this conversation, so old context is not sent again"` +
-      ` onclick="clearChat('${jsq(ticket)}')">new conversation</button> <span id="out-context"></span>`;
-    showModal();
+    showModal("output");
   }
   OUTPUT_OPEN = ticket;
-  const when = ts => esc((ts || "").replace("T", " ").slice(0, 16));
-  const set = (id, html) => {
-    const el = document.getElementById(id);
-    if (el && el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
-  };
-  const p = d.profiles || {allowed: []};
-  set("out-profile", p.allowed.length > 1
-    ? `<div class="dline">agent profile for this ticket: <select onchange="setProfile('${jsq(ticket)}', this.value)">` +
-      p.allowed.map(n => `<option value="${esc(n)}" ${n === p.chosen ? "selected" : ""}>${esc(n)}` +
-        `${n === p.default ? " (default)" : ""}</option>`).join("") + `</select></div>` : "");
-  let reports = d.entries.slice().reverse().map((e, i) =>
-    `<details class="out" ${!d.chat.length && i === d.entries.length - 1 ? "open" : ""}>` +
-    `<summary>${esc(e.title)} · ${when(e.ts)} UTC</summary><div class="mdspec">${md(e.text)}</div></details>`).join("");
-  if (d.activity.length)
-    reports += `<details class="out"><summary>activity</summary>` + d.activity.map(a =>
-      `<div class="ev"><span class="ts">${when(a.ts)}</span> ${esc(a.text)}</div>`).join("") + `</details>`;
-  set("out-reports", reports);
-  set("out-chat", d.chat.map(m =>
-    `<div class="chat ${esc(m.role)}"><div class="who">${m.role === "user" ? "you" : esc(m.role)} · ${when(m.ts)}</div>` +
-    `<div class="mdspec">${md(m.text)}</div></div>`).join(""));
-  set("out-context", d.context ? `<span class="badge ${d.context > 100000 ? "crit" : ""}">` +
-    `context ≈ ${Math.round(d.context / 1000)}k tokens${d.context > 100000 ? " — consider a new conversation" : ""}</span>` : "");
-  const step = d.activity[0] || {};
-  set("out-live", d.running
-    ? `<div class="progress"><span class="spin"></span><span>${esc(step.text || "running")}</span></div>` +
-      `<div class="live">${d.live.slice(-12).map(l => `<div>${esc(l)}</div>`).join("")}</div>` : "");
-  set("out-asks", (d.stopped || []).map(s =>
-    `<div class="ask"><span class="badge crit">${s.retryable ? "STOPPED" : "FAILED"}</span> ` +
-    `${esc(s.kind)} ${esc(s.value)}${s.description ? ` — ${esc(s.description)}` : ""} ` +
-    (s.retryable ? `<button onclick="retryStep('${jsq(ticket)}', '${jsq(s.key)}')">retry</button> ` : "") +
-    `<button title="Forget this step; it will not be proposed again" ` +
-    `onclick="dismissStep('${jsq(ticket)}', '${jsq(s.key)}')">remove</button>` +
-    (s.error ? `<details class="about" open><summary>why it stopped</summary>` +
-      `<pre class="code" style="margin:4px 0">${esc(s.error)}</pre></details>` : "") + `</div>`).join("") +
-    asksHtml(ticket, DECISIONS, Object.values(JOBS_BY_TICKET)));
-}
-
-// Approvals waiting anywhere (a conversation can propose on other tickets),
-// plus what is running on those tickets, so a click visibly leads somewhere.
-function asksHtml(open, decisions, jobs) {
-  const busy = jobs.filter(j => j.running && j.ticket !== open).map(j =>
-    `<div class="progress"><span class="spin"></span><span><b>${esc(j.ticket)}</b> ` +
-    `${esc(((j.events || []).slice(-1)[0] || {}).text || "running")}</span></div>`).join("");
-  return busy + decisions.filter(x => x.status === "pending").map(x => {
-    const action = x.action || "";
-    const kind = action.startsWith("runner:push:") ? "PUSH to the merge request"
-      : action.startsWith("runner:reply:") ? "REPLY to a reviewer"
-      : action.startsWith("runner:submit:") ? "PUSH and open merge requests"
-      : action.startsWith("runner:newmr-submit:") ? "PUSH and open a NEW merge request"
-      : action.startsWith("runner:newmr:") ? "PREPARE a new merge request (nothing is pushed)"
-      : action.startsWith("runner:fix:") ? "EDIT locally (nothing is pushed)" : "approve";
-    return `<div class="ask"><span class="badge ${kind.startsWith("PUSH") ? "crit" : ""}">${kind}</span> ` +
-      `<b>${esc(x.ticket)}</b> — ${esc(x.description || action)}<br>` + aboutHtml(x) +
-      `<button onclick="decide(${x.id}, 'approved')">Approve</button> ` +
-      `<button onclick="decide(${x.id}, 'declined')">Decline</button>` +
-      (kind.startsWith("PUSH")
-        ? ` <button onclick="readDiff('${jsq(x.ticket)}')">read the diff</button>` : "") + `</div>`;
-  }).join("");
 }
 
 // Open the newest fix report (its diff) of a ticket and scroll to it.
 async function readDiff(ticket) {
   if (OUTPUT_OPEN !== ticket) await viewOutput(ticket);
-  const all = [...document.querySelectorAll("#out-reports details.out")];
-  const fixes = all.filter(d => d.querySelector("summary")?.textContent.startsWith("fix"));
-  const target = fixes.length ? fixes[fixes.length - 1] : all[all.length - 1];  // newest is last
-  if (!target) return;
-  target.open = true;
-  target.scrollIntoView({block: "start"});
+  window.board.output({diff: Date.now()});
 }
 
-async function retryStep(ticket, key) {
-  const r = await fetch("/api/retry/" + ticket, {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key})});
-  if (r.ok) setTimeout(refresh, 1000); else showError((await r.text()) || "could not retry");
-}
-async function dismissStep(ticket, key) {
-  const r = await fetch("/api/dismiss/" + ticket, {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key})});
-  if (r.ok) viewOutput(ticket, true); else showError((await r.text()) || "could not remove");
-}
 async function startTodo(ticket) {
   if (!await confirmModal(`Start ${ticket}? It fetches the task, updates the tracker per your policy and writes a spec.`)) return;
   askNotifications();
@@ -487,28 +404,6 @@ async function follow(ticket, repo, wanted) {
   refresh();
 }
 
-async function clearChat(ticket) {
-  if (!await confirmModal("Start a new conversation? The agent forgets this one. The job's spec, reports and files stay.")) return;
-  const r = await fetch("/api/chat-clear/" + ticket, {method: "POST"});
-  if (!r.ok) { showError((await r.text()) || "could not clear"); return; }
-  viewOutput(ticket, true);
-}
-
-async function sendChat(ticket) {
-  const box = document.getElementById("out-text");
-  const text = box.value.trim();
-  if (!text) return;
-  askNotifications();
-  const r = await fetch("/api/chat/" + ticket, {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({text})
-  });
-  if (!r.ok) { showError((await r.text()) || "could not send"); return; }
-  box.value = "";
-  await viewOutput(ticket, true);
-  setTimeout(refresh, 1000);
-}
-
 // RCA button — confirm, then start an analysis.
 async function requestRca(ticket, job) {
   if (!await confirmModal(`Request RCA for ${job} on ${ticket}?\n` +
@@ -528,82 +423,26 @@ async function viewRca(ticket) {
   const r = await fetch("/api/rca/" + ticket);
   if (!r.ok) { showError((await r.text()) || "no report"); return; }
   const d = await r.json();
+  window.board.rca({mode: "report", report: d.report});
   setModalTitle(ticket, " — RCA");
-  document.getElementById("modal-body").innerHTML =
-    `<div class="mdspec">${md(d.report)}</div>`;
-  showModal();
+  showModal("rca");
 }
 
+// The RCA window for a build that has no ticket (drawn by components/Rca.mjs)
 async function viewBuildRcas() {
   OUTPUT_OPEN = null; DEC_OPEN = null; LESSONS_OPEN = false; AGENTS_OPEN = false;
   const r = await fetch("/api/build-rcas");
-  const d = r.ok ? await r.json() : {builds: []};
-  const when = ts => esc((ts || "").replace("T", " ").slice(0, 16));
+  window.board.rca({mode: "builds", d: r.ok ? await r.json() : {builds: [], status: {}}});
   setModalTitle(".project", "RCA of a build");
-  document.getElementById("modal-body").innerHTML =
-    `<div class="dline">Paste a build link. It downloads the build's logs (Zuul: can be ~1 GB, kerberos needed) and writes a report here.</div>` +
-    `<div class="dline"><input id="rca-url" type="url" placeholder="https://..." style="width:70%"> ` +
-    `<button onclick="requestBuildRca()">Run RCA</button></div>` +
-    `<div id="rca-status" class="live">${rcaStatusHtml(d)}</div>` +
-    (d.builds.length ? `<h3>Earlier builds</h3>` + d.builds.map(b =>
-      `<div class="dline"><span class="ts">${when(new Date(b.mtime * 1000).toISOString())}</span> <b>${esc(b.id)}</b> ` +
-      (b.has_report ? `<button onclick="viewBuildRca('${jsq(b.id)}')">view report</button> ` :
-       `<span class="pill muted">no report yet</span> `) +
-      (b.logs_bytes > 0 ? `<button onclick="cleanBuildRca('${jsq(b.id)}', ${b.logs_bytes})">delete (${(b.logs_bytes / 1048576).toFixed(0)} MB)</button>` :
-       `<button onclick="cleanBuildRca('${jsq(b.id)}', 0)">delete</button>`) + `</div>`).join("") : "");
-  showModal();
-}
-function rcaStatusHtml(d) {
-  const st = d.status || {};
-  const ago = ts => esc((ts || "").replace("T", " ").slice(5, 19));
-  let h = "";
-  if (st.running) {
-    h += `<div><span class="pill warn">running</span> the agent is working on a build: downloading logs, then analyzing (can take several minutes)</div>`;
-    h += (st.events || []).map(e => `<div>${ago(e.ts)} ${esc(e.text)}</div>`).join("");
-    h += (st.live || []).map(l => `<div>${esc(l)}</div>`).join("");
-  } else if (st.log && (!d.builds.length || st.log_ts > d.builds[0].mtime)) {
-    h += `<div><span class="pill crit">last run stopped</span></div><div>${esc(st.log)}</div>`;
-  } else {
-    h += `<div><span class="pill muted">idle</span> nothing running</div>`;
-  }
-  return h;
-}
-let rcaPoll = setInterval(async () => {
-  const el = document.getElementById("rca-status");
-  if (!el || document.getElementById("modal").hidden) return;
-  const r = await fetch("/api/build-rcas");
-  if (!r.ok) return;
-  const d = await r.json();
-  const h = rcaStatusHtml(d);
-  if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; }
-}, 3000);
-async function cleanBuildRca(id, bytes) {
-  if (!await confirmModal(`Delete the RCA of ${id}?
-The report and its downloaded logs (${(bytes / 1048576).toFixed(0)} MB) are both removed.`)) return;
-  const r = await fetch("/api/build-rca-clean", {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
-  if (!r.ok) { flash((await r.text()).replace(/^"|"$/g, "") || "delete failed", true); return; }
-  flash("RCA deleted");
-  viewBuildRcas();
-}
-async function requestBuildRca() {
-  const url = document.getElementById("rca-url").value.trim();
-  if (!url) return;
-  askNotifications();
-  const r = await fetch("/api/build-rca", {
-    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({url})});
-  if (!r.ok) { flash((await r.text()).replace(/^"|"$/g, "") || "rca request failed", true); return; }
-  flash("RCA started");
-  viewBuildRcas();
+  showModal("rca");
 }
 async function viewBuildRca(id) {
   const r = await fetch("/api/build-rcas?id=" + encodeURIComponent(id));
   if (!r.ok) { flash((await r.text()) || "no report", true); return; }
   const d = await r.json();
+  window.board.rca({mode: "build", report: d.report, id});
   setModalTitle(".project", " RCA — " + id);
-  document.getElementById("modal-body").innerHTML =
-    `<div class="mdspec">${md(d.report)}</div><div class="dline"><button onclick="viewBuildRcas()">&larr; back</button></div>`;
-  showModal();
+  showModal("rca");
 }
 
 async function cleanRca(ticket) {

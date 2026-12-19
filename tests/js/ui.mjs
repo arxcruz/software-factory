@@ -19,6 +19,8 @@ const {Board, boardState, drop, setFilter} = await import("/board/components/Boa
 const {Modal, modal, show, Title, clampZoom, savedPrefs} = await import("/board/components/Modal.mjs");
 const {Decisions, decisions, loadDecisions, kindOf} = await import("/board/components/Decisions.mjs");
 const {Spec, specView} = await import("/board/components/Spec.mjs");
+const {Output, outputView, loadOutput, kindOfAsk} = await import("/board/components/Output.mjs");
+const {Rca, RcaStatus, rcaView} = await import("/board/components/Rca.mjs");
 const {Header, header, refreshText, refreshSummary} = await import("/board/components/Header.mjs");
 
 let failures = 0;
@@ -126,6 +128,98 @@ await t("spec: the document, and Approve spec / Request changes only while an ap
   await click(button(root, "submit feedback")); assert.equal(calls.length, 0); assert.equal(toasts.get().list.at(-1).text, "describe what should change");
   await type(root.querySelector("textarea"), "  add safety rules "); await click(button(root, "submit feedback"));
   assert.deepEqual(calls, [["decide", 7, "declined", "add safety rules"], ["close"]]);
+});
+
+const OUT = () => ({entries: [{title: "spec", ts: "2026-03-01T10:00:00", text: "# Spec\n\nbody"}, {title: "fix app", ts: "2026-03-02T11:00:00", text: "diff"}], activity: [{ts: "2026-03-02T11:05:00", text: "ran checks"}],
+  chat: [], context: 0, running: false, live: [], profiles: {allowed: ["a"]}, stopped: []});
+await t("output: reports newest first (the oldest open when there is no chat), the activity log, the live step, the context badge, the profile choice", async root => {
+  boardState.set({jobs: [], decisions: []});
+  const d = {...OUT(), running: true, live: Array.from({length: 15}, (_, i) => "l" + i), context: 150000, profiles: {allowed: ["a", "b"], chosen: "b", default: "a"}};
+  outputView.set({ticket: "T-1", d}); render(html`<${Output} />`, root); await settle();
+  const sums = root.querySelectorAll("#out-reports details").map(x => x.querySelector("summary").textContent);
+  assert.deepEqual(sums, ["fix app · 2026-03-02 11:00 UTC", "spec · 2026-03-01 10:00 UTC", "activity"]);
+  const open = root.querySelectorAll("#out-reports details").map(x => x.attrs.open !== undefined); assert.deepEqual(open, [false, true, false]);
+  assert.equal(root.querySelector("#out-live .progress").textContent, "ran checks"); assert.equal(root.querySelectorAll("#out-live .live div").length, 12);
+  assert.equal(root.querySelector("#out-context").textContent, "context ≈ 150k tokens — consider a new conversation");
+  assert.match(root.querySelector("#out-profile").textContent, /agent profile for this ticket:.*a \(default\).*b/);
+  outputView.set({d: {...d, chat: [{role: "user", ts: "2026-03-02T12:00:00", text: "hi"}, {role: "agent", ts: "2026-03-02T12:01:00", text: "**yes**"}], running: false, context: 0, profiles: {allowed: ["a"]}}}); await settle();
+  assert.deepEqual(root.querySelectorAll("#out-reports details").map(x => x.attrs.open !== undefined), [false, false, false], "with a conversation none is open");
+  assert.deepEqual(root.querySelectorAll("#out-chat .who").map(x => x.textContent), ["you · 2026-03-02 12:00", "agent · 2026-03-02 12:01"]);
+  assert.equal(root.querySelector("#out-live").textContent, ""); assert.equal(root.querySelector("#out-profile").textContent, "");
+});
+await t("output: the chat box keeps what is typed through a refresh; send posts it, clears the box and reloads; an empty message is not sent; a refusal is shown", async root => {
+  boardState.set({jobs: [], decisions: []}); const sent = []; let reloaded = 0, refreshed = 0;
+  window.viewOutput = async () => { reloaded++; }; window.refresh = () => { refreshed++; };
+  outputView.set({ticket: "T-1", d: OUT()}); render(html`<${Output} />`, root); await settle();
+  await type(root.querySelector("#out-text"), "half a sentence");
+  outputView.set({d: {...OUT(), activity: [{ts: "2026-03-02T11:09:00", text: "later"}]}}); await settle();
+  assert.equal(root.querySelector("#out-text").value, "half a sentence", "typing survives a redraw");
+  globalThis.fetch = async (url, init) => { sent.push([url, JSON.parse(init.body)]); return {ok: true}; };
+  await click(button(root, "send")); await settle();
+  assert.deepEqual(sent, [["/api/chat/T-1", {text: "half a sentence"}]]); assert.equal(root.querySelector("#out-text").value, ""); assert.equal(reloaded, 1);
+  await click(button(root, "send")); assert.equal(sent.length, 1, "nothing to send");
+  await type(root.querySelector("#out-text"), "again"); root.querySelector("#out-text").dispatchEvent(new Event("keydown", {key: "Enter", ctrlKey: true, bubbles: true})); await settle();
+  assert.equal(sent.length, 2);
+  globalThis.fetch = async () => ({ok: false, text: async () => "\"agent busy\""});
+  await type(root.querySelector("#out-text"), "x"); await click(button(root, "send"));
+  assert.equal(toasts.get().list.at(-1).text, "agent busy"); assert.equal(root.querySelector("#out-text").value, "x", "a failed send keeps the text");
+});
+await t("output: new conversation asks first; stopped steps offer retry (only when they can) and remove; what runs elsewhere and approvals waiting anywhere show, pushes with a diff button", async root => {
+  const calls = []; window.viewOutput = async (...a) => { calls.push(["view", ...a]); }; window.refresh = () => {}; window.decide = (...a) => calls.push(["decide", ...a]); window.readDiff = t => calls.push(["diff", t]);
+  boardState.set({jobs: [{ticket: "T-2", running: true, events: [{text: "building"}]}, {ticket: "T-1", running: true}],
+    decisions: [{id: 5, ticket: "T-2", action: "runner:push:app", description: "push it", status: "pending", about: {kind: "fix", value: "app"}}, {id: 6, ticket: "T-1", action: "x", status: "approved"}]});
+  const d = {...OUT(), stopped: [{key: "k1", kind: "push", value: "app", description: "to fork", retryable: true, error: "boom <b>"}, {key: "k2", kind: "fix", value: "app", retryable: false}]};
+  outputView.set({ticket: "T-1", d}); render(html`<${Output} /><${ConfirmHost} />`, root); await settle();
+  const asks = root.querySelectorAll("#out-asks .ask");
+  assert.equal(asks.length, 3, "two stopped steps and the one pending approval; the decided one is gone"); assert.equal(asks[0].querySelector(".badge").textContent, "STOPPED"); assert.equal(asks[1].querySelector(".badge").textContent, "FAILED");
+  assert.equal(asks[0].textContent.includes("retry"), true); assert.equal(asks[1].textContent.includes("retry"), false);
+  assert.equal(asks[0].querySelector("pre").textContent, "boom <b>");
+  assert.equal(root.querySelectorAll("#out-asks .progress").length, 1); assert.match(root.querySelector("#out-asks .progress").textContent, /T-2 building/);
+  const push = asks[2]; assert.equal(push.querySelector(".badge").textContent, "PUSH to the merge request"); assert.equal(push.querySelector(".badge").attrs.class, "badge crit");
+  await click(button(push, "Approve")); await click(button(push, "Decline")); await click(button(push, "read the diff"));
+  assert.deepEqual(calls, [["decide", 5, "approved"], ["decide", 5, "declined"], ["diff", "T-2"]]); calls.length = 0;
+  globalThis.fetch = async (url, init) => { calls.push(["post", url, init && init.body]); return {ok: true}; };
+  await click(button(asks[1], "remove")); assert.deepEqual(calls.splice(0), [["post", "/api/dismiss/T-1", '{"key":"k2"}'], ["view", "T-1", true]]);
+  await click(button(root, "new conversation")); await settle(); assert.ok(button(root, "Start")); await click(button(root, "Cancel")); await settle(); assert.equal(calls.length, 0);
+  await click(button(root, "new conversation")); await settle(); await click(button(root, "Start")); await settle();
+  assert.deepEqual(calls.splice(0), [["post", "/api/chat-clear/T-1", undefined], ["view", "T-1", true]]);
+  assert.equal(kindOfAsk("runner:newmr:x"), "PREPARE a new merge request (nothing is pushed)"); assert.equal(kindOfAsk("spec:approve"), "approve");
+});
+await t("output: loading puts the answer in the view; a refusal is shown", async root => {
+  globalThis.fetch = async url => url.endsWith("/api/output/T-1") ? {ok: true, json: async () => OUT()} : {ok: false, text: async () => "no output"};
+  assert.equal(await loadOutput("T-1"), true); assert.equal(outputView.get().ticket, "T-1"); assert.equal(outputView.get().d.entries.length, 2);
+  assert.equal(await loadOutput("T-9"), false); assert.equal(toasts.get().list.at(-1).text, "no output");
+});
+await t("output: read the diff opens the newest fix report", async root => {
+  boardState.set({jobs: [], decisions: []});
+  outputView.set({ticket: "T-1", d: OUT(), diff: 0}); render(html`<${Output} />`, root); await settle();
+  for (const x of root.querySelectorAll("#out-reports details")) x.scrollIntoView = () => {};
+  outputView.set({diff: 1}); await settle();
+  const opened = root.querySelectorAll("#out-reports details").map(x => x.querySelector("summary").textContent.slice(0, 3) + ":" + (x.open === true));
+  assert.equal(opened[0], "fix:true");
+});
+await t("the RCA window: a report; a build's report with a way back; the form, the run's state, earlier builds, deleting and starting", async root => {
+  rcaView.set({mode: "report", report: "# Cause\n\nflaky <b>x</b>"}); render(html`<${Rca} /><${ConfirmHost} />`, root); await settle();
+  assert.match(root.querySelector(".mdspec").innerHTML, /<h2>Cause<\/h2>/); assert.match(root.querySelector(".mdspec").innerHTML, /&lt;b&gt;/); assert.equal(button(root, "← back"), undefined);
+  const calls = []; window.viewBuildRcas = () => calls.push("builds"); window.viewBuildRca = id => calls.push("report " + id);
+  rcaView.set({mode: "build", report: "r", id: "b1"}); await settle(); await click(button(root, "← back")); assert.deepEqual(calls.splice(0), ["builds"]);
+  const builds = [{id: "b1", mtime: 1700000000, has_report: true, logs_bytes: 5242880}, {id: "b2", mtime: 1600000000, has_report: false, logs_bytes: 0}];
+  rcaView.set({mode: "builds", d: {builds, status: {}}}); await settle();
+  assert.match(root.querySelector("#rca-status").textContent, /idle/);
+  assert.deepEqual(root.querySelectorAll(".dline").filter(x => /^\S+ \S+ b\d/.test(x.textContent.replace(/\s+/g, " ").trim())).map(x => x.textContent.replace(/\s+/g, " ").trim().replace(/^\S+ \S+ /, "")), ["b1 view report delete (5 MB)", "b2 no report yet delete"]);
+  await click(button(root, "view report")); assert.deepEqual(calls.splice(0), ["report b1"]);
+  globalThis.fetch = async (url, init) => { calls.push([url, init && init.body]); return {ok: true}; };
+  await click(button(root, "Run RCA")); assert.equal(calls.length, 0, "no link, nothing started");
+  await type(root.querySelector("#rca-url"), " https://ci.example/b/9 "); await click(button(root, "Run RCA")); await settle();
+  assert.deepEqual(calls.splice(0), [["/api/build-rca", '{"url":"https://ci.example/b/9"}'], "builds"]); assert.equal(root.querySelector("#rca-url").value, "");
+  await click(button(root, "delete (5 MB)")); await settle(); assert.ok(button(root, "Delete")); await click(button(root, "Delete")); await settle();
+  assert.deepEqual(calls.splice(0), [["/api/build-rca-clean", '{"id":"b1"}'], "builds"]);
+  globalThis.fetch = async () => ({ok: false, text: async () => '"not a build link"'});
+  await type(root.querySelector("#rca-url"), "x"); await click(button(root, "Run RCA")); await settle(); assert.equal(toasts.get().list.at(-1).text, "not a build link");
+  const status = st => { render(html`<${RcaStatus} d=${{builds, status: st}} />`, root); return settle().then(() => root.textContent); };
+  assert.match(await status({running: true, events: [{ts: "2026-03-01T10:00:00", text: "downloading"}], live: ["l1"]}), /running.*03-01 10:00:00 downloadingl1/);
+  assert.match(await status({log: "it broke", log_ts: 1700000001}), /last run stoppedit broke/);
+  assert.match(await status({log: "old", log_ts: 5}), /idle/);
 });
 
 // ---- the yes/no modal ----

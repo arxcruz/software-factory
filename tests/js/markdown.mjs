@@ -28,6 +28,10 @@ t("markdown: lists (bullet, numbered from a start), quotes and rules", () => {
   assert.match(md("> quoted"), /<blockquote>quoted<\/blockquote>/);
   assert.match(md("a\n\n---\n\nb"), /<hr>/);
 });
+t("markdown keeps list numbering across a nested list, and quotes are escaped", () => {
+  const h = md("3. three\n   - sub\n4. four\n\n> quoted <b>");
+  assert.ok(h.includes('<ol start="3">') && h.includes('<ol start="4">') && h.includes("<blockquote>quoted &lt;b&gt;</blockquote>"));
+});
 t("diffs are recognised by tag or by headers, and a patch without files stays a plain block", () => {
   assert.ok(isDiff("diff", "x")); assert.ok(isDiff("", "diff --git a/f b/f\n")); assert.ok(isDiff("", "--- a\n+++ b\n@@ -1 +1 @@\n"));
   assert.ok(!isDiff("js", "const a = 1"));
