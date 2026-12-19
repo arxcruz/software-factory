@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from factory.core import hub, localonly, paths, project_config, projects, serve, setup
+from factory.core import hub, localonly, page, paths, project_config, projects, serve, setup
 
 
 @pytest.fixture
@@ -67,7 +67,7 @@ def form(**extra):
 
 def test_happy_the_page_is_served(server):
     status, text = call(server, "/")
-    assert status == 200 and "software-factory" in text and "new project" in text
+    assert status == 200 and "software-factory" in text and 'id="root"' in text and "/hub/main.mjs" in text
 
 
 def test_happy_an_empty_list(server):
@@ -366,6 +366,6 @@ def test_happy_a_broken_config_does_not_stop_a_new_project(box):
 
 def test_happy_a_hidden_field_stays_hidden_whatever_its_class_sets(server):
     """Found in a browser: `.row {display:grid}` beat the hidden attribute, so the Zuul fields always showed."""
-    text = call(server, "/")[1]
+    text = call(server, "/hub/style.css")[1]
     assert "[hidden] { display:none !important; }" in text
-    assert 'id="c-zuul" hidden class="row"' in text   # the case that needs the rule
+    assert "hidden=${hidden}" in (page.UI_DIR / "components" / "Field.mjs").read_text()   # the settings fields still use the attribute

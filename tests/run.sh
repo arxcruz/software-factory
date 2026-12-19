@@ -10,6 +10,20 @@ set -uo pipefail
 FACTORY_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 FAILURES=0; TESTS=0
 
+# the board's page as one document: the index with its style and script (served as separate files) put back in,
+# which is what the page checks below grep and run.  usage: page_of PORT
+page_of() {
+  python3 - "http://127.0.0.1:$1" <<'PY'
+import sys, urllib.request
+base = sys.argv[1]
+get = lambda path: urllib.request.urlopen(base + path, timeout=10).read().decode()
+html = get("/")
+html = html.replace('<link rel="stylesheet" href="/board/style.css">', "<style>\n" + get("/board/style.css") + "</style>")
+html = html.replace('<script src="/board/legacy.js"></script>', "<script>\n" + get("/board/legacy.js") + "</script>")
+print(html)
+PY
+}
+
 t() { # t <name> — announce a test
   TESTS=$((TESTS+1)); printf '  %s' "$1"
 }
@@ -535,7 +549,7 @@ t "dashboard serves the validation-incomplete flag and badge"
   sleep 2   # let the first refresh finish before reading
   curl -s "http://127.0.0.1:$PORT9/api/jobs" \
     | jq -e '.jobs[] | select(.ticket == "TEST-8") | .state.repos[] | select(.validation_incomplete == true)' >/dev/null \
-    && curl -s "http://127.0.0.1:$PORT9/" | grep -q 'validation incomplete' \
+    && page_of $PORT9 | grep -q 'validation incomplete' \
     && ok || fail "flag missing from served JSON or page"
   { kill $SRV9 && wait $SRV9; } 2>/dev/null
 echo "== config.yaml: setup, import, prefixes"
@@ -642,26 +656,24 @@ t "dashboard: needs-human in In progress, no Needs me column"
     python3 "$FACTORY_DIR/dashboard/server.py" --no-open >/dev/null 2>&1 &
   SPID3=$!
   for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$PORT2/api/jobs" && break; sleep 0.3; done
-  page=$(curl -s "http://127.0.0.1:$PORT2/")
+  page=$(page_of $PORT2)
   grep -q 'Research / Refinement' <<<"$page" \
     && grep -q '"progress", *"In progress", *\[.*"needs-human"' <<<"$page" \
     && grep -q '"jira-refine", *"Research / Refinement", *\[.needs-refinement.\]' <<<"$page" \
     && ! grep -q 'needs-me' <<<"$page" \
     && ok || fail "columns: $(echo "$page" | grep -o 'progress[^]]*]' | head -1)"
 t "dashboard: activity section renders only the newest event"
-  page=$(curl -s "http://127.0.0.1:$PORT2/")
+  page=$(page_of $PORT2)
   grep -qi 'render only the newest event' <<<"$page" \
     && grep -q 'j.events\[j.events.length - 1\]' <<<"$page" \
     && ! grep -q 'for (const ev of j.events)' <<<"$page" \
     && ok || fail "activity rendering still loops all events"
 t "dashboard: grid tracks match the column count"
-  # COLS is injected as one JS line; the .board rule is the first
-  # repeat(N, 1fr) in the stylesheet (media queries come after it).
-  cols=$(echo "$page" | sed -n 's/^const COLS = \(.*\);$/\1/p' | jq 'length')
-  tracks=$(echo "$page" | grep -o 'grid-template-columns: repeat([0-9]*, 1fr)' \
-           | head -1 | sed 's/.*repeat(\([0-9]*\),.*/\1/')
-  if [ -z "$cols" ] || [ -z "$tracks" ]; then
-    fail "could not parse COLS (got '$cols') or grid tracks (got '$tracks') from served page"
+  # the columns come to the page as JSON in #boot; the grid takes its track count from --ncols
+  cols=$(echo "$page" | sed -n 's#.*<script id="boot" type="application/json">\(.*\)</script>.*#\1#p' | jq 'length')
+  tracks=$(echo "$page" | grep -o -e '--ncols: [0-9]*' | head -1 | sed 's/.*: //')
+  if [ -z "$cols" ] || [ -z "$tracks" ] || ! grep -q 'repeat(var(--ncols), 1fr)' <<<"$page"; then
+    fail "could not parse the columns (got '$cols') or --ncols (got '$tracks') from served page"
   else
     assert_eq "$cols" "$tracks" "grid tracks vs columns" && ok || :
   fi
@@ -766,20 +778,20 @@ t "dashboard: refresh-repos button and endpoint run the sync"
   UPID=$!
   for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$PORT3/api/jobs" && break; sleep 0.3; done
   resp=$(curl -s -X POST "http://127.0.0.1:$PORT3/api/update-repos")
-  page3=$(curl -s "http://127.0.0.1:$PORT3/")
+  page3=$(page_of $PORT3)
   { kill $UPID && wait $UPID; } 2>/dev/null
   echo "$resp" | grep -q '"ok": *true' && ! echo "$resp" | grep -q "factory-ufbx: not a git checkout" \
     && echo "$resp" | grep -q "not cloned yet" \
     && grep -q 'id="update-repos"' <<<"$page3" \
     && ok || fail "resp: $resp page has button: $(echo "$page3" | grep -c update-repos)"
 t "board: the check buttons check at once, without asking (clicking is the confirmation)"
-  ! grep -qE 'confirmModal\((`Check \$\{ticket\}\?`|"Check all jobs)' "$FACTORY_DIR/dashboard/board/app.js" \
-    && grep -q 'async function requestCheck(ticket) {' "$FACTORY_DIR/dashboard/board/app.js" \
+  ! grep -qE 'confirmModal\((`Check \$\{ticket\}\?`|"Check all jobs)' "$FACTORY_DIR/dashboard/board/legacy.js" \
+    && grep -q 'async function requestCheck(ticket) {' "$FACTORY_DIR/dashboard/board/legacy.js" \
     && ok || fail "a check button still asks before checking"
 
 t "board: a decision that worked never shows the server reply as an error (it showed {ok: true})"
-  grep -q 'if (!r.ok) showError((await r.text()) || "decision failed");' "$FACTORY_DIR/dashboard/board/app.js" \
-    && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/board/app.js" \
+  grep -q 'if (!r.ok) showError((await r.text()) || "decision failed");' "$FACTORY_DIR/dashboard/board/legacy.js" \
+    && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/board/legacy.js" \
     && ok || fail "a successful decision can still raise the error toast"
 
 
@@ -790,14 +802,14 @@ t "board: the modal zoom (A+ / A-) scales the text inside it, not only the title
 
 t "board: a decision card keeps the line breaks of the text it shows (a comment with a list was one line)"
   grep -q '^\.dline\.desc { white-space: pre-wrap; }' "$FACTORY_DIR/dashboard/board/style.css" \
-    && grep -q 'class="dline desc">${esc(d.description' "$FACTORY_DIR/dashboard/board/app.js" \
+    && grep -q 'class="dline desc">${esc(d.description' "$FACTORY_DIR/dashboard/board/legacy.js" \
     && ok || fail "the decision text is not shown with its line breaks"
 
 t "dashboard and hub: messages are toasts and questions are our own modal, never alert(), confirm() or prompt()"
-  ! grep -qE '(^|[^A-Za-z])(alert|confirm|prompt)\(' "$FACTORY_DIR/dashboard/server.py" "$FACTORY_DIR/src/factory/core/hub.py" \
-      "$FACTORY_DIR/dashboard/board/app.js" "$FACTORY_DIR/dashboard/board/index.html" \
-      "$FACTORY_DIR/src/factory/core/hub_page/app.js" "$FACTORY_DIR/src/factory/core/hub_page/index.html" \
-    && grep -q 'function showError' "$FACTORY_DIR/dashboard/board/app.js" \
+  ! grep -rqE '(^|[^A-Za-z.])(alert|confirm|prompt)\(' "$FACTORY_DIR/dashboard/server.py" "$FACTORY_DIR/src/factory/core/hub.py" \
+      --include='*.js' --include='*.mjs' --include='*.html' --include='*.py' --exclude-dir=vendor --exclude-dir=__pycache__ \
+      "$FACTORY_DIR/dashboard/board" "$FACTORY_DIR/src/factory/core/hub_page" "$FACTORY_DIR/src/factory/core/ui" \
+    && grep -q 'function showError' "$FACTORY_DIR/dashboard/board/legacy.js" \
     && ok || fail "a browser dialog (alert, confirm, prompt) is used in the board or hub page"
 t "dashboard: every <script> block in the served page parses as JS"
   # Skipped loudly (not failed, not silently passed) when no JS runtime exists.
@@ -836,7 +848,7 @@ t "serve.sh ensure starts the dashboard, serves notes/messages, is idempotent"
   evapi=$(curl -s "http://127.0.0.1:$PORT4/api/jobs" \
     | jq '[.jobs[] | select(.ticket=="TEST-1") | .events[]?.text] | index("building in worktree") != null')
   msgs=$(curl -s "http://127.0.0.1:$PORT4/api/jobs" | jq -r '.messages[-1].text')
-  page4=$(curl -s "http://127.0.0.1:$PORT4/")
+  page4=$(page_of $PORT4)
   kill "$(cat "$FACTORY_DIR/dashboard/server-$PORT4.pid")" 2>/dev/null || true
   assert_eq "200" "$up" "server up" && [[ "$second" == *already* ]] \
     && assert_eq "true" "$evapi" "events in api" \
@@ -918,7 +930,7 @@ t "POST /api/decide declines; /api/jobs + page expose decisions"
     -d '{"decision":"maybe"}')
   api=$(curl -s "http://127.0.0.1:$PORT6/api/jobs" | jq -r \
     --argjson i "$id2" '.decisions[] | select(.id == $i) | .status')
-  page6=$(curl -s "http://127.0.0.1:$PORT6/")
+  page6=$(page_of $PORT6)
   { kill $SRV6 && wait $SRV6; } 2>/dev/null
   assert_eq "200" "$code" "decide post" && assert_eq "400" "$bad" "bad verdict" \
     && assert_eq "declined" "$api" "api status" \
@@ -1161,7 +1173,7 @@ lessons.add([{'agent':'triage','rule':'Say which logs are missing.'},{'agent':'s
   cr2=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' "http://127.0.0.1:$PORTL/api/lessons/L1/reject")
   c404=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' "http://127.0.0.1:$PORTL/api/lessons/L99/reject")
   cbad=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{}' "http://127.0.0.1:$PORTL/api/lessons/x/reject")
-  pg=$(curl -s "http://127.0.0.1:$PORTL/")
+  pg=$(page_of $PORTL)
   { kill $SRVL && wait $SRVL; } 2>/dev/null
   echo "$st" | jq -e '.pending == 2 and .pack.writable == true and .pack.commit == "ask" and (.proposals[0].id == "L2")' >/dev/null \
     && assert_eq "2" "$np" "badge count" && assert_eq "200 200 400 404" "$ca $cr $cr2 $c404" "codes" \
@@ -1298,8 +1310,8 @@ import sys; sys.path.insert(0, '$LIB'); import incidents; incidents.ensure_backf
     && assert_eq "4" "$(wc -l < "$BF/.incidents.jsonl" | tr -d ' ')" "no duplicates" && [[ -f "$BF/.incidents.backfilled" ]] \
     && jq -es 'map(select(.signal == "declined")) | .[0] | .ts == "2026-01-01T01:00:00Z" and (.evidence | contains("too broad"))' "$BF/.incidents.jsonl" >/dev/null && ok || fail "a=$a b=$b got=$got"
 t "page: every button shows it was pressed (busy until its requests finish), actions confirm what they did, lessons are cards"
-  pgx=$(curl -s "http://127.0.0.1:$PORT6/" 2>/dev/null)
-  [[ -n "$pgx" ]] || pgx=$("$PY" -W ignore -c "import sys; sys.path[:0]=['$FACTORY_DIR/dashboard','$LIB']; import server; print(server.PAGE)")
+  pgx=$(page_of $PORT6 2>/dev/null)
+  [[ -n "$pgx" ]] || pgx=$(cat "$FACTORY_DIR/dashboard/board/index.html" "$FACTORY_DIR/dashboard/board/style.css" "$FACTORY_DIR/dashboard/board/legacy.js")
   grep -q 'button.busy' <<<"$pgx" && grep -q 'window.fetch = ' <<<"$pgx" && grep -q 'function flash(' <<<"$pgx" \
     && grep -q 'class="lcard' <<<"$pgx" && grep -q "flash(" <<<"$pgx" && ! grep -q 'alert((await r.text()) || "failed")' <<<"$pgx" && ok || fail "markers"
 t "review fixes: approve and reject racing never leave a rule in the pack that is recorded as rejected"
@@ -1471,7 +1483,7 @@ Do the thing." "$sp" "spec content" \
     && assert_eq "true" "$hs" "has_spec flag" \
     && ok || fail "sp=[$sp] nospec=$nospec nojob=$nojob has_spec=$hs"
 t "spec modal + approve/request-changes wiring on the page; POST note round-trip"
-  page7=$(curl -s "http://127.0.0.1:$PORT7/")
+  page7=$(page_of $PORT7)
   idn2=$($D request TEST-1 "spec:approve" "approve the revised spec")
   code7=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$PORT7/api/decide/$idn2" \
     -d '{"decision":"declined","note":"add safety rules"}')
@@ -1491,7 +1503,7 @@ t "spec modal renders markdown and escapes HTML"
       python3 "$FACTORY_DIR/dashboard/server.py" --no-open >/dev/null 2>&1 &
     SRV8=$!
     for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$PORT8/api/jobs" && break; sleep 0.3; done
-    page8=$(curl -s "http://127.0.0.1:$PORT8/")
+    page8=$(page_of $PORT8)
     { kill $SRV8 && wait $SRV8; } 2>/dev/null
     cat > "$SBX/mdcheck.js" <<'JSEOF'
 const html = require("fs").readFileSync(0, "utf8");
@@ -1502,7 +1514,7 @@ const body = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
 // stub the DOM enough for the page script to load
 const el = () => ({innerHTML: "", textContent: "", hidden: true, value: "",
   addEventListener() {}, classList: {add() {}, remove() {}}, appendChild() {}});
-globalThis.document = {getElementById: el, querySelectorAll: () => [], querySelector: el,
+globalThis.document = {getElementById: id => id === "boot" ? {textContent: "[]"} : el(), querySelectorAll: () => [], querySelector: el,
   addEventListener() {}};
 globalThis.setInterval = () => 0;
 globalThis.fetch = () => Promise.resolve(
@@ -1674,7 +1686,7 @@ t "dashboard: the board refreshes once by itself at start, then only on the time
   m2=$(stat -f %m "$SBX/jt-cache.json" 2>/dev/null || stat -c %Y "$SBX/jt-cache.json" 2>/dev/null)
   btn=$(curl -s -X POST "http://127.0.0.1:$PORT8/api/refresh" | jq -c '[.ok, .waiting]')
   by=$(curl -s "http://127.0.0.1:$PORT8/api/jobs" | jq -r '.refresh.by')
-  page8=$(curl -s "http://127.0.0.1:$PORT8/")
+  page8=$(page_of $PORT8)
   { kill $SRV8 && wait $SRV8; } 2>/dev/null
   assert_eq "task-one" "$first" "listed without a click" \
     && assert_eq "$m1" "$m2" "polling makes no tracker call" \
@@ -1710,7 +1722,7 @@ t "dashboard: the todo cache is .todos.json; the old .jira-todos.json is still r
   assert_eq '["OLD-1"]' "$before" "old name read" && assert_eq '["new-one"]' "$after" "new name written and read" \
     && [[ -f "$SBX/tc-jobs2/.todos.json" && ! -f "$SBX/tc-jobs2/.jira-todos.json" ]] && ok || fail "before=$before after=$after"
 t "dashboard: page renders jira todo cards and drag-to-start JS"
-  page7=$(curl -s "http://127.0.0.1:$PORT7/")
+  page7=$(page_of $PORT7)
   grep -q 'jiraCardHtml' <<<"$page7" \
     && grep -q '/api/jira-start/' <<<"$page7" \
     && grep -q 'data-jira="1"' <<<"$page7" \
@@ -1847,7 +1859,7 @@ t "dashboard: GET /api/rca serves the newest report"
   [[ -f "$JOBS_DIR/TEST-4/state.json" ]] \
     && assert_eq "404" "$code" "no-report http" && ok || fail "code=$code (TEST-4 missing?)"
 t "dashboard: page renders the RCA button, badge and delete button"
-  page8=$(curl -s "http://127.0.0.1:$PORT8/")
+  page8=$(page_of $PORT8)
   grep -q 'requestRca' <<<"$page8" \
     && grep -q 'viewRca' <<<"$page8" \
     && grep -q 'cleanRca' <<<"$page8" \
@@ -1888,7 +1900,7 @@ const run = new Function("calls", `
   return requestCheck("T-1").then(requestCheckAll);`);
 run(calls).then(() => console.log(calls.join(" ")));
 JSEOF
-    got="$(curl -s "http://127.0.0.1:$PORT8/" | node "$SBX/btn.js" 2>&1)"
+    got="$(page_of $PORT8 | node "$SBX/btn.js" 2>&1)"
     assert_eq "/api/check/T-1 /api/check-all" "$got" "calls" && ok || :
   else
     echo " SKIP (node not found)"
@@ -1912,7 +1924,7 @@ const md = new Function("const esc = s => String(s).replace(/[&<>\"]/g, c => ({'
 const h = md("3. three\n   - sub\n4. four\n\n> quoted <b>");
 console.log([h.includes('<ol start="3">'), h.includes('<ol start="4">'), h.includes("<blockquote>quoted &lt;b&gt;</blockquote>")].join(" "));
 JSEOF
-    got="$(curl -s "http://127.0.0.1:$PORT8/" | node "$SBX/md.js" 2>&1)"
+    got="$(page_of $PORT8 | node "$SBX/md.js" 2>&1)"
     assert_eq "true true true" "$got" "html" && ok || :
   else
     echo " SKIP (node not found)"
@@ -1927,7 +1939,7 @@ const jobs = [{ticket: "A-1", running: false, events: [{text: "fix ready"}]},
               {ticket: "B-2", running: true, events: []}];
 console.log(f(new Set(["A-1", "B-2"]), jobs, [{ticket: "A-1", status: "pending"}]).join("|"));
 JSEOF
-    got="$(curl -s "http://127.0.0.1:$PORT8/" | node "$SBX/fin.js" 2>&1)"
+    got="$(page_of $PORT8 | node "$SBX/fin.js" 2>&1)"
     assert_eq "A-1: fix ready (approval waiting)" "$got" "notice" && ok || :
   else
     echo " SKIP (node not found)"
@@ -1943,13 +1955,13 @@ const d = [{id: 1, status: "approved", ticket: "A", action: "runner:fix:x"},
 const h = f("A", d, [{ticket: "C", running: true, events: [{text: "running checks"}]}]);
 console.log([h.includes("decide(1,"), h.includes("PUSH to the merge request"), h.includes("read the diff"), h.includes("running checks")].join(" "));
 JSEOF
-    got="$(curl -s "http://127.0.0.1:$PORT8/" | node "$SBX/asks.js" 2>&1)"
+    got="$(page_of $PORT8 | node "$SBX/asks.js" 2>&1)"
     assert_eq "false true true true" "$got" "cards" && ok || :
   else
     echo " SKIP (node not found)"
   fi
 t "dashboard: page renders the check buttons"
-  page8=$(curl -s "http://127.0.0.1:$PORT8/")
+  page8=$(page_of $PORT8)
   grep -q 'id="check-all"' <<<"$page8" \
     && grep -q 'requestCheckAll' <<<"$page8" \
     && grep -q 'requestCheck(' <<<"$page8" \
@@ -2943,7 +2955,7 @@ t "agents view: /api/agents lists them; only a runnable pack agent can be starte
   c2=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"ticket":"ABC-1"}' "http://127.0.0.1:$PORTA/api/agents/editor/run")
   c3=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"ticket":"NOPE-1"}' "http://127.0.0.1:$PORTA/api/agents/lint/run")
   c4=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"ticket":"ABC-1"}' "http://127.0.0.1:$PORTA/api/agents/lint/run")
-  pg=$(curl -s "http://127.0.0.1:$PORTA/")
+  pg=$(page_of $PORTA)
   { kill $SRVA && wait $SRVA; } 2>/dev/null
   echo "$st" | jq -e '(.agents | map(select(.name == "lint")) | .[0] | .enabled and .runnable and .runs and .source == "pack")
                       and (.agents | map(select(.name == "fix")) | .[0] | (.runnable | not) and .source == "built-in")
@@ -2993,7 +3005,7 @@ t "to-do cards have start and research; research on one creates its job"
   JIRA_TODOS_CACHE="$SBX/todo9.json" JOBS_DIR="$SBX/todojobs" FACTORY_PORT=$TPORT \
     python3 "$FACTORY_DIR/dashboard/server.py" --no-open >/dev/null 2>&1 & TPID=$!
   for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$TPORT/api/jobs" && break; sleep 0.3; done
-  page9=$(curl -s "http://127.0.0.1:$TPORT/")
+  page9=$(page_of $TPORT)
   curl -s -o /dev/null -X POST "http://127.0.0.1:$TPORT/api/research/TODO-9"
   other=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$TPORT/api/research/TODO-8")
   { kill $TPID && wait $TPID; } 2>/dev/null

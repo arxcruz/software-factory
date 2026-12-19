@@ -206,5 +206,6 @@ def test_security_settings_cannot_be_changed_from_another_site(server, box):
 
 
 def test_happy_the_page_has_the_settings_panel(server):
-    text = call(server, "/")[1]
-    assert 'id="settings"' in text and "openSettings" in text
+    text = call(server, "/hub/components/Settings.mjs")[1]
+    assert 'id="settings"' in text and "export function Settings" in text
+    assert "openSettings" in call(server, "/hub/components/App.mjs")[1]

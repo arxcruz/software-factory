@@ -22,6 +22,8 @@ from factory.core import agent_profiles, localonly, page, relabel, paths, projec
 from factory.errors import FactoryError
 
 DEFAULT_PORT = 8760
+PAGE_DIR = Path(__file__).resolve().parent / "hub_page"
+STATIC = {"/ui/": page.UI_DIR, "/hub/": PAGE_DIR}   # what the page loads: shared parts and its own files
 SETTINGS_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/settings$")
 NAME_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/(start|stop|remove)$")
 
@@ -245,7 +247,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(403, {"error": "this hub only answers requests from this machine"})
         path = urlparse(self.path).path
         if path == "/" or path.startswith("/index"):
-            return self._send(200, PAGE, "text/html; charset=utf-8")
+            return self._send(200, page.index(PAGE_DIR), "text/html; charset=utf-8")
+        found = page.static(STATIC, path)
+        if found:
+            return self._send(200, found[1], found[0])
         if path == "/api/projects":
             return self._json(200, {"projects": rows(), "projects_file": str(paths.projects_file()),
                                     "home": str(Path.home())})
@@ -309,6 +314,3 @@ def main(argv=None):
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nbye")
-
-
-PAGE = page.load(Path(__file__).resolve().parent / "hub_page")
