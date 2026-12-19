@@ -8,6 +8,7 @@ Start here if you have not used the software factory before.
 | [Concepts](concepts.md) | know what a project, hub, board, job, phase, decision and policy are |
 | [The board](board.md) | find your way around the top bar, the columns, a card and its window |
 | [Approvals and policy](approvals.md) | know what the factory does alone, what it asks you, and what it never does |
+| [config.yaml reference](config.md) | what every key of a project's `config.yaml` means |
 | [Projects and the hub](projects.md) | create and edit projects, own repository or fork, several repositories, agents and profiles |
 | [Trackers](trackers.md) | where tasks come from, which ones wait for you, the Backlog column, adding a tracker |
 | [How the pages are built](ui.md) | the Preact components behind the hub and the board (for contributors) |

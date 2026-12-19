@@ -55,3 +55,16 @@ def test_the_policy_table_matches_the_defaults():
     text = (Path(__file__).resolve().parents[2] / "docs" / "approvals.md").read_text()
     rows = dict(re.findall(r"^\| `(\w+)` \|.*\| `(auto|ask|never)` \|$", text, flags=re.M))
     assert rows == POLICY
+
+
+def test_the_config_reference_example_is_a_valid_config_and_every_key_is_explained():
+    import re
+    import yaml
+    from factory.core import project_config
+    text = (Path(__file__).resolve().parents[2] / "docs" / "config.md").read_text()
+    block = re.search(r"```yaml\n(.*?)```", text, flags=re.S).group(1)
+    project_config.build_config(yaml.safe_load(block))          # raises, listing every problem, if it is not valid
+    for section in ("project", "prefixes", "tracker", "ci", "profiles", "runner", "scheduler", "policy", "repos"):
+        assert f"## `{section}`" in text, section
+    for key in project_config.POLICY:
+        assert f"`{key}`" in (Path(__file__).resolve().parents[2] / "docs" / "approvals.md").read_text()
