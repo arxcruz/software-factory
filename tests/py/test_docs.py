@@ -68,3 +68,17 @@ def test_the_config_reference_example_is_a_valid_config_and_every_key_is_explain
         assert f"## `{section}`" in text, section
     for key in project_config.POLICY:
         assert f"`{key}`" in (Path(__file__).resolve().parents[2] / "docs" / "approvals.md").read_text()
+
+
+def test_every_built_in_agent_is_in_the_agents_page():
+    root = Path(__file__).resolve().parents[2]
+    text = (root / "docs" / "agents.md").read_text()
+    missing = [d.name for d in sorted((root / "agents").iterdir()) if (d / "agent.yaml").is_file() and f"`{d.name}`" not in text]
+    assert not missing, f"add to docs/agents.md: {missing}"
+
+
+def test_every_page_of_the_docs_is_in_the_index():
+    root = Path(__file__).resolve().parents[2] / "docs"
+    index = (root / "README.md").read_text()
+    missing = [p.name for p in sorted(root.glob("*.md")) if p.name != "README.md" and not p.name.startswith("cli-") and p.name not in index]
+    assert not missing, f"add to docs/README.md: {missing}"
