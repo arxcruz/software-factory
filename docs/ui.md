@@ -18,7 +18,7 @@ src/factory/core/ui/            shared by both pages, served under /ui/
 src/factory/core/hub_page/      the hub, served under /hub/
   index.html  style.css  main.mjs  settings.mjs  components/{App,ProjectCard,NewProject,Settings}.mjs
 dashboard/board/                the board, served under /board/
-  index.html  style.css  main.mjs  cards.mjs  components/{Header,Board,Card}.mjs  legacy.js
+  index.html  style.css  main.mjs  cards.mjs  components/{Header,Board,Card,Modal}.mjs  legacy.js
 src/factory/core/page.py        the one place that turns a URL into one of these files
 ```
 
@@ -49,9 +49,9 @@ so it is tested without a browser.
 The board was one 1,100-line script. It is being moved to components a view at a time (issue #71). Today the
 confirm modal, the toasts, the header bar (refresh buttons, shortcuts, default profile) and the columns and
 cards (`Board`, `Card`, `TodoCard`, with the decisions in `cards.mjs`: which column a job is in, its badges,
-who holds it) are components;
+who holds it) and the window's frame (`Modal`: title, text size, width, close, remembered in the browser) are components;
 `dashboard/board/legacy.js` still draws the rest and reaches them through `window.board`
-(`flash`, `showError`, `notify`, `header({...})`, `state({...})` for the board) and `window.confirmModal`. The card's open detail is still built by `legacy.js` (`detailHtml`) and set into the card; the card's buttons call the old
+(`flash`, `showError`, `notify`, `header({...})`, `state({...})` for the board, `modal({...})` for the window: `ticket`, `suffix`, `url`, `open`) and `window.confirmModal`. The card's open detail is still built by `legacy.js` (`detailHtml`) and set into the card; the card's buttons call the old
 functions by name (`requestCheck`, `startWork`, `viewOutput`, ...) until those views move too. `main.mjs` runs before
 `legacy.js` (both are deferred, in page order), so those exist when the old script starts.
 

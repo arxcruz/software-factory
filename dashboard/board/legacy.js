@@ -1,14 +1,3 @@
-// Close on a click on the backdrop, but only when the press also began there:
-// a drag that starts inside the card (resize handle, text selection) and ends
-// outside it would otherwise count as a backdrop click.
-let modalPressOnBackdrop = false;
-document.getElementById("modal").addEventListener("mousedown", e => {
-  modalPressOnBackdrop = e.target.id === "modal";
-});
-document.getElementById("modal").addEventListener("click", e => {
-  if (e.target.id === "modal" && modalPressOnBackdrop) closeModal();
-});
-
 const COLS = JSON.parse(document.getElementById("boot").textContent);   // [key, title, phase] of each column, from the server
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -72,47 +61,12 @@ function modalHtml(j) {
   return out;
 }
 
-// Modal reading prefs: text size and window size, remembered in the browser.
-const MODAL_PREF = "factory.modal";
-function modalPrefs() { try { return JSON.parse(localStorage.getItem(MODAL_PREF)) || {}; } catch (e) { return {}; } }
-function saveModalPrefs(patch) { localStorage.setItem(MODAL_PREF, JSON.stringify({...modalPrefs(), ...patch})); }
-function applyModalPrefs() {
-  const card = document.querySelector("#modal .modal-card"), p = modalPrefs();
-  card.style.setProperty("--mz", p.zoom || 1);
-  document.getElementById("modal-zl").textContent = Math.round((p.zoom || 1) * 100) + "%";
-  if (p.w) card.style.setProperty("--modal-w", Math.min(p.w, innerWidth * 0.99) + "px");
-  if (p.h) card.style.setProperty("--modal-h", Math.min(p.h, innerHeight * 0.96) + "px");
-}
-function modalZoom(step) {
-  saveModalPrefs({zoom: Math.min(3, Math.max(0.6, Math.round(((modalPrefs().zoom || 1) + step) * 10) / 10))});
-  applyModalPrefs();
-}
-function modalWide() {
-  const card = document.querySelector("#modal .modal-card");
-  const wide = card.offsetWidth < innerWidth * 0.9;
-  saveModalPrefs({w: wide ? Math.floor(innerWidth * 0.96) : 0, h: wide ? Math.floor(innerHeight * 0.92) : 0});
-  card.style.removeProperty("--modal-w"); card.style.removeProperty("--modal-h");
-  applyModalPrefs();
-}
-document.querySelector("#modal .modal-card").addEventListener("mouseup", e => {
-  const card = e.currentTarget;  // a drag on the resize handle ends here
-  if (e.target === card && card.style.width !== undefined) saveModalPrefs({w: card.offsetWidth, h: card.offsetHeight});
-});
-document.addEventListener("keydown", e => {
-  if (document.getElementById("modal").hidden || !(e.ctrlKey || e.metaKey)) return;
-  if (e.key === "=" || e.key === "+") { e.preventDefault(); modalZoom(0.1); }
-  else if (e.key === "-") { e.preventDefault(); modalZoom(-0.1); }
-});
-
-// The title links to the task in the tracker (Jira, GitHub or GitLab issue).
+// The window's frame (title, text size, width, close) is the Modal component; views fill #modal-body.
 function setModalTitle(ticket, suffix) {
-  const el = document.getElementById("modal-title");
   const url = ticket && ticket !== ".project" ? jiraUrl(ticket) : "#";
-  el.innerHTML = ticket === ".project" ? esc(suffix || "project chat")
-    : (url !== "#" ? `<a href="${esc(url)}" target="_blank" rel="noopener" title="open in the tracker">${esc(ticket)}</a>`
-                   : esc(ticket)) + (suffix ? esc(suffix) : "");
+  window.board.modal({ticket: ticket || "", suffix: suffix || "", url: url !== "#" ? url : ""});
 }
-function showModal() { applyModalPrefs(); document.getElementById("modal").hidden = false; }
+function showModal() { window.board.modal({open: true}); }
 
 function openModal(j) {
   OUTPUT_OPEN = null;
@@ -120,7 +74,7 @@ function openModal(j) {
   document.getElementById("modal-body").innerHTML = modalHtml(j);
   showModal();
 }
-function closeModal() { document.getElementById("modal").hidden = true; OUTPUT_OPEN = null; DEC_OPEN = null; LESSONS_OPEN = false; AGENTS_OPEN = false; }
+function closeModal() { window.board.modal({open: false}); OUTPUT_OPEN = null; DEC_OPEN = null; LESSONS_OPEN = false; AGENTS_OPEN = false; }
 
 function detailHtml(j) {
   const s = j.state || {};
@@ -861,7 +815,6 @@ async function saveAnswers(ticket) {
   }
 }
 
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeModal(); });
 
 // Progress: what a running job is doing, for how long, and a notice when it ends.
 let RUNNING = new Set(), lastPoll = 0, OUTPUT_OPEN = null;

@@ -15,21 +15,7 @@
 <div class="sub">live board &middot; drag cards between columns &middot; monitor: <code>/factory run &lt;ticket&gt; --check</code></div>
 <div class="board" id="board"></div>
 </div>
-<div id="modal" hidden>
-  <div class="modal-card" role="dialog" aria-modal="true">
-    <div class="modal-head">
-      <span class="t" id="modal-title"></span>
-      <span class="modal-tools">
-        <button onclick="modalZoom(-0.1)" title="smaller text" aria-label="smaller text">A&minus;</button>
-        <span class="zl" id="modal-zl">100%</span>
-        <button onclick="modalZoom(0.1)" title="larger text" aria-label="larger text">A+</button>
-        <button onclick="modalWide()" title="toggle wide / default width">&harr;</button>
-      </span>
-      <button class="modal-close" onclick="closeModal()">close</button>
-    </div>
-    <div id="modal-body"></div>
-  </div>
-</div>
+<div id="modal-root"></div>
 <script id="boot" type="application/json">__BOOT__</script>
 <div id="components"></div>
 <script type="module" src="/board/main.mjs"></script>

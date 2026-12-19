@@ -49,7 +49,7 @@ export class Element extends Node {
   constructor(doc, ns, tag) {
     super(doc);
     this.nodeType = ELEMENT; this.namespaceURI = ns; this.localName = tag.toLowerCase(); this.tagName = tag.toUpperCase();
-    this.attrs = {}; this.style = {setProperty(k, v) { this[k] = v; }, cssText: ""};
+    this.attrs = {}; this.style = {setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; }, cssText: ""};
     this._value = ""; this._checked = false;
   }
   get attributes() { return Object.entries(this.attrs).map(([name, value]) => ({name, value})); }
@@ -125,7 +125,9 @@ class Document extends Node {
 // install the globals a page expects and return the document
 export function installDom() {
   const document = new Document();
-  Object.assign(globalThis, {document, window: globalThis, Node, Event, Element,
+  const store = new Map();
+  Object.assign(globalThis, {document, window: globalThis, Node, Event, Element, innerWidth: 1000, innerHeight: 800,
+    localStorage: {getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)},
     requestAnimationFrame: cb => setTimeout(cb, 0), cancelAnimationFrame: id => clearTimeout(id)});
   return document;
 }
