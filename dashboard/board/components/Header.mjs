@@ -2,6 +2,8 @@
 // The windows themselves (agents, lessons, chat, RCA) are still drawn by legacy.js and opened through `window`.
 import {html, useState, useEffect, useRef, api, createStore, useStore} from "/ui/lib.mjs";
 import {flash, showError} from "/ui/components/Toasts.mjs";
+import {boardState, setFilter} from "/board/components/Board.mjs";
+import {FILTERS, counts} from "/board/cards.mjs";
 
 // what the page fetched last: filled by legacy.js after each poll
 export const header = createStore({refresh: {}, lessonsPending: 0, profiles: {allowed: []}});
@@ -28,7 +30,9 @@ const call = name => window[name] && window[name]();
 export function Header() {
   const {refresh, lessonsPending, profiles} = useStore(header);
   const [busy, setBusy] = useState("");          // "status" or "repos" while one of those runs
+  const board = useStore(boardState);
   const seen = useRef(null);
+  const n = counts(board.jobs, board.decisions);
 
   // an error from a refresh nobody clicked shows once, as a toast
   useEffect(() => {
@@ -70,6 +74,8 @@ export function Header() {
     <button id="build-rca-btn" title="Root-cause a CI build from its link, no ticket needed" onClick=${() => call("viewBuildRcas")}>RCA build</button>
     <span id="default-profile">${(profiles.allowed || []).length < 2 ? "" : html`default profile <select onChange=${setProfile}>${profiles.allowed.map(n =>
       html`<option value=${n} selected=${n === profiles.default}>${n}</option>`)}</select>`}</span>
+    ${Object.entries(FILTERS).map(([key, label]) => html`<button class=${"filter" + (board.filter[key] ? " on" : "") + (key === "failing" && n[key] ? " crit" : "")} id=${"filter-" + key}
+        title=${"Dim the cards that are not " + label} aria-pressed=${!!board.filter[key]} onClick=${() => setFilter(key, !board.filter[key])}>${label} (${n[key]})</button>`)}
     <button id="check-all" title="Check every job that has a merge request" onClick=${() => call("requestCheckAll")}>check all</button>
   </div>`;
 }

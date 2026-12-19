@@ -1,7 +1,7 @@
 // A card on the board: a job (with a detail that opens on a click) or a waiting task that has no job yet.
 // The detail is still built by legacy.js (`window.detailHtml`) until its views move to components.
 import {html, useState, useEffect} from "/ui/lib.mjs";
-import {phaseClass, assigneeOf, taskLink, elapsed, lastStep, canWork, badgesOf, needsAttention} from "/board/cards.mjs";
+import {phaseClass, assigneeOf, taskLink, elapsed, lastStep, canWork, badgesOf, needsAttention, dimmed} from "/board/cards.mjs";
 
 export function Pill({phase}) {
   return html`<span class=${"pill " + phaseClass(phase)}>${phase}</span>`;
@@ -32,10 +32,10 @@ const Button = ({title, name, ticket, cls = "", children}) =>
 const startDrag = ticket => e => { e.dataTransfer.setData("text/plain", ticket); e.currentTarget.classList.add("dragging"); };
 const endDrag = e => e.currentTarget.classList.remove("dragging");
 
-export function Card({job, cols, decisions, taskUrl, open, onToggle, detail}) {
-  const attention = needsAttention(job, cols);
+export function Card({job, decisions, taskUrl, open, onToggle, detail, filter = {}}) {
+  const attention = needsAttention(job), dim = dimmed(job, filter, decisions);
   const toggle = e => { if (!e.target.closest("textarea, button, a")) onToggle(job.ticket); };
-  return html`<div class=${"card" + (attention ? " attention" : "") + (open ? " open" : "")} id=${"card-" + job.ticket}
+  return html`<div class=${"card" + (attention ? " attention" : "") + (open ? " open" : "") + (dim ? " dim" : "")} id=${"card-" + job.ticket}
       draggable="true" data-ticket=${job.ticket} onClick=${toggle} onDragStart=${startDrag(job.ticket)} onDragEnd=${endDrag}>
     <div><a class="ticket" href=${taskLink(taskUrl, job.ticket)} target="_blank" rel="noopener" onClick=${e => e.stopPropagation()}>${job.ticket}</a> <${Pill} phase=${job.state?.phase || "?"} />
       <${Button} title="Check this job's merge requests and CI" name="requestCheck" ticket=${job.ticket}>check</${Button}>
@@ -52,8 +52,9 @@ export function Card({job, cols, decisions, taskUrl, open, onToggle, detail}) {
 }
 
 // a task waiting in the tracker: it has no job until it is started
-export function TodoCard({task, taskUrl}) {
-  return html`<div class="card" id=${"jira-" + task.ticket} draggable="true" data-ticket=${task.ticket} data-jira="1"
+export function TodoCard({task, taskUrl, filter = {}}) {
+  const dim = Object.values(filter).some(Boolean);          // a task with no job is neither waiting for me nor failing
+  return html`<div class=${"card" + (dim ? " dim" : "")} id=${"jira-" + task.ticket} draggable="true" data-ticket=${task.ticket} data-jira="1"
       onDragStart=${startDrag(task.ticket)} onDragEnd=${endDrag}>
     <div><a class="ticket" href=${taskLink(taskUrl, task.ticket)} target="_blank" rel="noopener" onClick=${e => e.stopPropagation()}>${task.ticket}</a>
       <span class="pill muted">todo</span></div>
