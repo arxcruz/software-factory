@@ -18,7 +18,7 @@ src/factory/core/ui/            shared by both pages, served under /ui/
 src/factory/core/hub_page/      the hub, served under /hub/
   index.html  style.css  main.mjs  settings.mjs  components/{App,ProjectCard,NewProject,Settings}.mjs
 dashboard/board/                the board, served under /board/
-  index.html  style.css  main.mjs  cards.mjs  markdown.mjs  components/{Header,Board,Card,Modal,Decisions,Spec,Html}.mjs  legacy.js
+  index.html  style.css  main.mjs  cards.mjs  markdown.mjs  components/{Header,Board,Card,Modal,Decisions,Spec,Output,Rca,Html}.mjs  legacy.js
 src/factory/core/page.py        the one place that turns a URL into one of these files
 ```
 
@@ -49,9 +49,9 @@ so it is tested without a browser.
 The board was one 1,100-line script. It is being moved to components a view at a time (issue #71). Today the
 confirm modal, the toasts, the header bar (refresh buttons, shortcuts, default profile) and the columns and
 cards (`Board`, `Card`, `TodoCard`, with the decisions in `cards.mjs`: which column a job is in, its badges,
-who holds it) the window's frame (`Modal`: title, text size, width, close, remembered in the browser) and two of its views, `Decisions` and `Spec`, are components (the text-to-HTML they use is `markdown.mjs`: markdown, diffs and approval cards, tested on its own);
+who holds it) the window's frame (`Modal`: title, text size, width, close, remembered in the browser) and four of its views, `Decisions`, `Spec`, `Output` (reports, activity, the chat and what waits for you; also the project chat) and `Rca` (a job's report, and the window for a build with no ticket), are components (the text-to-HTML they use is `markdown.mjs`: markdown, diffs and approval cards, tested on its own);
 `dashboard/board/legacy.js` still draws the rest and reaches them through `window.board`
-(`flash`, `showError`, `notify`, `header({...})`, `state({...})` for the board, `modal({...})` for the window: `ticket`, `suffix`, `url`, `open`, and `view` to show a component view in it; `loadDecisions(ticket)`, `spec({...})`) and `window.confirmModal`. The card's open detail is still built by `legacy.js` (`detailHtml`) and set into the card; the card's buttons call the old
+(`flash`, `showError`, `notify`, `header({...})`, `state({...})` for the board, `modal({...})` for the window: `ticket`, `suffix`, `url`, `open`, and `view` to show a component view in it; `loadDecisions(ticket)`, `spec({...})`, `loadOutput(ticket)`, `output({...})`, `rca({...})`) and `window.confirmModal`. The card's open detail is still built by `legacy.js` (`detailHtml`) and set into the card; the card's buttons call the old
 functions by name (`requestCheck`, `startWork`, `viewOutput`, ...) until those views move too. `main.mjs` runs before
 `legacy.js` (both are deferred, in page order), so those exist when the old script starts.
 

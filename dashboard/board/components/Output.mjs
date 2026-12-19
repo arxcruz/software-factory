@@ -1,0 +1,120 @@
+// A job's window ("output"): its reports, the activity log, the conversation with its agent and what is
+// waiting for you. The same window serves the project chat (ticket ".project"). The chat box keeps what you
+// typed while the page refreshes the rest, because this component is not rebuilt, only redrawn.
+import {html, useState, useEffect, useRef, createStore, useStore} from "/ui/lib.mjs";
+import {showError, askNotifications} from "/ui/components/Toasts.mjs";
+import {confirmModal} from "/ui/components/Confirm.mjs";
+import {boardState} from "/board/components/Board.mjs";
+import {Html} from "/board/components/Html.mjs";
+import {aboutHtml, md} from "/board/markdown.mjs";
+
+export const outputView = createStore({ticket: "", d: null, diff: 0});
+
+// true when the output was loaded (a refusal is shown as a toast)
+export async function loadOutput(ticket) {
+  const r = await fetch("/api/output/" + ticket);
+  if (!r.ok) { showError(await said(r, "no output")); return false; }
+  outputView.set({ticket, d: await r.json()});
+  return true;
+}
+
+const when = ts => (ts || "").replace("T", " ").slice(0, 16);
+// the server answers an error as a JSON string: show the text, not its quotes
+const said = async (r, fallback) => ((await r.text()).replace(/^"|"$/g, "")) || fallback;
+const post = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+
+// what an approval card is about, in capitals: the pushes are the ones to read twice
+export function kindOfAsk(action) {
+  const a = action || "";
+  return a.startsWith("runner:push:") ? "PUSH to the merge request"
+    : a.startsWith("runner:reply:") ? "REPLY to a reviewer"
+    : a.startsWith("runner:submit:") ? "PUSH and open merge requests"
+    : a.startsWith("runner:newmr-submit:") ? "PUSH and open a NEW merge request"
+    : a.startsWith("runner:newmr:") ? "PREPARE a new merge request (nothing is pushed)"
+    : a.startsWith("runner:fix:") ? "EDIT locally (nothing is pushed)" : "approve";
+}
+
+// steps that stopped or failed, what runs on other tickets, and the approvals waiting anywhere
+// (a conversation can propose on other tickets)
+function Asks({ticket, d, board}) {
+  const busy = board.jobs.filter(j => j.running && j.ticket !== ticket);
+  const retry = async key => {
+    const r = await post("/api/retry/" + ticket, {key});
+    if (r.ok) setTimeout(() => window.refresh(), 1000); else showError(await said(r, "could not retry"));
+  };
+  const dismiss = async key => {
+    const r = await post("/api/dismiss/" + ticket, {key});
+    if (r.ok) window.viewOutput(ticket, true); else showError(await said(r, "could not remove"));
+  };
+  const decide = (...a) => window.decide(...a);
+  return html`<div id="out-asks">
+    ${(d.stopped || []).map(s => html`<div class="ask" key=${s.key}><span class="badge crit">${s.retryable ? "STOPPED" : "FAILED"}</span>
+      ${s.kind} ${s.value}${s.description ? ` — ${s.description}` : ""}${" "}
+      ${s.retryable ? html`<button onClick=${() => retry(s.key)}>retry</button> ` : null}
+      <button title="Forget this step; it will not be proposed again" onClick=${() => dismiss(s.key)}>remove</button>
+      ${s.error ? html`<details class="about" open><summary>why it stopped</summary><pre class="code" style="margin:4px 0">${s.error}</pre></details>` : null}</div>`)}
+    ${busy.map(j => html`<div class="progress" key=${"busy-" + j.ticket}><span class="spin"></span><span><b>${j.ticket}</b> ${((j.events || []).slice(-1)[0] || {}).text || "running"}</span></div>`)}
+    ${board.decisions.filter(x => x.status === "pending").map(x => {
+      const kind = kindOfAsk(x.action), about = aboutHtml(x);
+      return html`<div class="ask" key=${x.id}><span class=${"badge " + (kind.startsWith("PUSH") ? "crit" : "")}>${kind}</span>
+        <b>${x.ticket}</b> — ${x.description || x.action}<br />${about ? html`<${Html} tag="span" html=${about} />` : null}
+        <button onClick=${() => decide(x.id, "approved")}>Approve</button> <button onClick=${() => decide(x.id, "declined")}>Decline</button>
+        ${kind.startsWith("PUSH") ? html` <button onClick=${() => window.readDiff(x.ticket)}>read the diff</button>` : null}</div>`;
+    })}</div>`;
+}
+
+export function Output() {
+  const {ticket, d, diff} = useStore(outputView);
+  const board = useStore(boardState);
+  const [text, setText] = useState("");
+  const reports = useRef(null);
+  // "read the diff": open the newest fix report and scroll to it (the newest is the last one)
+  useEffect(() => {
+    if (!diff || !reports.current) return;
+    const all = [...reports.current.querySelectorAll("details.out")];
+    const fixes = all.filter(x => x.querySelector("summary")?.textContent.startsWith("fix"));
+    const target = fixes.length ? fixes[fixes.length - 1] : all[all.length - 1];
+    if (!target) return;
+    target.open = true;
+    target.scrollIntoView({block: "start"});
+  }, [diff]);
+  if (!d) return null;
+  const p = d.profiles || {allowed: []};
+  const send = async () => {
+    const message = text.trim();
+    if (!message) return;
+    askNotifications();
+    const r = await post("/api/chat/" + ticket, {text: message});
+    if (!r.ok) { showError(await said(r, "could not send")); return; }
+    setText("");
+    await window.viewOutput(ticket, true);
+    setTimeout(() => window.refresh(), 1000);
+  };
+  const clear = async () => {
+    if (!await confirmModal("Start a new conversation? The agent forgets this one. The job's spec, reports and files stay.")) return;
+    const r = await fetch("/api/chat-clear/" + ticket, {method: "POST"});
+    if (!r.ok) { showError(await said(r, "could not clear")); return; }
+    window.viewOutput(ticket, true);
+  };
+  const step = d.activity[0] || {};
+  return html`<div>
+    <div id="out-profile">${p.allowed.length > 1 ? html`<div class="dline">agent profile for this ticket: <select onChange=${e => window.setProfile(ticket, e.target.value)}>
+      ${p.allowed.map(n => html`<option value=${n} selected=${n === p.chosen}>${n}${n === p.default ? " (default)" : ""}</option>`)}</select></div>` : null}</div>
+    <div id="out-reports" ref=${reports}>
+      ${d.entries.slice().reverse().map((e, i) => html`<details class="out" key=${e.ts + e.title} open=${!d.chat.length && i === d.entries.length - 1}>
+        <summary>${e.title} · ${when(e.ts)} UTC</summary><${Html} class="mdspec" html=${md(e.text)} /></details>`)}
+      ${d.activity.length ? html`<details class="out"><summary>activity</summary>${d.activity.map(a =>
+        html`<div class="ev"><span class="ts">${when(a.ts)}</span> ${a.text}</div>`)}</details>` : null}
+    </div>
+    <div id="out-chat">${d.chat.map(m => html`<div class=${"chat " + m.role}><div class="who">${m.role === "user" ? "you" : m.role} · ${when(m.ts)}</div>
+      <${Html} class="mdspec" html=${md(m.text)} /></div>`)}</div>
+    <div id="out-live">${d.running ? html`<div class="progress"><span class="spin"></span><span>${step.text || "running"}</span></div>
+      <div class="live">${d.live.slice(-12).map(l => html`<div>${l}</div>`)}</div>` : null}</div>
+    <${Asks} ticket=${ticket} d=${d} board=${board} />
+    <textarea id="out-text" rows="3" placeholder="message the agent (⌘/Ctrl+Enter to send)" value=${text}
+      onInput=${e => setText(e.target.value)} onKeyDown=${e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); }}></textarea>
+    <button onClick=${send}>send</button>${" "}
+    <button title="Forget this conversation, so old context is not sent again" onClick=${clear}>new conversation</button>${" "}
+    <span id="out-context">${d.context ? html`<span class=${"badge " + (d.context > 100000 ? "crit" : "")}>context ≈ ${Math.round(d.context / 1000)}k tokens${d.context > 100000 ? " — consider a new conversation" : ""}</span>` : null}</span>
+  </div>`;
+}

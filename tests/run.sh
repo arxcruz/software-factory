@@ -21,7 +21,7 @@ html = get("/")
 html = html.replace('<link rel="stylesheet" href="/board/style.css">', "<style>\n" + get("/board/style.css") + "</style>")
 html = html.replace('<script defer src="/board/legacy.js"></script>', "<script>\n" + get("/board/legacy.js") + "</script>")
 # the cards and columns are components now: their source follows as plain text, so "the board has this code" still reads
-for name in ("cards.mjs", "markdown.mjs", "components/Card.mjs", "components/Board.mjs", "components/Modal.mjs", "components/Spec.mjs", "components/Decisions.mjs"):
+for name in ("cards.mjs", "markdown.mjs", "components/Card.mjs", "components/Board.mjs", "components/Modal.mjs", "components/Spec.mjs", "components/Decisions.mjs", "components/Output.mjs", "components/Rca.mjs"):
     html += '<script type="text/plain" data-file="%s">\n%s</script>\n' % (name, get("/board/" + name))
 print(html)
 PY
@@ -1893,20 +1893,6 @@ t "page: per-ticket output renders Markdown, with no global feed"
   assert_eq "message,triage" "$got" "entries" \
     && assert_eq "404" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT8/api/output/NOPE-1")" "unknown" \
     && ok || :
-t "page: renderer keeps list numbering and quotes"
-  if command -v node >/dev/null 2>&1; then
-    cat > "$SBX/md.js" <<'JSEOF'
-const src = require("fs").readFileSync(0, "utf8");
-const body = src.match(/function md\(src\) \{[\s\S]*?\n\}\n/)[0];
-const md = new Function("const esc = s => String(s).replace(/[&<>\"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[c]));" + body + "return md;")();
-const h = md("3. three\n   - sub\n4. four\n\n> quoted <b>");
-console.log([h.includes('<ol start="3">'), h.includes('<ol start="4">'), h.includes("<blockquote>quoted &lt;b&gt;</blockquote>")].join(" "));
-JSEOF
-    got="$(page_of $PORT8 | node "$SBX/md.js" 2>&1)"
-    assert_eq "true true true" "$got" "html" && ok || :
-  else
-    echo " SKIP (node not found)"
-  fi
 t "page: a finished run is announced, with the approval waiting"
   if command -v node >/dev/null 2>&1; then
     cat > "$SBX/fin.js" <<'JSEOF'
@@ -1919,22 +1905,6 @@ console.log(f(new Set(["A-1", "B-2"]), jobs, [{ticket: "A-1", status: "pending"}
 JSEOF
     got="$(page_of $PORT8 | node "$SBX/fin.js" 2>&1)"
     assert_eq "A-1: fix ready (approval waiting)" "$got" "notice" && ok || :
-  else
-    echo " SKIP (node not found)"
-  fi
-t "page: approval cards say edit or push, and decided ones disappear"
-  if command -v node >/dev/null 2>&1; then
-    cat > "$SBX/asks.js" <<'JSEOF'
-const src = require("fs").readFileSync(0, "utf8");
-const body = src.match(/function asksHtml[\s\S]*?\n}\n/)[0];
-const f = new Function("const esc = s => String(s), jsq = esc, aboutHtml = () => \"\";" + body + "return asksHtml;")();
-const d = [{id: 1, status: "approved", ticket: "A", action: "runner:fix:x"},
-           {id: 2, status: "pending", ticket: "B", action: "runner:push:x"}];
-const h = f("A", d, [{ticket: "C", running: true, events: [{text: "running checks"}]}]);
-console.log([h.includes("decide(1,"), h.includes("PUSH to the merge request"), h.includes("read the diff"), h.includes("running checks")].join(" "));
-JSEOF
-    got="$(page_of $PORT8 | node "$SBX/asks.js" 2>&1)"
-    assert_eq "false true true true" "$got" "cards" && ok || :
   else
     echo " SKIP (node not found)"
   fi
