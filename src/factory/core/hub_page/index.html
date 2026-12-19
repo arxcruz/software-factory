@@ -1,50 +1,10 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>software-factory</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports": {"preact": "/ui/vendor/preact.mjs", "preact/hooks": "/ui/vendor/hooks.mjs", "htm": "/ui/vendor/htm.mjs"}}</script>
+<link rel="stylesheet" href="/hub/style.css">
+<link rel="stylesheet" href="/ui/ui.css">
 </head><body>
-<header><h1>software-factory</h1><button class="primary" id="new">new project</button></header>
-<main>
-<form id="form" hidden autocomplete="off">
-  <div class="row">
-    <div><label for="f-name">Name</label><input id="f-name" required placeholder="scrubby" pattern="[A-Za-z0-9][A-Za-z0-9_-]*"></div>
-    <div><label for="f-owner">Your username on the tracker/forge</label><input id="f-owner"></div>
-  </div>
-  <label for="f-dir">Directory <span class="note">(empty = the default place; must be new or empty, inside your home)</span></label>
-  <input id="f-dir" placeholder="/Users/you/projects/scrubby">
-  <div class="row">
-    <div><label for="f-tracker">Tasks come from</label>
-      <select id="f-tracker"><option>local</option><option>github</option><option>gitlab</option><option>jira</option></select></div>
-    <div><label for="f-ci">CI</label>
-      <select id="f-ci"><option>none</option><option>github-actions</option><option>gitlab-ci</option><option>zuul</option></select></div>
-  </div>
-  <div class="row">
-    <div><label for="f-agent">Agent that does the work</label><select id="f-agent"><option value="">choose later</option></select></div>
-    <div><label for="f-model">Model <span class="note">(opencode: provider/model; others: optional)</span></label><input id="f-model" placeholder="the agent's default"></div>
-  </div>
-  <p class="note" id="f-agent-note">An agent is needed before any task can start. This makes a profile named after the agent (using its login on this machine), or reuses the one that exists.</p>
-  <div id="t-repo" hidden><label for="f-trepo">Repository with the issues (owner/name)</label><input id="f-trepo"></div>
-  <div id="t-jira" hidden><label for="f-tproject">Jira project key</label><input id="f-tproject"></div>
-  <div id="c-zuul" hidden class="row"><div><label for="f-zapi">Zuul API URL</label><input id="f-zapi"></div><div><label for="f-ztenant">Zuul tenant</label><input id="f-ztenant"></div></div>
-  <label>Repositories <span class="note">(the code the project works on)</span></label>
-  <div id="repos"></div>
-  <button type="button" id="add-repo">add a repository</button>
-  <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="f-unattended" style="width:auto"> Work on waiting tasks by itself (unattended work)</label>
-  <p class="note">Off by default: nothing starts unless you start it from the board. You can change it later in the project's settings.</p>
-  <p class="note">Everything that leaves your machine stays on "ask": you approve it on the project's board.</p>
-  <div class="err" id="form-err"></div>
-  <p><button class="primary" type="submit" id="create">create project</button> <button type="button" id="cancel">cancel</button></p>
-</form>
-<div id="overlay" class="overlay" hidden><form id="settings" autocomplete="off">
-  <h2 id="s-title" style="margin:0 0 4px;font-size:16px"></h2>
-  <div class="note">Only these sections are changed; everything else in config.yaml, comments included, stays as it is. A backup is kept.</div>
-  <div class="tabs" id="s-tabs" role="tablist"></div>
-  <div id="s-fields"></div>
-  <div class="err" id="s-err"></div>
-  <p><button type="submit" class="primary">save</button> <button type="button" id="s-cancel">cancel</button></p>
-</form></div>
-<div class="err" id="notice" hidden></div>
-<div id="list"></div>
-</main>
-<script src="app.js"></script>
+<div id="root"></div>
+<script type="module" src="/hub/main.mjs"></script>
 </body></html>

@@ -1,0 +1,77 @@
+// The settings logic of the hub page (src/factory/core/hub_page/settings.mjs), with no DOM: which fields apply,
+// and what a save sends. usage: node --import ./register.mjs settings.mjs
+import assert from "node:assert/strict";
+import {POLICY_CHOICES, applies, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
+
+let failed = 0;
+const t = (name, fn) => { try { fn(); console.log("ok   " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n" + (e.stack || e)); } };
+const base = () => ({tracker: {type: "github", repo: "o/r"}, ci: {type: "github-actions"}, scheduler: {enabled: false, interval_minutes: 15},
+  policy: {push: "ask", new_task: "show"}, prefixes: {label: "factory", branch: "factory/"}, profiles: {default: "work", allowed: ["work"]}});
+const shown = (values, key) => applies(values)[key] !== false;
+
+t("github shows the repository and the todo rules, hides jira and zuul fields", () => {
+  const v = initialValues(base());
+  assert.ok(shown(v, "tracker.repo") && shown(v, "tracker.todo.assigned") && shown(v, "tracker.todo.labels"));
+  assert.ok(!shown(v, "tracker.project") && !shown(v, "tracker.todo.query") && !shown(v, "ci.api") && !shown(v, "ci.tenant"));
+  assert.ok(!shown(v, "scheduler.interval_minutes"));
+});
+t("zuul, jira, local and unattended work change which fields apply", () => {
+  const v = initialValues(base());
+  assert.ok(shown({...v, "ci.type": "zuul"}, "ci.api") && shown({...v, "ci.type": "zuul"}, "ci.tenant"));
+  const jira = {...v, "tracker.type": "jira"};
+  assert.ok(shown(jira, "tracker.project") && shown(jira, "tracker.todo.query") && !shown(jira, "tracker.repo"));
+  const local = {...v, "tracker.type": "local"};
+  assert.ok(!shown(local, "tracker.todo.assigned") && !shown(local, "tracker.todo.labels") && !shown(local, "tracker.repo"));
+  assert.ok(shown({...v, "scheduler.enabled": true}, "scheduler.interval_minutes"));
+});
+t("untouched: no todo block, no interval, no prefixes, no zuul keys", () => {
+  const data = base(), c = changesFor(data, initialValues(data));
+  assert.equal(c.tracker.todo, undefined); assert.equal(c.scheduler.interval_minutes, undefined);
+  assert.equal(c.prefixes, undefined); assert.equal(c.ci.api, undefined); assert.equal(c.tracker.repo, "o/r");
+  assert.deepEqual(c.policy, {push: "ask", new_task: "show"});
+});
+t("a changed filter is sent, and the interval when unattended work is on", () => {
+  const data = base(), v = initialValues(data);
+  const c = changesFor(data, {...v, "tracker.todo.labels": "ready, next", "tracker.todo.assigned": false, "scheduler.enabled": true, "scheduler.interval_minutes": "5"});
+  assert.deepEqual(c.tracker.todo, {assigned: false, labels: ["ready", "next"]}); assert.equal(c.scheduler.interval_minutes, "5");
+});
+t("a jira query goes only with jira; zuul keys only with zuul; local sends no repository or filter", () => {
+  const data = base(), v = initialValues(data);
+  const jira = changesFor(data, {...v, "tracker.type": "jira", "tracker.project": "K", "tracker.todo.query": " project = K "});
+  assert.equal(jira.tracker.project, "K"); assert.equal(jira.tracker.todo.query, "project = K"); assert.equal(jira.tracker.repo, undefined);
+  assert.equal(changesFor(data, {...v, "tracker.todo.query": "x"}).tracker.todo.query, undefined);   // github: not sent
+  const zuul = changesFor(data, {...v, "ci.type": "zuul", "ci.api": "a", "ci.tenant": "t"});
+  assert.deepEqual([zuul.ci.api, zuul.ci.tenant], ["a", "t"]);
+  const local = changesFor(data, {...v, "tracker.type": "local", "tracker.todo.assigned": false});
+  assert.deepEqual(local.tracker, {type: "local"});
+});
+t("the profile choice: sent as the default and the only one allowed; none sends an empty section", () => {
+  const data = base(), v = initialValues(data);
+  assert.deepEqual(changesFor(data, v).profiles, {default: "work", allowed: ["work"]});
+  assert.deepEqual(changesFor(data, {...v, "profiles.allowed": "a, work, b"}).profiles, {default: "work", allowed: ["work", "a", "b"]});
+  assert.deepEqual(changesFor(data, {...v, "profiles.default": ""}).profiles, {});
+});
+t("the label prefix is sent only when it changed, with the two questions", () => {
+  const data = base(), v = initialValues(data);
+  assert.equal(prefixQuestions(data, changesFor(data, v)), null);
+  const c = changesFor(data, {...v, "prefixes.label": " team "});
+  assert.deepEqual(c.prefixes, {label: "team", branch: "factory/"});
+  const q = prefixQuestions(data, c);
+  assert.ok(q.change[0].includes('"factory"') && q.change[0].includes('"team"') && q.change[0].includes("stops being listed"));
+  assert.deepEqual(q.change[1], {yes: "Change it", no: "Keep it"}); assert.deepEqual(q.rename[1], {yes: "Rename them", no: "Leave them"});
+});
+t("a branch prefix alone is sent and asks nothing", () => {
+  const data = base(), c = changesFor(data, {...initialValues(data), "prefixes.branch": "x/"});
+  assert.equal(c.prefixes.branch, "x/"); assert.equal(prefixQuestions(data, c), null);
+});
+t("settings of an older project (no prefixes, profiles or todo) start from the defaults", () => {
+  const data = base(); delete data.prefixes; delete data.profiles;
+  const v = initialValues(data);
+  assert.equal(v["prefixes.label"], "factory"); assert.equal(v["profiles.default"], ""); assert.equal(v["tracker.todo.assigned"], true);
+});
+t("new_task and log_download keep their own choices", () => {
+  assert.deepEqual(POLICY_CHOICES.new_task, ["show", "start"]); assert.deepEqual(POLICY_CHOICES.log_download, ["auto", "never"]);
+});
+
+console.log(failed ? failed + " failed" : "all passed");
+process.exit(failed ? 1 : 0);

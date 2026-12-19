@@ -9,7 +9,7 @@ document.getElementById("modal").addEventListener("click", e => {
   if (e.target.id === "modal" && modalPressOnBackdrop) closeModal();
 });
 
-const COLS = __COLUMNS__;
+const COLS = JSON.parse(document.getElementById("boot").textContent);   // [key, title, phase] of each column, from the server
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
   ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 

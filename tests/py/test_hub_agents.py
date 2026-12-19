@@ -82,7 +82,9 @@ def test_error_an_unknown_agent_makes_nothing(server, box):
 
 
 def test_happy_the_page_offers_the_agents_and_the_profile_maker():
-    assert 'id="f-agent"' in hub.PAGE and "/api/agents" in hub.PAGE and "make profile" in hub.PAGE
+    root = hub.PAGE_DIR / "components"
+    assert 'id="f-agent"' in (root / "NewProject.mjs").read_text() and "make profile" in (root / "Settings.mjs").read_text()
+    assert "/api/agents" in (root / "App.mjs").read_text()
 
 
 def test_error_the_cli_and_the_page_use_the_same_agent_list():

@@ -732,12 +732,21 @@ def _refresh_timer():
                 print(f"refresh cycle failed: {e}", file=sys.stderr)
 
 
-PAGE = page.load(Path(__file__).resolve().parent / "board")
+PAGE_DIR = Path(__file__).resolve().parent / "board"
+STATIC = {"/ui/": page.UI_DIR, "/board/": PAGE_DIR}   # what the page loads: shared parts and its own files
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
+
+    def _send(self, code, body, kind):
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def _json(self, code, obj):
         body = json.dumps(obj).encode()
@@ -754,16 +763,12 @@ class Handler(BaseHTTPRequestHandler):
         if not self._local_request(False):
             return self._json(403, "this board only answers requests from this machine")
         if self.path == "/" or self.path.startswith("/index"):
-            html = PAGE.replace("__COLUMNS__", json.dumps(
-                [[k, t, p] for k, t, p in COLUMNS]))
-            # grid tracks must equal the column count.
-            html = html.replace("__NCOLS__", str(len(COLUMNS)))
-            body = html.encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            columns = json.dumps([[k, t, p] for k, t, p in COLUMNS])
+            html = page.index(PAGE_DIR).replace("__BOOT__", columns.replace("</", "<\\/"))
+            html = html.replace("__NCOLS__", str(len(COLUMNS)))   # grid tracks must equal the column count
+            self._send(200, html.encode(), "text/html; charset=utf-8")
+        elif (found := page.static(STATIC, self.path)):
+            self._send(200, found[1], found[0])
         elif self.path == "/api/jobs":
             jobs = load_jobs()
             self._json(200, {"jobs": jobs, "messages": load_messages(),

@@ -1,25 +1,34 @@
-"""A page of the board or the hub, from its files.
+"""The pages of the board and the hub: plain files, served as they are.
 
-Each page is a folder of plain files: `index.html`, `style.css` and `app.js`. The server
-reads them once, when it starts, and serves one document with the style and the script
-inlined (and the shared confirm modal added), so a page is still a single request with no
-asset URLs. No framework and no build step.
+A page is a folder with an `index.html`, a `style.css` and ES modules (Preact components, see
+`ui/vendor/VENDOR.md`). There is no build step: the browser loads the modules itself, through the
+import map in `index.html`. The shared library and components live in `ui/` and are served under
+`/ui/`; each page's own files under `/board/` or `/hub/`.
+
+`static(prefixes, path)` is the one place that turns a URL into a file: only the page's folders,
+only `.mjs`, `.js`, `.css` and `.html`, never a path that leaves the folder.
 """
 from pathlib import Path
+from urllib.parse import unquote
 
-from factory.core import confirm_modal
+UI_DIR = Path(__file__).resolve().parent / "ui"
+TYPES = {".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8"}
 
-STYLE_TAG = '<link rel="stylesheet" href="style.css">'
-SCRIPT_TAG = '<script src="app.js"></script>'
+
+def index(folder):
+    return (Path(folder) / "index.html").read_text(encoding="utf-8")
 
 
-def load(folder):
-    folder = Path(folder)
-    html = (folder / "index.html").read_text(encoding="utf-8")
-    for tag in (STYLE_TAG, SCRIPT_TAG):
-        if html.count(tag) != 1:
-            raise ValueError(f"{folder / 'index.html'} must contain {tag} exactly once")
-    css = (folder / "style.css").read_text(encoding="utf-8")
-    js = (folder / "app.js").read_text(encoding="utf-8")
-    return (html.replace(STYLE_TAG, "<style>\n" + css + confirm_modal.CSS + "</style>")
-                .replace(SCRIPT_TAG, "<script>" + confirm_modal.JS + "\n" + js + "</script>"))
+def static(prefixes, path):
+    """(content type, bytes) of the file a URL path names under one of the prefixes, else None."""
+    path = path.split("?", 1)[0].split("#", 1)[0]
+    for prefix, root in prefixes.items():
+        if not path.startswith(prefix):
+            continue
+        root = Path(root).resolve()
+        target = (root / unquote(path[len(prefix):])).resolve()
+        if target.suffix not in TYPES or root not in target.parents or not target.is_file():
+            return None
+        return TYPES[target.suffix], target.read_bytes()
+    return None

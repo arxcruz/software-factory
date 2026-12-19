@@ -1,0 +1,99 @@
+import {html, useEffect, useState, api, problemText} from "/ui/lib.mjs";
+import {confirmModal} from "/ui/components/Confirm.mjs";
+import {Check, Choice, Field, Text} from "/ui/components/Field.mjs";
+import {POLICY_CHOICES, POLICY_HELP, applies, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
+
+const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts"];
+
+export function Settings({name, agents, setAgents, onClose, onSaved}) {
+  const [data, setData] = useState(null);
+  const [values, setValues] = useState({});
+  const [tab, setTab] = useState(0);
+  const [err, setErr] = useState("");
+  const [made, setMade] = useState({agent: "claude", name: "", model: "", msg: ""});
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const loaded = (await api("/api/projects/" + encodeURIComponent(name) + "/settings")).settings;
+        try { setAgents(await api("/api/agents")); } catch (e) { /* the tab then only shows the current value */ }
+        if (live) { setData(loaded); setValues(initialValues(loaded)); }
+      } catch (e) { if (live) onClose(e.message); }
+    })();
+    return () => { live = false; };
+  }, [name]);
+  useEffect(() => {
+    const onKey = ev => { if (ev.key === "Escape" && !ev.defaultPrevented) onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  if (!data) return null;
+  const set = key => value => setValues(prev => ({...prev, [key]: value}));
+  const show = applies(values);
+  const shown = key => show[key] !== false;   // a field with no rule always applies
+  const save = async ev => {
+    ev.preventDefault();
+    try {
+      const changes = changesFor(data, values);
+      const ask = prefixQuestions(data, changes);
+      if (ask) {
+        if (!await confirmModal(...ask.change)) return;
+        changes.relabel = await confirmModal(...ask.rename);
+      }
+      const answer = await api("/api/projects/" + encodeURIComponent(name) + "/settings", changes);
+      const done = answer.relabeled;
+      if (done && done.errors && done.errors.length) throw Object.assign(new Error("Some labels could not be renamed:"), {problems: done.errors});
+      onSaved(done ? `Renamed ${done.labels} label(s) on ${done.tasks} task(s).` : "");
+    } catch (e) { setErr(problemText(e)); }
+  };
+  const makeProfile = async () => {
+    try {
+      const r = await api("/api/profiles", {agent: made.agent, name: made.name, model: made.model});
+      setAgents(r);
+      set("profiles.default")(r.made);
+      setMade(m => ({...m, msg: "made " + r.made + " and chose it; save to keep the choice"}));
+    } catch (e) { setMade(m => ({...m, msg: problemText(e)})); }
+  };
+  const known = agents.profiles.slice();
+  const chosen = values["profiles.default"];
+  if (chosen && !known.includes(chosen)) known.push(chosen);
+  const prefixLabel = values["prefixes.label"];
+  const text = (key, props) => html`<${Text} ...${props} value=${values[key]} onChange=${set(key)} />`;
+  const panels = [
+    html`<${Field} label="Tasks come from"><${Choice} options=${["local", "github", "gitlab", "jira"]} value=${values["tracker.type"]} onChange=${set("tracker.type")} /><//>
+      <${Field} label="Repository with the issues" hidden=${!shown("tracker.repo")}>${text("tracker.repo", {placeholder: "owner/name"})}<//>
+      <${Field} label="Jira project key" hidden=${!shown("tracker.project")}>${text("tracker.project", {placeholder: "KEY"})}<//>
+      <${Field} label="Label prefix" help=${"the factory labels tasks " + (prefixLabel || "<prefix>") + ":todo, :in-progress, :done ... Changing it asks what to do with labels already on tasks"}>${text("prefixes.label", {placeholder: "factory"})}<//>
+      <${Field} label="Branch prefix" help="branches the factory makes start with this">${text("prefixes.branch", {placeholder: "factory/"})}<//>
+      <${Field} label="Waiting tasks: those assigned to me" hidden=${!shown("tracker.todo.assigned")}><${Check} checked=${values["tracker.todo.assigned"]} onChange=${set("tracker.todo.assigned")} /><//>
+      <${Field} label="Waiting tasks: or carrying one of these labels" help="comma separated" hidden=${!shown("tracker.todo.labels")}>${text("tracker.todo.labels", {placeholder: "default: " + (prefixLabel ? prefixLabel + ":" : "") + "todo"})}<//>
+      <${Field} label="Jira: waiting tasks by your own query" help="your own JQL; replaces the two rules above" hidden=${!shown("tracker.todo.query")}>${text("tracker.todo.query", {placeholder: "project = KEY AND ..."})}<//>`,
+    html`<${Field} label="CI"><${Choice} options=${["none", "github-actions", "gitlab-ci", "zuul"]} value=${values["ci.type"]} onChange=${set("ci.type")} /><//>
+      <${Field} label="Zuul API URL" hidden=${!shown("ci.api")}>${text("ci.api")}<//>
+      <${Field} label="Zuul tenant" hidden=${!shown("ci.tenant")}>${text("ci.tenant")}<//>`,
+    html`<${Field} label="Work on waiting tasks by itself"><${Check} checked=${values["scheduler.enabled"]} onChange=${set("scheduler.enabled")} /><//>
+      <${Field} label="Look every (minutes)" hidden=${!shown("scheduler.interval_minutes")}>${text("scheduler.interval_minutes", {type: "number", min: "1"})}<//>`,
+    html`${Object.keys(data.policy).map(k => html`<${Field} label=${k.replace(/_/g, " ")} help=${POLICY_HELP[k] || ""}>
+      <${Choice} options=${POLICY_CHOICES[k] || ["auto", "ask", "never"]} value=${values["policy." + k]} onChange=${set("policy." + k)} /><//>`)}`,
+    html`<${Field} label="Profile this project uses" help=${known.length ? "the profiles found on this machine" : "none on this machine yet: make one below"}>
+        <${Choice} options=${["", ...known]} value=${values["profiles.default"]} onChange=${set("profiles.default")} /><//>
+      <${Field} label="Other profiles that may be used" help="comma separated; the one above is always allowed">${text("profiles.allowed")}<//>
+      <h3 style="margin:14px 0 0;font-size:14px">Make a profile</h3>
+      <${Field} label="Agent"><${Choice} options=${agents.agents.map(a => a.name)} value=${made.agent} onChange=${v => setMade(m => ({...m, agent: v}))} /><//>
+      <${Field} label="Profile name"><${Text} placeholder="same as the agent" value=${made.name} onChange=${v => setMade(m => ({...m, name: v}))} /><//>
+      <${Field} label="Model" help="opencode needs provider/model; agy cannot be used yet"><${Text} placeholder="the agent's default" value=${made.model} onChange=${v => setMade(m => ({...m, model: v}))} /><//>
+      <button type="button" onClick=${makeProfile}>make profile</button><div class="note">${made.msg}</div>`];
+  const helps = {2: "Off: nothing starts unless you start it from the board. On: the factory looks for waiting tasks on its own and works on them, within the approvals below.",
+    3: "What the factory may do without asking. ask = it waits for you on the board; auto = it just does it; never = it does not. Merging is always never.",
+    4: "An agent profile says which agent works on the project's tasks (claude, opencode, codex or agy) and with which model. One is needed before any task can start."};
+  return html`<div id="overlay" class="overlay" onClick=${ev => { if (ev.target === ev.currentTarget) onClose(); }}>
+    <form id="settings" autocomplete="off" onSubmit=${save}>
+      <h2 id="s-title" style="margin:0 0 4px;font-size:16px">Settings of ${name}</h2>
+      <div class="note">Only these sections are changed; everything else in config.yaml, comments included, stays as it is. A backup is kept.</div>
+      <div class="tabs" id="s-tabs" role="tablist">${TABS.map((t, i) => html`<button type="button" role="tab" class=${i === tab ? "on" : ""} onClick=${() => setTab(i)}>${t}</button>`)}</div>
+      <div id="s-fields">${panels.map((panel, i) => html`<div class="panel" role="tabpanel" hidden=${i !== tab}>
+        ${helps[i] ? html`<div class="note">${helps[i]}</div>` : null}<div class="gbody">${panel}</div></div>`)}</div>
+      <div class="err" id="s-err">${err}</div>
+      <p><button type="submit" class="primary">save</button> <button type="button" id="s-cancel" onClick=${() => onClose()}>cancel</button></p>
+    </form></div>`;
+}

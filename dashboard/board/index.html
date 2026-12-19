@@ -4,7 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>software-factory board</title>
-<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports": {"preact": "/ui/vendor/preact.mjs", "preact/hooks": "/ui/vendor/hooks.mjs", "htm": "/ui/vendor/htm.mjs"}}</script>
+<link rel="stylesheet" href="/board/style.css">
+<link rel="stylesheet" href="/ui/ui.css">
+<style>:root { --ncols: __NCOLS__; }</style>
 </head>
 <body>
 <div class="wrap">
@@ -39,6 +42,9 @@
     <div id="modal-body"></div>
   </div>
 </div>
-<script src="app.js"></script>
+<script id="boot" type="application/json">__BOOT__</script>
+<div id="components"></div>
+<script src="/board/legacy.js"></script>
+<script type="module" src="/board/main.mjs"></script>
 </body>
 </html>

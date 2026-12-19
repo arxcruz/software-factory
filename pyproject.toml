@@ -35,7 +35,7 @@ factory = "factory.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-"factory.core" = ["hub_page/*"]
+"factory.core" = ["hub_page/*", "hub_page/components/*", "ui/*", "ui/components/*", "ui/vendor/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/py"]

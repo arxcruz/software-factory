@@ -1,0 +1,47 @@
+// The yes/no question both pages ask, as a modal of our own, never a browser dialog.
+//
+//   import {confirmModal, ConfirmHost} from "/ui/components/Confirm.mjs";
+//   render(html`<${ConfirmHost} />`, someElement);          // once per page
+//   if (await confirmModal("Delete the report?")) ...       // anywhere
+//
+// confirmModal(text, {yes, no}) resolves true on yes, false on no, Escape or a click outside. The buttons are
+// "Cancel" and the first word of the question ("Start", "Delete", ...), red for Delete, Remove and Stop;
+// `yes` and `no` give them other words ("Rename them" / "Leave them"). Focus starts on the no button, so
+// Enter alone never does the thing asked about.
+import {html, useEffect, useRef, useState} from "/ui/lib.mjs";
+
+let show = null;   // set by the mounted ConfirmHost
+
+export function confirmModal(text, labels = {}) {
+  if (!show) return Promise.resolve(false);   // no host mounted: never do the thing unasked
+  return new Promise(resolve => show({text: String(text), labels, resolve}));
+}
+
+export function questionWord(text) {
+  return String(text).trim().split(/\s+/)[0].replace(/[^A-Za-z]/g, "") || "OK";
+}
+
+export function ConfirmHost() {
+  const [ask, setAsk] = useState(null);
+  const no = useRef(null);
+  useEffect(() => { show = setAsk; return () => { if (show === setAsk) show = null; }; }, []);
+  useEffect(() => { if (ask && no.current) no.current.focus(); }, [ask]);
+  useEffect(() => {
+    if (!ask) return undefined;
+    const onKey = ev => { if (ev.key === "Escape") { ev.preventDefault(); done(false); } };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [ask]);
+  if (!ask) return null;
+  const done = answer => { ask.resolve(answer); setAsk(null); };
+  const word = questionWord(ask.text);
+  const danger = ["Delete", "Remove", "Stop"].includes(word);
+  return html`<div class="cm-overlay" onClick=${ev => { if (ev.target === ev.currentTarget) done(false); }}>
+    <div class="cm-card" role="dialog">
+      <p class="cm-text">${ask.text}</p>
+      <div class="cm-buttons">
+        <button type="button" ref=${no} onClick=${() => done(false)}>${ask.labels.no || "Cancel"}</button>
+        <button type="button" class=${danger ? "danger" : "go"} onClick=${() => done(true)}>${ask.labels.yes || word}</button>
+      </div>
+    </div></div>`;
+}
