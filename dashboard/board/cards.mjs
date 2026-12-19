@@ -13,17 +13,35 @@ export const phaseClass = phase => PHASE_COLOR[phase] || "muted";
 // dropping a card on a column sets this phase (a column missing here is no drop target)
 export const DROP_PHASE = {todo: "spec", progress: "build", review: "review", pending: "submitted", done: "done"};
 
-// cols: [[key, title, phases], ...] from the server. A job with CI failing is in "failed"; one with an
-// unknown phase stays visible in "progress".
+// cols: [[key, title, phases], ...] from the server. A job with an unknown phase stays visible in "progress".
 export function columnOf(job, cols) {
-  const s = job.state || {};
-  if ((s.repos || []).some(r => ["ci-failed", "checks-failed"].includes(r.status))) return "failed";
-  for (const [key, , phases] of cols) if (phases.includes(s.phase)) return key;
+  const phase = job.state?.phase;
+  for (const [key, , phases] of cols) if (phases.includes(phase)) return key;
   return "progress";
 }
 
-export const needsAttention = (job, cols) =>
-  columnOf(job, cols) === "failed" || ["needs-human", "changes-requested"].includes(job.state?.phase);
+// CI is failing on any of the job's repositories
+export const isFailing = job => (job.state?.repos || []).some(r => ["ci-failed", "checks-failed"].includes(r.status));
+
+const pendingDecisions = (job, decisions) => (decisions || []).filter(d => d.ticket === job.ticket && d.status === "pending").length;
+
+// the task waits for the owner: answers to give, a human to step in, changes to look at, or an approval
+export const needsMe = (job, decisions) =>
+  ["needs-refinement", "needs-human", "changes-requested"].includes(job.state?.phase) || pendingDecisions(job, decisions) > 0;
+
+// the red border: failing CI, or a job that stopped for a human
+export const needsAttention = job => isFailing(job) || ["needs-human", "changes-requested"].includes(job.state?.phase);
+
+// the two header filters: a card that is not matched by a switched-on filter is dimmed
+export const FILTERS = {needsMe: "needs me", failing: "failing"};
+export function counts(jobs, decisions) {
+  return {needsMe: jobs.filter(j => needsMe(j, decisions)).length, failing: jobs.filter(isFailing).length};
+}
+export function dimmed(job, filter, decisions) {
+  const on = Object.keys(FILTERS).filter(k => filter[k]);
+  if (!on.length) return false;
+  return !on.some(k => k === "needsMe" ? needsMe(job, decisions) : isFailing(job));
+}
 
 // who holds the task, as the card says it: "you", a name, or "nobody"
 export function assigneeOf(name, mine) {
@@ -50,8 +68,9 @@ export const canWork = job => OPEN_PHASES.includes(job.state?.phase) && !job.run
 export function badgesOf(job, decisions) {
   const s = job.state || {}, out = [];
   const mine = (decisions || []).filter(d => d.ticket === job.ticket);
+  if (s.phase === "needs-refinement") out.push({text: "needs answers", kind: "warn"});
   for (const r of (s.repos || [])) {
-    if (r.status === "ci-failed") out.push({text: `CI ✗ ${r.name}`, kind: "crit"});
+    if (["ci-failed", "checks-failed"].includes(r.status)) out.push({text: (s.repos.length > 1 ? `CI failed: ${r.name}` : "CI failed"), kind: "crit"});
     else if (r.mr?.web_url || r.mr?.url) out.push({text: `MR ${r.name}`, kind: ""});
     else out.push({text: r.name, kind: ""});
     if (r.validation_incomplete) out.push({text: "validation incomplete", kind: "crit"});   // green, but non-voting jobs failed

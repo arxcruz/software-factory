@@ -65,6 +65,11 @@ h1 { font-size: 19px; margin: 0; letter-spacing: -0.01em; }
   padding: 10px 12px; cursor: pointer; min-width: 0;
 }
 .card.attention { border-color: var(--crit); }
+.card.dim { opacity: 0.3; }
+.head button.filter { background: transparent; color: var(--fg); border: 1px solid var(--accent); }
+.head button.filter.on { background: var(--accent); color: var(--bg); }
+.head button.filter.crit { border-color: var(--crit); color: var(--crit); }
+.head button.filter.crit.on { background: var(--crit); color: var(--bg); }
 .card.dragging { opacity: 0.5; }
 .ticket { font-family: var(--mono); font-weight: 600; font-size: 13.5px; }
 a.ticket { color: var(--fg); text-decoration: none; }
@@ -153,6 +158,7 @@ details.out summary { cursor: pointer; font: 700 calc(12px * var(--mz)) var(--mo
 .badge { font-size: calc(10.5px * var(--mz, 1)); font-family: var(--mono); padding: 1px 6px; border-radius: 4px; background: var(--colbg); }
 .badge.crit { background: var(--crit-bg); color: var(--crit); }
 .badge.ok { background: var(--good-bg); color: var(--good); }
+.badge.warn { background: var(--warn-bg); color: var(--warn); }
 .progress { margin-top: 6px; font: calc(11.5px * var(--mz, 1)) var(--mono); display: flex; gap: 6px; align-items: baseline; }
 .spin { display: inline-block; width: 9px; height: 9px; flex: none; border-radius: 50%;
   border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.9s linear infinite; }

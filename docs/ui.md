@@ -59,6 +59,15 @@ functions by name (`requestCheck`, `startWork`, `viewOutput`, ...) until those v
 component talk without a common parent: legacy.js calls `window.board.header({refresh, lessonsPending, profiles})`
 after each poll and the header redraws. New board work should be a component; `legacy.js` shrinks as views move.
 
+## What the board shows
+
+One column per stage of the work: To do, In progress, Review, Pending, Done. Two conditions are not stages
+and show on the card instead (`cards.mjs`): **needs answers** (phase `needs-refinement`, the card sits in
+To do) and **CI failed** (any repository `ci-failed`; the card keeps its column and gets a red border).
+The header's **needs me (N)** and **failing (N)** switches dim every card that does not match; they are
+remembered in the browser (`factory.filter`). *Needs me* means: waiting for answers, stopped for a human,
+changes requested, or an approval waiting.
+
 ## Server side
 
 `GET /` serves the page's `index.html` (the board fills in its columns), `/ui/...`, `/hub/...` and

@@ -107,16 +107,15 @@ def task_settings():
         return {}
 
 # Kanban columns: key -> (title, phases that belong there).
-# "failed" is derived: a job lands there when any repo is ci-failed.
+# One column per stage of the work. A task that waits for answers (needs-refinement) sits in To do, and a
+# failing CI shows on the card of whatever column the job is in: both are pills, not columns.
 COLUMNS = [
-    ("todo", "To do", ["fetch", "scoping", "spec"]),
+    ("todo", "To do", ["fetch", "needs-refinement", "scoping", "spec"]),
     # needs-human lives here — the "Needs me" column is gone.
     ("progress", "In progress",
      ["build", "gate", "changes-requested", "needs-human"]),
     ("review", "Review", ["review"]),
     ("pending", "Pending", ["submitted", "ci-checking"]),
-    ("failed", "Failed", []),
-    ("jira-refine", "Research / Refinement", ["needs-refinement"]),
     ("done", "Done", ["done"]),
 ]
 # Drop targets map to a canonical phase (dragging changes state).

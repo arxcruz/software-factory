@@ -159,3 +159,12 @@ def test_happy_the_installed_package_carries_every_hub_and_shared_file():
     covered = {f for pattern in patterns for f in core.glob(pattern) if f.is_file()}
     wanted = {f for folder in (core / "hub_page", core / "ui") for f in folder.rglob("*") if f.is_file() and "__pycache__" not in f.parts}
     assert wanted - covered == set()
+
+
+def test_happy_the_board_has_one_column_per_stage_and_no_phase_is_in_two():
+    board = board_module()
+    keys = [k for k, _, _ in board.COLUMNS]
+    assert keys == ["todo", "progress", "review", "pending", "done"]     # Failed and Research / Refinement are pills on the cards
+    phases = [p for _, _, ps in board.COLUMNS for p in ps]
+    assert len(phases) == len(set(phases))
+    assert "needs-refinement" in dict((k, ps) for k, _, ps in board.COLUMNS)["todo"]

@@ -4,7 +4,15 @@ import {showError} from "/ui/components/Toasts.mjs";
 import {byColumn, DROP_PHASE} from "/board/cards.mjs";
 import {Card, TodoCard} from "/board/components/Card.mjs";
 
-export const boardState = createStore({cols: [], jobs: [], todos: [], decisions: [], taskUrl: "", todoRule: "", open: null});
+const FILTER_KEY = "factory.filter";
+function loadFilter() { try { return JSON.parse(localStorage.getItem(FILTER_KEY)) || {}; } catch (e) { return {}; } }
+export function setFilter(key, on) {
+  const filter = {...boardState.get().filter, [key]: on};
+  try { localStorage.setItem(FILTER_KEY, JSON.stringify(filter)); } catch (e) { /* private mode: it just does not survive a reload */ }
+  boardState.set({filter});
+}
+
+export const boardState = createStore({cols: [], jobs: [], todos: [], decisions: [], taskUrl: "", todoRule: "", open: null, filter: loadFilter()});
 
 // what a drop does: a waiting task starts a job; a job moves to the phase of the column
 export async function drop(ticket, column, {todoTickets, jobs, refresh = () => window.refresh()}) {
@@ -44,8 +52,8 @@ export function Board() {
   return html`${st.cols.map(([key, title]) => html`
     <${Column} id=${key} title=${title} jobs=${jobs[key] || []} todos=${key === "todo" ? st.todos : []}
         over=${over === key} onOver=${setOver} onDrop=${doDrop}>
-      ${(jobs[key] || []).map(j => html`<${Card} key=${j.ticket} job=${j} cols=${st.cols} decisions=${st.decisions} taskUrl=${st.taskUrl}
+      ${(jobs[key] || []).map(j => html`<${Card} key=${j.ticket} job=${j} filter=${st.filter} decisions=${st.decisions} taskUrl=${st.taskUrl}
           open=${st.open === j.ticket} onToggle=${toggle} detail=${j => window.detailHtml(j)} />`)}
-      ${key === "todo" ? st.todos.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} />`) : ""}
+      ${key === "todo" ? st.todos.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} />`) : ""}
     </${Column}>`)}`;
 }

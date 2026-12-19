@@ -652,7 +652,7 @@ FB="$FACTORY_DIR/.claude/agents/factory-builder.md"
 t "config: project owner documented in the example"
   grep -q '^  owner: ' "$FACTORY_DIR/config.yaml.example" && ok || fail "owner missing from example"
 
-t "dashboard: needs-human in In progress, no Needs me column"
+t "dashboard: needs-human in In progress, waiting-for-answers in To do, no Needs me, Failed or Research / Refinement column"
   PORT2=8797
   FACTORY_DIR="$FACTORY_DIR" FACTORY_PORT=$PORT2 JOBS_DIR="$JOBS_DIR" \
     RESEARCH_DIR="$SBX/research" \
@@ -660,9 +660,9 @@ t "dashboard: needs-human in In progress, no Needs me column"
   SPID3=$!
   for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$PORT2/api/jobs" && break; sleep 0.3; done
   page=$(page_of $PORT2)
-  grep -q 'Research / Refinement' <<<"$page" \
-    && grep -q '"progress", *"In progress", *\[.*"needs-human"' <<<"$page" \
-    && grep -q '"jira-refine", *"Research / Refinement", *\[.needs-refinement.\]' <<<"$page" \
+  grep -q '"progress", *"In progress", *\[.*"needs-human"' <<<"$page" \
+    && grep -q '"todo", *"To do", *\[.*"needs-refinement"' <<<"$page" \
+    && ! grep -q 'Research / Refinement' <<<"$page" && ! grep -q '"failed", *"Failed"' <<<"$page" \
     && ! grep -q 'needs-me' <<<"$page" \
     && ok || fail "columns: $(echo "$page" | grep -o 'progress[^]]*]' | head -1)"
 t "dashboard: activity section renders only the newest event"
