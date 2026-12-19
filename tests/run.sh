@@ -21,7 +21,7 @@ html = get("/")
 html = html.replace('<link rel="stylesheet" href="/board/style.css">', "<style>\n" + get("/board/style.css") + "</style>")
 html = html.replace('<script defer src="/board/legacy.js"></script>', "<script>\n" + get("/board/legacy.js") + "</script>")
 # the cards and columns are components now: their source follows as plain text, so "the board has this code" still reads
-for name in ("cards.mjs", "markdown.mjs", "components/Card.mjs", "components/Board.mjs", "components/Modal.mjs", "components/Spec.mjs", "components/Decisions.mjs", "components/Output.mjs", "components/Rca.mjs"):
+for name in ("cards.mjs", "markdown.mjs", "components/Card.mjs", "components/Board.mjs", "components/Modal.mjs", "components/Spec.mjs", "components/Decisions.mjs", "components/Output.mjs", "components/Rca.mjs", "components/Lessons.mjs", "components/Agents.mjs"):
     html += '<script type="text/plain" data-file="%s">\n%s</script>\n' % (name, get("/board/" + name))
 print(html)
 PY
@@ -1314,9 +1314,9 @@ import sys; sys.path.insert(0, '$LIB'); import incidents; incidents.ensure_backf
     && jq -es 'map(select(.signal == "declined")) | .[0] | .ts == "2026-01-01T01:00:00Z" and (.evidence | contains("too broad"))' "$BF/.incidents.jsonl" >/dev/null && ok || fail "a=$a b=$b got=$got"
 t "page: every button shows it was pressed (busy until its requests finish), actions confirm what they did, lessons are cards"
   pgx=$(page_of $PORT6 2>/dev/null)
-  [[ -n "$pgx" ]] || pgx=$(cat "$FACTORY_DIR/dashboard/board/index.html" "$FACTORY_DIR/dashboard/board/style.css" "$FACTORY_DIR/dashboard/board/legacy.js")
+  [[ -n "$pgx" ]] || pgx=$(cat "$FACTORY_DIR/dashboard/board/index.html" "$FACTORY_DIR/dashboard/board/style.css" "$FACTORY_DIR/dashboard/board/legacy.js" "$FACTORY_DIR"/dashboard/board/components/*.mjs)
   grep -q 'button.busy' <<<"$pgx" && grep -q 'window.fetch = ' <<<"$pgx" && grep -q 'export const flash' "$FACTORY_DIR/src/factory/core/ui/components/Toasts.mjs" \
-    && grep -q 'class="lcard' <<<"$pgx" && grep -q "flash(" <<<"$pgx" && ! grep -q 'alert((await r.text()) || "failed")' <<<"$pgx" && ok || fail "markers"
+    && grep -q '"lcard "' <<<"$pgx" && grep -q "flash(" <<<"$pgx" && ! grep -q 'alert((await r.text()) || "failed")' <<<"$pgx" && ok || fail "markers"
 t "review fixes: approve and reject racing never leave a rule in the pack that is recorded as rejected"
   rm -rf "$SBX/rc" "$SBX/jobs-race"; "$FACTORY_DIR/bin/pack.sh" init "$SBX/rc" >/dev/null 2>&1; pcfg "$SBX/rc1.yaml" "$SBX/rc"
   got=$(JOBS_DIR="$SBX/jobs-race" FACTORY_CONFIG="$SBX/rc1.yaml" "$PY" - "$LIB" <<'PYX'
