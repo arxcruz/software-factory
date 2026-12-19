@@ -11,6 +11,9 @@ const {ProjectCard, stateLabel} = await import("/hub/components/ProjectCard.mjs"
 const {NewProject, answersOf} = await import("/hub/components/NewProject.mjs");
 const {Settings} = await import("/hub/components/Settings.mjs");
 const {App} = await import("/hub/components/App.mjs");
+const {createStore, useStore} = await import("/ui/lib.mjs");
+const {Toasts, toasts, flash, showError, notify} = await import("/ui/components/Toasts.mjs");
+const {Header, header, refreshText, refreshSummary} = await import("/board/components/Header.mjs");
 
 let failures = 0;
 async function t(name, fn) {
@@ -242,6 +245,82 @@ await t("the hub: lists projects, shows an action's failure, opens the form and 
   render(null, root); render(html`<${App} />`, root); await settle();
   assert.equal(root.querySelector(".empty").textContent, 'No projects yet. Make one with "new project".');
 });
+
+// ---- the shared store and the toasts ----
+await t("store: set merges and tells every component using it", async root => {
+  const store = createStore({a: 1, b: 2});
+  const Show = () => { const s = useStore(store); return html`<p>${s.a}-${s.b}</p>`; };
+  render(html`<${Show} />`, root); await settle();
+  assert.equal(root.querySelector("p").textContent, "1-2");
+  store.set({b: 5}); await settle();
+  assert.equal(root.querySelector("p").textContent, "1-5");
+});
+await t("toasts: a good one goes by itself, a bad one and a notice stay until clicked, text is never markup", async root => {
+  toasts.set({list: []});
+  render(html`<${Toasts} />`, root); await settle();
+  const real = globalThis.setTimeout; let fired = [];
+  globalThis.setTimeout = (fn, ms) => { fired.push([fn, ms]); return 0; };
+  flash("saved"); showError("failed <b>x</b>"); notify("issue-1 finished");
+  globalThis.setTimeout = real; await settle();
+  assert.deepEqual(texts(root, ".toast"), ["saved", "failed <b>x</b>  ✕", "issue-1 finished  ✕"]);
+  assert.deepEqual(root.querySelectorAll(".toast").map(n => n.attrs.class.trim()), ["toast good", "toast bad", "toast"]);
+  assert.equal(root.querySelectorAll("b").length, 0);
+  assert.deepEqual(fired.map(f => f[1]), [5000]);           // only the good one is timed
+  fired[0][0](); await settle();
+  assert.equal(root.querySelectorAll(".toast").length, 2);
+  await click(root.querySelectorAll(".toast")[0]);
+  assert.deepEqual(texts(root, ".toast"), ["issue-1 finished  ✕"]);
+});
+
+// ---- the board's header ----
+test_header: {
+  await t("header text: refreshing, when it last did and how many wait, nothing before the first", async () => {
+    assert.equal(refreshText({running: true}), "refreshing…");
+    assert.equal(refreshText({}), "");
+    assert.match(refreshText({at: "2026-12-19T10:00:00Z", waiting: 3}), /^refreshed .* · 3 waiting$/);
+    assert.match(refreshText({at: "2026-12-19T10:00:00Z", waiting: null}), /^refreshed [^·]*$/);
+    assert.deepEqual(refreshSummary({checked: 1, waiting: 2}), {text: "1 job with an open merge request checked · 2 waiting tasks", bad: false});
+    assert.deepEqual(refreshSummary({checked: 0, waiting: null, errors: ["boom"]}), {text: "0 jobs with an open merge request checked · waiting tasks: could not read\nboom", bad: true});
+  });
+  await t("header: refresh status asks the server and says what it found; the repos button too", async root => {
+    toasts.set({list: []}); header.set({refresh: {}, lessonsPending: 0, profiles: {allowed: []}});
+    const log = api({"/api/refresh": () => ({data: {checked: 2, waiting: 1, errors: []}}), "/api/update-repos": () => ({data: {ok: true, output: "synced 2\n"}})});
+    globalThis.refresh = () => log.push(["refresh()"]);
+    render(html`<${Header} /><${Toasts} />`, root); await settle();
+    assert.deepEqual(texts(root, ".head button"), ["refresh status", "refresh repos", "project chat", "agents", "lessons", "RCA build", "check all"]);
+    await click(button(root, "refresh status"));
+    assert.deepEqual(log.map(l => l[0]), ["/api/refresh", "refresh()"]);
+    await click(button(root, "refresh repos"));
+    assert.deepEqual(texts(root, ".toast"), ["2 jobs with an open merge request checked · 1 waiting task", "synced 2"]);
+    assert.equal(button(root, "refresh status").attrs.disabled, undefined);
+  });
+  await t("header: the server's state shows (when it refreshed, lessons waiting, the profile choice)", async root => {
+    toasts.set({list: []});
+    const log = api({"/api/default-profile": () => ({data: {}})});
+    render(html`<${Header} /><${Toasts} />`, root); await settle();
+    assert.equal(root.querySelector("#default-profile").textContent, "");
+    header.set({refresh: {at: "2026-12-19T10:00:00Z", waiting: 4}, lessonsPending: 2, profiles: {allowed: ["fast", "careful"], default: "careful"}}); await settle();
+    assert.match(root.querySelector("#refresh-state").textContent, /· 4 waiting/);
+    assert.equal(root.querySelector("#lessons-n").textContent.trim(), "2");
+    assert.deepEqual(texts(root, "#default-profile option"), ["fast", "careful"]);
+    await pick(root.querySelector("#default-profile select"), "fast");
+    assert.deepEqual(log.at(-1), ["/api/default-profile", {profile: "fast"}]);
+  });
+  await t("header: a refresh nobody clicked that failed shows once as a toast; the shortcuts open the windows", async root => {
+    toasts.set({list: []});
+    const opened = [];
+    globalThis.viewAgents = () => opened.push("agents"); globalThis.viewLessons = () => opened.push("lessons");
+    globalThis.viewBuildRcas = () => opened.push("rca"); globalThis.requestCheckAll = () => opened.push("check");
+    window.viewOutput = ticket => opened.push("chat " + ticket);
+    render(html`<${Header} /><${Toasts} />`, root); await settle();
+    header.set({refresh: {at: "t1", by: "timer", errors: ["gh: 401"]}}); await settle();
+    header.set({refresh: {at: "t1", by: "timer", errors: ["gh: 401"]}, lessonsPending: 1}); await settle();   // the same refresh again
+    assert.deepEqual(texts(root, ".toast"), ["refresh: gh: 401  ✕"]);
+    for (const b of ["project chat", "agents", "RCA build", "check all"]) await click(button(root, b));
+    await click(root.querySelector("#lessons-btn"));
+    assert.deepEqual(opened, ["chat .project", "agents", "rca", "check", "lessons"]);
+  });
+}
 
 console.log(failures ? failures + " failed" : "all passed");
 process.exit(failures ? 1 : 0);

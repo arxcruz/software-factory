@@ -11,22 +11,10 @@
 </head>
 <body>
 <div class="wrap">
-<div class="head">
-<h1>software-factory</h1>
-<button id="refresh" title="Run bin/check.sh on jobs with submitted MRs">refresh status</button>
-<span id="refresh-state" class="note"></span>
-<button id="update-repos" title="Fetch remotes, rebase main branches and job worktrees (factory sync)">refresh repos</button>
-<button id="project-chat" title="Ask about the whole project: standup, factory problems">project chat</button>
-<button id="agents-btn" onclick="viewAgents()" title="The agents the factory runs, and the ones your pack adds">agents</button>
-<button id="lessons-btn" onclick="viewLessons()" title="What the factory proposes to learn from its mistakes">lessons<span id="lessons-n"></span></button>
-<button id="build-rca-btn" onclick="viewBuildRcas()" title="Root-cause a CI build from its link, no ticket needed">RCA build</button>
-<span id="default-profile"></span>
-<button id="check-all" title="Check every job that has a merge request">check all</button>
-</div>
+<div id="header"></div>
 <div class="sub">live board &middot; drag cards between columns &middot; monitor: <code>/factory run &lt;ticket&gt; --check</code></div>
 <div class="board" id="board"></div>
 </div>
-<div id="toasts"></div>
 <div id="modal" hidden>
   <div class="modal-card" role="dialog" aria-modal="true">
     <div class="modal-head">
@@ -44,7 +32,7 @@
 </div>
 <script id="boot" type="application/json">__BOOT__</script>
 <div id="components"></div>
-<script src="/board/legacy.js"></script>
 <script type="module" src="/board/main.mjs"></script>
+<script defer src="/board/legacy.js"></script>
 </body>
 </html>
