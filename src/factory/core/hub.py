@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from factory import agents
-from factory.core import agent_profiles, localonly, page, relabel, paths, project_config, projects, serve
+from factory.core import agent_profiles, localonly, page, relabel, repo_edit, paths, project_config, projects, serve
 from factory.errors import FactoryError
 
 DEFAULT_PORT = 8760
@@ -131,7 +131,24 @@ def save_settings(name, form):
     relabel_wanted = form.pop("relabel", False) is True     # the page asked, after warning, to rename existing labels
     file = _config_file(name)
     said = []
-    result = relabel.edit(file, form, relabel_wanted, said.append, file.parent / "jobs")
+    repos = form.get("repos")
+    before = project_config.current(file)["repos"] if repos is not None else []
+    made = []
+    if isinstance(repos, list) and all(isinstance(r, dict) for r in repos):   # anything else is reported by the edit below
+        problems = []
+        wanted = [project_config._repo_entry(r) for r in project_config._repos(problems, {"repos": repos})]
+        if problems:
+            raise project_config.InvalidAnswers(problems)
+        made = repo_edit.prepare(file.parent, before, wanted, said.append)
+    try:
+        result = relabel.edit(file, form, relabel_wanted, said.append, file.parent / "jobs")
+    except Exception:
+        import shutil
+        for clone in made:               # the edit failed: take the clones this made away again
+            shutil.rmtree(clone, ignore_errors=True)
+        raise
+    if repos is not None:
+        repo_edit.finish(file.parent, before, project_config.current(file)["repos"], said.append)
     return {"settings": project_config.current(file), "relabeled": result["relabeled"], "notes": said}
 
 

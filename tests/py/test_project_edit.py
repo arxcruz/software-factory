@@ -133,7 +133,7 @@ def test_error_every_problem_is_reported_at_once_and_nothing_is_written(cfg):
 
 
 def test_error_sections_that_are_not_editable_here_are_refused(cfg):
-    for section in ("repos", "project", "runner", "nonsense"):
+    for section in ("project", "runner", "nonsense"):   # repos became editable: see test_repo_edit.py
         with pytest.raises(pc.InvalidAnswers, match="cannot be edited here"):
             edit(cfg, **{section: {"x": 1}})
     assert cfg.read_text() == HAND_WRITTEN

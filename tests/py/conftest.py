@@ -332,4 +332,4 @@ def no_real_clones(monkeypatch, request):
     if request.node.get_closest_marker("real_clone"):
         return
     from factory.core import projects
-    monkeypatch.setattr(projects, "clone_repos", lambda folder, say: [])
+    monkeypatch.setattr(projects, "clone_repos", lambda folder, say, repos=None: [])

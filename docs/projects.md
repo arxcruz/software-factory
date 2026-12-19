@@ -73,7 +73,7 @@ and it is required: the branch goes to your fork and the pull request goes to th
 answers add `"fork": true` with `"upstream": "..."`, or `"fork": false` (no upstream); leaving
 `fork` out means a fork when an upstream is given. A fork without an upstream, or an own
 repository with one, is refused. The setup question, the board's create form and `config.yaml` all
-use the same rule. The repository list itself is still edited in `config.yaml` by hand.
+use the same rule. Later changes are made in the project's settings, *Repositories* tab (below), or in `config.yaml`.
 
 Creating a project also **clones every repository** in `repos:` (into `repos/<name>`, or its
 `path:`). A repository that cannot be cloned (wrong address, no access, does not exist) refuses the
@@ -99,7 +99,7 @@ project chosen:
   its own directory;
 - a **settings** button: a window over the page with one tab per section: *Tasks* (where they come
   from and which ones are waiting), *CI*, *Unattended work*, *Approvals* (what the factory may do
-  without asking, each with a line of help) and *Agent accounts*. Cancel, Escape or a click outside
+  without asking, each with a line of help), *Agent accounts* and *Repositories*. Cancel, Escape or a click outside
   closes it. Only the fields that apply to the chosen tracker and CI are shown (Zuul's only for Zuul,
   a repository only for GitHub and GitLab). The same as `factory edit project` (below);
 - a **remove** button (and `factory remove project <name>`): takes the project out of the list. Its
@@ -116,6 +116,23 @@ Like a project's board, the hub has no login. It binds 127.0.0.1 only and answer
 whose `Host` and `Origin` are this machine's, so a web page on another site cannot make it create
 projects. A directory typed in the form must be new or empty, inside your home directory and not
 inside the factory's own; to adopt an existing directory use the command line.
+
+## Changing the repositories
+
+Settings, **Repositories** tab: one row per repository with its name, clone URL, default branch, check commands,
+flags and whether it is a fork (and then its upstream). Add a row, change one, or remove one, then **save**. The
+list is saved as a whole, with the same checks as a new project's repositories, and a backup of `config.yaml`.
+
+- **A new repository is cloned when you save.** A wrong address or no access stops the save with git's reason and
+  changes nothing.
+- **Changing an address, or own repository / fork**, updates the existing clone's `origin` and `upstream` remote to
+  match; unchecking *fork* removes the `upstream` remote.
+- **Removing a repository** only takes it out of the project: its clone and any job's worktrees stay on disk. It is
+  refused while a job that is not done still has the repository in its scope.
+- **The name of an existing repository cannot be changed** (jobs and worktrees are named after it). Remove it and
+  add it again.
+
+`factory edit project --set` does not take the list: use the settings or edit `config.yaml`.
 
 ## The registry
 
