@@ -1901,9 +1901,8 @@ async function cleanRca(ticket) {
   if (r.ok) refresh(); else showError((await r.text()) || "delete failed");
 }
 
-// check buttons — confirm, then check one job, or every job.
+// check buttons — check one job, or every job (the click is the confirmation).
 async function requestCheck(ticket) {
-  if (!await confirmModal(`Check ${ticket}?`)) return;
   askNotifications();
   const r = await fetch("/api/check/" + ticket, {method: "POST"});
   if (r.ok) { notify(`${ticket}: check started`); setTimeout(refresh, 1000); }
@@ -1911,7 +1910,6 @@ async function requestCheck(ticket) {
 }
 async function requestCheckAll() {
   if (Object.keys(JOBS_BY_TICKET).length === 0) { showError("no job tickets to check"); return; }
-  if (!await confirmModal("Check all jobs with a merge request?")) return;
   askNotifications();
   const r = await fetch("/api/check-all", {method: "POST"});
   if (r.ok) { notify(`checks started: ${(await r.json()).checked.join(", ")}`); setTimeout(refresh, 1000); }
