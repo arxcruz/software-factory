@@ -46,3 +46,12 @@ def test_every_link_in_the_docs_leads_somewhere():
                 if anchor not in heads:
                     broken.append(f"{page.name}: {target} (no such heading)")
     assert not broken, broken
+
+
+def test_the_policy_table_matches_the_defaults():
+    """docs/approvals.md lists every policy key with the default a new project gets."""
+    import re
+    from factory.core.project_config import POLICY
+    text = (Path(__file__).resolve().parents[2] / "docs" / "approvals.md").read_text()
+    rows = dict(re.findall(r"^\| `(\w+)` \|.*\| `(auto|ask|never)` \|$", text, flags=re.M))
+    assert rows == POLICY

@@ -6,9 +6,11 @@ Start here if you have not used the software factory before.
 |---|---|
 | [Getting started](getting-started.md) | install it, make a project and finish a first task on the board |
 | [Concepts](concepts.md) | know what a project, hub, board, job, phase, decision and policy are |
+| [The board](board.md) | find your way around the top bar, the columns, a card and its window |
+| [Approvals and policy](approvals.md) | know what the factory does alone, what it asks you, and what it never does |
 | [Projects and the hub](projects.md) | create and edit projects, own repository or fork, several repositories, agents and profiles |
 | [Trackers](trackers.md) | where tasks come from, which ones wait for you, the Backlog column, adding a tracker |
-| [The board's pages](ui.md) | what the board shows, and how its pages are built (for contributors) |
+| [How the pages are built](ui.md) | the Preact components behind the hub and the board (for contributors) |
 | [The `factory` command](cli.md) | every command |
 | [Running agents in a sandbox](sandbox.md) | limit what an agent process can reach |
 

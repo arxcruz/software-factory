@@ -1,0 +1,70 @@
+# Approvals and policy
+
+The factory does nothing outward on its own unless you tell it to. This page says what it asks, how to change
+that, and what is always asked or never done.
+
+## Never, whatever you set
+
+- **It never merges** a pull or merge request.
+- **It never pushes to an upstream default branch.**
+- **Agents cannot push or post.** They read, or edit files in a job's worktree, and *propose*. The factory carries
+  out a proposal according to the policy below.
+- `factory decide` is yours: it refuses to run for an agent.
+
+## The three answers
+
+For each kind of action the project has a policy value:
+
+| Value | What happens |
+|---|---|
+| `auto` | The factory does it. |
+| `ask` | A **decision** is raised on the board (the card shows `N approvals?`). The job waits. Approve and it is done; decline and it is skipped. |
+| `never` | It is not done and not asked. |
+
+## The settings
+
+In the hub, **settings → Approvals**, or `factory edit project <name> --set policy.<key>=<value>`. The defaults
+of a new project:
+
+| Key | What it covers | Default |
+|---|---|---|
+| `after_spec_approval` | start building as soon as you approve a spec | `auto` |
+| `auto_fix` | let the builder edit and check code locally | `ask` |
+| `push` | push a branch to your fork | `ask` |
+| `open_mr` | open the merge or pull request (it also pushes, so the stricter of this and `push` applies) | `ask` |
+| `recheck_comment` | comment `recheck` on test-only merge requests (Zuul) | `auto` |
+| `review_replies` | reply to review comments | `ask` |
+| `tracker_comment` | comment on the task | `ask` |
+| `push_comment` | comment on the task after each push | `never` |
+| `tracker_label` | add labels to the task | `ask` |
+| `tracker_refine_label` | label a task that needs refining | `ask` |
+| `tracker_assign` | assign a task to you when it is not yours yet | `ask` |
+| `tracker_transition` | move the task to In Progress | `ask` |
+| `tracker_close` | close the task once every merge request is merged | `ask` |
+| `tracker_story_points` | set story points on the task | `ask` |
+| `sync_fork` | keep your forks up to date (`never` updates without pushing) | `auto` |
+
+## Asked even when the policy says `auto`
+
+- **Taking a task someone else holds**: "*issue-7 is assigned to Ana, not to you. Take it? This assigns it to you
+  directly.*" Decline and nothing changes. With `tracker_assign: never` nothing is asked and nothing is assigned:
+  the job stops and says so.
+- **A root-cause analysis** before it is posted on the task.
+- **The "not enough information" comment** with a task's open questions, on a task that is not local.
+- **A factory issue** an agent proposes to file.
+- **An agent's comment** when that agent is set to need approval.
+
+## Deciding
+
+A decision is a card with **approve** and **decline**, in the job's window under *Decisions*. Approving makes the
+factory carry the action out; when the job was waiting for it, the job goes on by itself. For example, approve the
+assignment of a task and the job continues: you do not press **start** again. Declining skips the action.
+
+The spec is a decision too: read it in the job's window and approve it, or decline it with a note.
+
+## A safe first setup
+
+Leave everything on `ask` and the scheduler off: you approve every push and every comment, and nothing starts by
+itself. Loosen one key at a time (for example `tracker_label` to `auto`) when its cards have become noise. Switch
+on *Work on waiting tasks by itself* only when you trust the values you set, because it spends agent usage and
+applies your `auto` values while you are away.
