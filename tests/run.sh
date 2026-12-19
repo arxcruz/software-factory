@@ -21,7 +21,7 @@ html = get("/")
 html = html.replace('<link rel="stylesheet" href="/board/style.css">', "<style>\n" + get("/board/style.css") + "</style>")
 html = html.replace('<script defer src="/board/legacy.js"></script>', "<script>\n" + get("/board/legacy.js") + "</script>")
 # the cards and columns are components now: their source follows as plain text, so "the board has this code" still reads
-for name in ("cards.mjs", "components/Card.mjs", "components/Board.mjs"):
+for name in ("cards.mjs", "markdown.mjs", "components/Card.mjs", "components/Board.mjs", "components/Modal.mjs", "components/Spec.mjs", "components/Decisions.mjs"):
     html += '<script type="text/plain" data-file="%s">\n%s</script>\n' % (name, get("/board/" + name))
 print(html)
 PY
@@ -805,7 +805,7 @@ t "board: the modal zoom (A+ / A-) scales the text inside it, not only the title
 
 t "board: a decision card keeps the line breaks of the text it shows (a comment with a list was one line)"
   grep -q '^\.dline\.desc { white-space: pre-wrap; }' "$FACTORY_DIR/dashboard/board/style.css" \
-    && grep -q 'class="dline desc">${esc(d.description' "$FACTORY_DIR/dashboard/board/legacy.js" \
+    && grep -q 'class="dline desc">${d.description' "$FACTORY_DIR/dashboard/board/components/Decisions.mjs" \
     && ok || fail "the decision text is not shown with its line breaks"
 
 t "dashboard and hub: messages are toasts and questions are our own modal, never alert(), confirm() or prompt()"
@@ -1499,7 +1499,7 @@ t "spec modal + approve/request-changes wiring on the page; POST note round-trip
     && grep -q 'spec:approve' <<<"$page7" \
     && grep -q 'spec approval?' <<<"$page7" \
     && ok || fail "code=$code7 note=$ntn2"
-t "spec modal renders markdown and escapes HTML"
+t "the window title is given the task's link (markdown, diffs and approval cards: tests/js/markdown.mjs)"
   if command -v node >/dev/null 2>&1; then
     PORT8=8804
     FACTORY_DIR="$FACTORY_DIR" FACTORY_PORT=$PORT8 JOBS_DIR="$JOBS_DIR" \
@@ -1510,10 +1510,9 @@ t "spec modal renders markdown and escapes HTML"
     { kill $SRV8 && wait $SRV8; } 2>/dev/null
     cat > "$SBX/mdcheck.js" <<'JSEOF'
 const html = require("fs").readFileSync(0, "utf8");
-// the main script is the block that defines md() (the first block is the
-// small modal click handler)
+// the main script is the block that defines setModalTitle()
 const body = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-  .map(m => m[1]).find(b => b.includes("function md"));
+  .map(m => m[1]).find(b => b.includes("function setModalTitle"));
 // stub the DOM enough for the page script to load
 const el = () => ({innerHTML: "", textContent: "", hidden: true, value: "",
   addEventListener() {}, classList: {add() {}, remove() {}}, appendChild() {}});
@@ -1524,25 +1523,8 @@ globalThis.setInterval = () => 0;
 globalThis.fetch = () => Promise.resolve(
   {ok: true, json: async () => ({jobs: [], messages: [], decisions: [], todo_tickets: []})});
 new Function(body)();
-// md lives inside the page script's function scope; extract its source
-// (plus esc, which it depends on) into a fresh function to test it.
-const src = body.slice(body.indexOf("const esc"), body.indexOf("function md")) +
-            body.slice(body.indexOf("function md"), body.indexOf("// view the job's spec"));
-const md = new Function(src + "; return md;")();
-const out = md("# Title\n\n**bold** and <script>alert(1)<\/script>\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n[link](https://example.com) [bad](javascript:alert(1))\n\n```js\ncode <b>here<\/b>\n```\n\n```diff\n--- a/f.py\n+++ b/f.py\n@@ -1,2 +1,2 @@\n keep\n-old <i>\n+new\n```");
-const checks = [
-  [/^<h2>Title<\/h2>/, "heading"],
-  [/<b>bold<\/b>/, "bold"],
-  [/&lt;script&gt;alert\(1\)&lt;\/script&gt;/, "raw HTML escaped"],
-  [/<table class="mdtab">/, "table"],
-  [/<td>1<\/td>/, "table cell"],
-  [/<a href="https:\/\/example\.com" target="_blank" rel="noopener">link<\/a>/, "safe link"],
-  [/\[bad\]\(javascript:alert\(1\)\)/, "unsafe URL not linked"],
-  [/<pre[^>]*>code &lt;b&gt;here&lt;\/b&gt;<\/pre>/, "fenced code escaped"],
-  [/<span>f\.py<\/span>.*\+1<\/span> <span class="d">&minus;1/, "diff file header with counts"],
-  [/<tr class="del"><td class="n">2<\/td>.*>old &lt;i&gt;<\/td>/, "diff removed line numbered and escaped"],
-  [/<tr class="add"><td class="n"><\/td><td class="n">2<\/td>/, "diff added line numbered"]
-];
+const out = "";
+const checks = [];   // markdown, diffs and approval cards are tested in tests/js/markdown.mjs
 // the modal title links to the task in the tracker
 const grab = (from, to) => body.slice(body.indexOf(from), body.indexOf(to, body.indexOf(from)));
 let asked = null;
@@ -1554,14 +1536,6 @@ setTitle("ABC-1", " — spec");
 checks.push([asked.ticket === "ABC-1" && asked.suffix === " — spec" && asked.url === "https://j.example/browse/ABC-1" ? /^/ : /never/, "the window is given the task's link"]);
 setTitle(".project", "project chat");
 checks.push([asked.ticket === ".project" && asked.url === "" ? /^/ : /never/, "the project windows are given no link"]);
-// approval cards explain what approving does, and escape what the agent wrote
-const about = new Function("document", grab("const esc", "const jsq") +
-  grab("function aboutHtml", "async function retryStep") + "; return aboutHtml;")({});
-const fixCard = about({about: {kind: "fix", value: "app", instructions: "do <b>x</b>", message: "Subj"}});
-checks.push([/Nothing is pushed or sent/.test(fixCard) && /do &lt;b&gt;x&lt;\/b&gt;/.test(fixCard) && /New commit message/.test(fixCard) ? /^/ : /never/, "fix card says what it does"]);
-const pushCard = about({about: {kind: "push", value: "app", info: {subject: "S", files: " a.yaml | 2 +-", was: "aaaa", now: "bbbb", asked: "q"}}});
-checks.push([/replaces the merge request/.test(pushCard) && /<code>aaaa<\/code>/.test(pushCard) && /a\.yaml/.test(pushCard) ? /^/ : /never/, "push card shows shas and files"]);
-checks.push([about({}) === "" ? /^/ : /never/, "no card details without info"]);
 let bad = 0;
 for (const [re, label] of checks) if (!re.test(out)) { console.log("MISSING " + label); bad = 1; }
 process.exit(bad);

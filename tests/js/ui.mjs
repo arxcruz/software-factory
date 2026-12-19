@@ -17,6 +17,8 @@ const cardsLib = await import("/board/cards.mjs");
 const {Card, TodoCard, Pill} = await import("/board/components/Card.mjs");
 const {Board, boardState, drop, setFilter} = await import("/board/components/Board.mjs");
 const {Modal, modal, show, Title, clampZoom, savedPrefs} = await import("/board/components/Modal.mjs");
+const {Decisions, decisions, loadDecisions, kindOf} = await import("/board/components/Decisions.mjs");
+const {Spec, specView} = await import("/board/components/Spec.mjs");
 const {Header, header, refreshText, refreshSummary} = await import("/board/components/Header.mjs");
 
 let failures = 0;
@@ -72,6 +74,58 @@ await t("the window: text size steps by a tenth within 60% and 300% and is remem
   show({zoom: 1}); localStorage.setItem("factory.modal", JSON.stringify({zoom: 1.5})); show({open: false}); show({open: true}); await settle();
   assert.equal(root.querySelector("#modal-zl").textContent, "150%", "opening re-reads what is remembered");
   assert.equal(clampZoom(0.1), 0.6); assert.equal(clampZoom(9), 3);
+});
+
+await t("the window shows a component view in place of the legacy body, and a legacy view in place of a component", async root => {
+  render(html`<${Modal} onClose=${() => {}} />`, root); await settle();
+  show({open: true, view: null}); await settle();
+  assert.notEqual(root.querySelector("#modal-body").attrs.hidden, undefined === 0); assert.equal(root.querySelector("#modal-body").attrs.hidden, undefined); assert.equal(root.querySelector("#modal-view"), null);
+  root.querySelector("#modal-body").innerHTML = "<p>from legacy</p>";
+  decisions.set({list: []}); show({view: "decisions", ticket: "T-1"}); await settle();
+  assert.equal(root.querySelector("#modal-body").attrs.hidden, ""); assert.ok(root.querySelector("#modal-view #dec-list"));
+  show({view: null}); await settle(); assert.equal(root.querySelector("#modal-view"), null); assert.equal(root.querySelector("#modal-body").attrs.hidden, undefined);
+});
+await t("decisions: each request is a card; the pending ones are open with Approve and Decline, the decided ones show their verdict; text is never markup", async root => {
+  const calls = []; window.decide = (...a) => calls.push(a);
+  decisions.set({list: [
+    {id: 4, action: "runner:push:app", status: "pending", description: "push <b>app</b>", raised_at: "2026-03-01T10:20:30", about: {kind: "fix", value: "app", instructions: "do it"}},
+    {id: 3, action: "spec:approve", status: "declined", note: "more <i>detail</i>", report: "# Spec\n\ntext", patch: "diff --git a/f b/f\n@@ -1 +1 @@\n-a\n+b", decided_at: "2026-03-01T09:00:00"},
+    {id: 2, action: "runner:comment:x", status: "approved", description: "said"}]});
+  render(html`<${Decisions} />`, root); await settle();
+  const cards = root.querySelectorAll("details.out");
+  assert.equal(cards.length, 3);
+  assert.equal(cards[0].attrs.open !== undefined, true); assert.equal(cards[1].attrs.open, undefined);
+  assert.match(cards[0].querySelector("summary").textContent, /^#4 · push app pending · 2026-03-01 10:20 UTC$/);
+  assert.equal(cards[0].querySelector(".desc").textContent, "push <b>app</b>"); assert.equal(cards[0].querySelector(".desc").querySelector("b"), null);
+  const inner = card => card.querySelectorAll("div").map(d => d.innerHTML).join("\n");   // what the Html parts hold
+  assert.match(inner(cards[0]), /Nothing is pushed or sent/);
+  assert.equal(cards[1].querySelectorAll("button").length, 0);
+  assert.match(cards[1].textContent, /your note: more <i>detail<\/i>/);
+  assert.match(inner(cards[1]), /<h2>Spec<\/h2>/); assert.match(inner(cards[1]), /<span>f<\/span>/); assert.match(cards[1].textContent, /declined patch/);
+  await click(button(cards[0], "Approve")); await click(button(cards[0], "Decline"));
+  assert.deepEqual(calls, [[4, "approved"], [4, "declined"]]);
+  assert.equal(kindOf("runner:push:app:extra"), "push app");
+  decisions.set({list: []}); await settle(); assert.equal(root.querySelector(".dline").textContent, "no decisions yet");
+});
+await t("decisions: loading puts the answer in the list; a refusal is shown and leaves it alone", async root => {
+  decisions.set({list: [{id: 1, status: "approved", action: "a"}]});
+  globalThis.fetch = async url => url.endsWith("/api/decisions/T-1") ? {ok: true, json: async () => [{id: 9, status: "pending", action: "b"}]} : {ok: false, text: async () => "nope"};
+  assert.equal(await loadDecisions("T-1"), true); assert.equal(decisions.get().list[0].id, 9);
+  assert.equal(await loadDecisions("T-2"), false); assert.equal(decisions.get().list[0].id, 9); assert.equal(toasts.get().list.at(-1).text, "nope");
+});
+await t("spec: the document, and Approve spec / Request changes only while an approval waits; feedback needs words and rides on the declined decision", async root => {
+  const calls = []; window.decide = async (...a) => { calls.push(["decide", ...a]); }; window.closeModal = () => calls.push(["close"]);
+  specView.set({ticket: "T-1", text: "# Plan\n\n**do** <script>x</script>", pending: 0});
+  render(html`<${Spec} />`, root); await settle();
+  assert.match(root.querySelector(".mdspec").innerHTML, /<h2>Plan<\/h2>/); assert.match(root.querySelector(".mdspec").innerHTML, /&lt;script&gt;/);
+  assert.equal(button(root, "Approve spec"), undefined);
+  specView.set({pending: 7}); await settle();
+  assert.ok(root.querySelector("[hidden]") && root.querySelector("textarea"));
+  await click(button(root, "Approve spec")); assert.deepEqual(calls.pop(), ["decide", 7, "approved"]);
+  await click(button(root, "Request changes")); assert.equal(root.querySelector("textarea").parentNode.attrs.hidden, undefined);
+  await click(button(root, "submit feedback")); assert.equal(calls.length, 0); assert.equal(toasts.get().list.at(-1).text, "describe what should change");
+  await type(root.querySelector("textarea"), "  add safety rules "); await click(button(root, "submit feedback"));
+  assert.deepEqual(calls, [["decide", 7, "declined", "add safety rules"], ["close"]]);
 });
 
 // ---- the yes/no modal ----
