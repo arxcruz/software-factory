@@ -1,7 +1,7 @@
 // The settings logic of the hub page (src/factory/core/hub_page/settings.mjs), with no DOM: which fields apply,
 // and what a save sends. usage: node --import ./register.mjs settings.mjs
 import assert from "node:assert/strict";
-import {POLICY_CHOICES, applies, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
+import {POLICY_CHOICES, applies, blankRepoRow, changesFor, initialValues, prefixQuestions, repoAnswers} from "/hub/settings.mjs";
 
 let failed = 0;
 const t = (name, fn) => { try { fn(); console.log("ok   " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n" + (e.stack || e)); } };
@@ -86,6 +86,31 @@ t("settings of an older project (no prefixes, profiles or todo) start from the d
 });
 t("new_task and log_download keep their own choices", () => {
   assert.deepEqual(POLICY_CHOICES.new_task, ["show", "start"]); assert.deepEqual(POLICY_CHOICES.log_download, ["auto", "never"]);
+});
+
+t("repositories: untouched sends nothing; a change sends the whole list with the rows' hidden keys kept", () => {
+  const data = {...base(), repos: [{name: "app", origin: "o1", forge: "github", host: "github.com", path: "repos/app", checks: ["make"], flags: ["context-only"], default_branch: "main"},
+    {name: "fk", origin: "o2", upstream: "u2", checks: []}]};
+  const v = initialValues(data);
+  assert.equal(v.repos.length, 2); assert.equal(v.repos[0].checks, "make"); assert.equal(v.repos[1].fork, true);
+  assert.equal(changesFor(data, v).repos, undefined);
+  const c = changesFor(data, {...v, repos: [{...v.repos[0], origin: " o9 ", checks: "a, b"}, v.repos[1]]});
+  assert.equal(c.repos.length, 2);
+  assert.deepEqual([c.repos[0].name, c.repos[0].origin, c.repos[0].checks, c.repos[0].forge, c.repos[0].path, c.repos[0].flags], ["app", "o9", "a, b", "github", "repos/app", "context-only"]);
+  assert.equal(c.repos[0].old, undefined); assert.equal(c.repos[1].upstream, "u2");
+});
+t("repositories: unchecking fork drops the upstream, a blank branch is left out, removing and adding change the list", () => {
+  const data = {...base(), repos: [{name: "fk", origin: "o2", upstream: "u2", checks: []}]};
+  const v = initialValues(data);
+  const own = changesFor(data, {...v, repos: [{...v.repos[0], fork: false}]}).repos[0];
+  assert.equal(own.upstream, ""); assert.equal(own.fork, false); assert.equal(own.default_branch, undefined);
+  assert.deepEqual(changesFor(data, {...v, repos: []}).repos, []);
+  const added = changesFor(data, {...v, repos: [...v.repos, {...blankRepoRow(), name: " docs ", origin: "o3"}]}).repos;
+  assert.deepEqual([added.length, added[1].name, added[1].origin, added[1].fork], [2, "docs", "o3", false]);
+  assert.equal(repoAnswers([blankRepoRow()])[0].old, undefined);
+});
+t("repositories: an older project with none starts empty", () => {
+  assert.deepEqual(initialValues(base()).repos, []);
 });
 
 console.log(failed ? failed + " failed" : "all passed");

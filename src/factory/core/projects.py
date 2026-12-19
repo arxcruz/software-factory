@@ -113,18 +113,23 @@ def next_port(start=8765):
     return port
 
 
-def clone_repos(folder, say):
+def clone_dir(folder, repo):
+    """Where a repository's clone lives in a project."""
+    name, configured = str(repo.get("name") or ""), repo.get("path")
+    return folder / Path(str(configured)).expanduser() if configured else folder / "repos" / name.split("~", 1)[0]
+
+
+def clone_repos(folder, say, repos=None):
     """Clone every repo the new project's config.yaml lists, so a wrong or missing repository
     fails creation now, with git's reason, and not on first use. A clone that is already there is
     kept. Returns the clone directories this call made (to take away again if creation fails)."""
     import subprocess
     made = []
-    for repo in project_config._load(folder / "config.yaml").get("repos") or []:
+    for repo in (project_config._load(folder / "config.yaml").get("repos") or []) if repos is None else repos:
         name, origin = str(repo.get("name") or ""), str(repo.get("origin") or "")
         if not name or not origin:
             continue
-        configured = repo.get("path")
-        dest = folder / Path(str(configured)).expanduser() if configured else folder / "repos" / name.split("~", 1)[0]
+        dest = clone_dir(folder, repo)
         if (dest / ".git").exists():
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)

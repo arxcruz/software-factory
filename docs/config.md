@@ -100,7 +100,7 @@ The repositories of the project, one entry each:
 
 ## Changing it
 
-- The hub: **settings**, see [projects.md](projects.md#the-hub). It covers everything above except the list of
-  repositories.
+- The hub: **settings**, see [projects.md](projects.md#the-hub). It covers everything above, the list of
+  repositories included (see [projects.md](projects.md#changing-the-repositories)).
 - `factory edit project <name> --set SECTION.KEY=VALUE` (repeat `--set`), see [cli.md](cli.md).
 - The file itself, in any editor. Commands read it each time they run.

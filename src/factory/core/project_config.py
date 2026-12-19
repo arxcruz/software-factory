@@ -244,17 +244,20 @@ def ordered(cfg, policy):
     """The sections in the order a config.yaml reads best."""
     out = {k: cfg[k] for k in SECTIONS if cfg.get(k)}
     out["policy"] = policy
-    out["repos"] = []
-    for r in cfg["repos"]:
-        entry = {k: r[k] for k in ("name", "forge", "host", "origin", "upstream",
-                                   "default_branch") if r.get(k)}
-        if r.get("path") != "repos/" + r["name"]:
-            entry["path"] = r["path"]
-        entry["checks"] = r.get("checks") or []
-        if r.get("flags"):
-            entry["flags"] = r["flags"]
-        out["repos"].append(entry)
+    out["repos"] = [_repo_entry(r) for r in cfg["repos"]]
     return out
+
+
+def _repo_entry(r):
+    """A normalized repository as config.yaml writes it."""
+    entry = {k: r[k] for k in ("name", "forge", "host", "origin", "upstream",
+                               "default_branch") if r.get(k)}
+    if r.get("path") != "repos/" + r["name"]:
+        entry["path"] = r["path"]
+    entry["checks"] = r.get("checks") or []
+    if r.get("flags"):
+        entry["flags"] = r["flags"]
+    return entry
 
 
 def build_config(answers):
@@ -305,7 +308,7 @@ def write(path, data, say=print):
 # are. Only the text of the sections being changed is replaced, then the result is read back and
 # checked before anything is written.
 
-EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci", "prefixes")
+EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci", "prefixes", "repos")
 
 
 def _load(path):
@@ -329,7 +332,8 @@ def current(path):
     prefixes = config.normalize(data)["prefixes"]
     return {"scheduler": scheduler, "policy": policy, "profiles": data.get("profiles") or {},
             "prefixes": {"label": prefixes["label"], "branch": prefixes["branch"]},
-            "tracker": data.get("tracker") or {"type": "local"}, "ci": data.get("ci") or {"type": "none"}}
+            "tracker": data.get("tracker") or {"type": "local"}, "ci": data.get("ci") or {"type": "none"},
+            "repos": [dict(r, fork=bool(r.get("upstream"))) for r in data.get("repos") or [] if isinstance(r, dict)]}
 
 
 def _is_key_line(line):
@@ -368,13 +372,19 @@ def edit(path, changes, say=print):
     if unknown:
         raise InvalidAnswers([f"{k}: cannot be edited here (editable: {', '.join(EDITABLE)})" for k in unknown])
     for key, change in changes.items():
-        if not isinstance(change, dict):
+        if key == "repos":
+            if not isinstance(change, list) or not all(isinstance(r, dict) for r in change):
+                problems.append("repos: expected a list of repositories")
+        elif not isinstance(change, dict):
             problems.append(f"{key}: expected an object")
     if problems:
         raise InvalidAnswers(problems)
     merged = current(path)
     wanted = {}
     for key, change in changes.items():
+        if key == "repos":                  # the list is set as a whole: what is not in it is removed
+            wanted[key] = [_repo_entry(r) for r in _repos(problems, {"repos": change})]
+            continue
         answers = dict(merged[key])
         answers.update(change)
         if key == "ci" and "type" in change and change["type"] != merged["ci"].get("type"):

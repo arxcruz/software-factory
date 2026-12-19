@@ -1,9 +1,9 @@
 import {html, useEffect, useState, api, problemText} from "/ui/lib.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Check, Choice, Field, Text} from "/ui/components/Field.mjs";
-import {POLICY_CHOICES, POLICY_HELP, applies, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
+import {POLICY_CHOICES, POLICY_HELP, applies, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
 
-const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts"];
+const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories"];
 
 export function Settings({name, agents, setAgents, onClose, onSaved}) {
   const [data, setData] = useState(null);
@@ -58,6 +58,14 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
   const chosen = values["profiles.default"];
   if (chosen && !known.includes(chosen)) known.push(chosen);
   const prefixLabel = values["prefixes.label"];
+  const rows = values.repos || [];
+  const setRow = (i, patch) => setValues(prev => ({...prev, repos: prev.repos.map((r, n) => n === i ? {...r, ...patch, ...(patch.fork === false ? {upstream: ""} : {})} : r)}));
+  const addRow = () => setValues(prev => ({...prev, repos: [...prev.repos, blankRepoRow()]}));
+  const removeRow = async i => {
+    const r = rows[i];
+    if (r.old && !await confirmModal(`Take "${r.name}" out of this project?\n\nIts clone and any job's worktrees stay on disk; the project just stops using it. A repository a job in progress uses cannot be removed.`, {yes: "Remove it", no: "Keep it"})) return;
+    setValues(prev => ({...prev, repos: prev.repos.filter((_, n) => n !== i)}));
+  };
   const text = (key, props) => html`<${Text} ...${props} value=${values[key]} onChange=${set(key)} />`;
   const panels = [
     html`<${Field} label="Tasks come from"><${Choice} options=${["local", "github", "gitlab", "jira"]} value=${values["tracker.type"]} onChange=${set("tracker.type")} /><//>
@@ -85,9 +93,21 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
       <${Field} label="Agent"><${Choice} options=${agents.agents.map(a => a.name)} value=${made.agent} onChange=${v => setMade(m => ({...m, agent: v}))} /><//>
       <${Field} label="Profile name"><${Text} placeholder="same as the agent" value=${made.name} onChange=${v => setMade(m => ({...m, name: v}))} /><//>
       <${Field} label="Model" help="opencode needs provider/model; agy cannot be used yet"><${Text} placeholder="the agent's default" value=${made.model} onChange=${v => setMade(m => ({...m, model: v}))} /><//>
-      <button type="button" onClick=${makeProfile}>make profile</button><div class="note">${made.msg}</div>`];
+      <button type="button" onClick=${makeProfile}>make profile</button><div class="note">${made.msg}</div>`,
+    html`<div id="s-repos">${rows.map((r, i) => html`<div class="repo" data-repo=${r.name}>
+        <${Text} placeholder="name" class="r-name" disabled=${r.old} value=${r.name} onChange=${v => setRow(i, {name: v})} />
+        <${Text} placeholder="clone URL (git@github.com:you/app.git)" class="r-origin" value=${r.origin} onChange=${v => setRow(i, {origin: v})} />
+        <${Text} placeholder="default branch (main)" class="r-branch" value=${r.default_branch || ""} onChange=${v => setRow(i, {default_branch: v})} />
+        <${Text} placeholder="check commands, comma separated" class="r-checks" value=${r.checks} onChange=${v => setRow(i, {checks: v})} />
+        <${Text} placeholder="flags: context-only, never-merge" class="r-flags" value=${r.flags} onChange=${v => setRow(i, {flags: v})} />
+        <div class="r-forklabel"><${Check} class="r-fork" checked=${r.fork} onChange=${v => setRow(i, {fork: v})}>fork of another repository<//></div>
+        ${r.fork ? html`<${Text} placeholder="upstream URL: the original repository, where pull requests go" class="r-upstream" value=${r.upstream} onChange=${v => setRow(i, {upstream: v})} />` : null}
+        <button type="button" class="r-remove" onClick=${() => removeRow(i)}>remove</button>
+      </div>`)}</div>
+      <button type="button" id="s-add-repo" onClick=${addRow}>add a repository</button>`];
   const helps = {2: "Off: nothing starts unless you start it from the board. On: the factory looks for waiting tasks on its own and works on them, within the approvals below.",
     3: "What the factory may do without asking. ask = it waits for you on the board; auto = it just does it; never = it does not. Merging is always never.",
+    5: "The code the project works on. A new repository is cloned when you save (a wrong address stops the save). Changing own repository / fork or the upstream updates the existing clone's remotes. Removing one keeps its clone and worktrees on disk. The name of an existing repository cannot be changed: remove it and add it again.",
     4: "An agent profile says which agent works on the project's tasks (claude, opencode, codex or agy) and with which model. One is needed before any task can start."};
   return html`<div id="overlay" class="overlay" onClick=${ev => { if (ev.target === ev.currentTarget) onClose(); }}>
     <form id="settings" autocomplete="off" onSubmit=${save}>

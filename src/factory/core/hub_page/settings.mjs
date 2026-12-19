@@ -25,6 +25,22 @@ export const BACKLOG_LIMIT = 20;      // what the server uses when none is set
 export const DEFAULT_PREFIXES = {label: "factory", branch: "factory/"};
 const words = text => text.split(",").map(s => s.trim()).filter(Boolean);
 
+// the repositories as the settings tab edits them: text where the file has a list; `forge`, `host` and `path`
+// are kept as they are and sent back. `old` marks a repository that already exists (its name is its identity).
+export const repoRows = repos => (repos || []).map(r => ({...r, old: true, checks: (r.checks || []).join(", "),
+  flags: (r.flags || []).join(", "), fork: !!r.upstream, upstream: r.upstream || ""}));
+export const blankRepoRow = () => ({name: "", origin: "", default_branch: "", checks: "", flags: "", fork: false, upstream: "", old: false});
+
+// what a save sends for the list: every row, the way the server takes it
+export function repoAnswers(rows) {
+  return rows.map(({old, ...r}) => {
+    const out = {...r, name: r.name.trim(), origin: r.origin.trim(), checks: r.checks, flags: r.flags, fork: !!r.fork,
+      upstream: r.fork ? r.upstream.trim() : ""};
+    if (!out.default_branch || !out.default_branch.trim()) delete out.default_branch;
+    return out;
+  });
+}
+
 // every field's starting value, keyed "section.name"
 export function initialValues(data) {
   const todo = data.tracker.todo || {}, backlog = data.tracker.backlog || {}, prefixes = data.prefixes || DEFAULT_PREFIXES, profiles = data.profiles || {};
@@ -37,7 +53,8 @@ export function initialValues(data) {
     "tracker.backlog.limit": String(backlog.limit || BACKLOG_LIMIT),
     "ci.type": data.ci.type, "ci.api": data.ci.api || "", "ci.tenant": data.ci.tenant || "",
     "scheduler.enabled": !!data.scheduler.enabled, "scheduler.interval_minutes": String(data.scheduler.interval_minutes),
-    "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).join(", ")};
+    "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).join(", "),
+    repos: repoRows(data.repos)};
   for (const [k, v] of Object.entries(data.policy)) values["policy." + k] = v;
   return values;
 }
@@ -83,6 +100,8 @@ export function changesFor(data, values) {
       if (limit) changes.tracker.backlog.limit = limit;
     }
   }
+  // the repositories are sent as a whole list, and only when the owner changed something in it
+  if (JSON.stringify(repoAnswers(get("repos"))) !== JSON.stringify(repoAnswers(repoRows(data.repos)))) changes.repos = repoAnswers(get("repos"));
   return changes;
 }
 

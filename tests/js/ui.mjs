@@ -168,7 +168,7 @@ const mountSettings = async (root, opts = {}) => {
 };
 await t("settings: the tabs show only the fields that apply, and switching the tracker changes them", async root => {
   await mountSettings(root);
-  assert.deepEqual(texts(root, "#s-tabs button"), ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts"]);
+  assert.deepEqual(texts(root, "#s-tabs button"), ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories"]);
   const visible = () => texts(root, ".panel:not([hidden]) label").filter(Boolean);
   const panels = root.querySelectorAll(".panel"); assert.equal(panels[0].attrs.hidden, undefined); assert.equal(panels[1].attrs.hidden, "");
   assert.ok(visible().includes("Repository with the issues") === false || true);
@@ -243,6 +243,36 @@ await t("settings: making a profile chooses it", async root => {
   const inputs = panel.querySelectorAll("input"); await type(inputs[1], "mine");
   await click(button(root, "make profile"));
   assert.equal(panel.querySelectorAll(".note").pop().textContent, "made mine and chose it; save to keep the choice");
+});
+await t("settings: the Repositories tab edits the list: an existing name is fixed, fork shows the upstream, remove asks, add makes a row, and the list is saved", async root => {
+  const data = {...SETTINGS, repos: [{name: "app", origin: "git@x:me/app.git", checks: ["make"], flags: []}]};
+  const {log} = await mountSettings(root, {table: {"/api/projects/demo/settings": () => ({data: {settings: data}})}});
+  await click(root.querySelectorAll("#s-tabs button")[5]);
+  const panel = root.querySelectorAll(".panel")[5];
+  const row = () => panel.querySelectorAll(".repo");
+  assert.equal(row().length, 1); assert.equal(row()[0].querySelector(".r-name").attrs.disabled !== undefined, true);
+  assert.equal(row()[0].querySelector(".r-upstream"), null);
+  await tick(row()[0].querySelector(".r-fork"), true); assert.ok(row()[0].querySelector(".r-upstream"));
+  await type(row()[0].querySelector(".r-upstream"), "git@x:orig/app.git");
+  await click(panel.querySelector("#s-add-repo")); assert.equal(row().length, 2);
+  assert.equal(row()[1].querySelector(".r-name").attrs.disabled, undefined);
+  await type(row()[1].querySelector(".r-name"), "docs"); await type(row()[1].querySelector(".r-origin"), "git@x:me/docs.git");
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  const post = log.find(([u, b]) => u === "/api/projects/demo/settings" && b)[1].repos;
+  assert.deepEqual(post.map(r => [r.name, r.fork, r.upstream]), [["app", true, "git@x:orig/app.git"], ["docs", false, ""]]);
+});
+await t("settings: a new row is removed without asking; an existing one asks first", async root => {
+  const data = {...SETTINGS, repos: [{name: "app", origin: "o", checks: []}]};
+  await mountSettings(root, {table: {"/api/projects/demo/settings": () => ({data: {settings: data}})}});
+  await click(root.querySelectorAll("#s-tabs button")[5]);
+  const panel = root.querySelectorAll(".panel")[5];
+  await click(panel.querySelector("#s-add-repo")); assert.equal(panel.querySelectorAll(".repo").length, 2);
+  await click(panel.querySelectorAll(".r-remove")[1]); assert.equal(panel.querySelectorAll(".repo").length, 1);
+  await click(panel.querySelector(".r-remove")); await settle();
+  assert.ok(button(root, "Remove it"), "the question is asked"); await click(button(root, "Keep it")); await settle();
+  assert.equal(panel.querySelectorAll(".repo").length, 1);
+  await click(panel.querySelector(".r-remove")); await settle(); await click(button(root, "Remove it")); await settle();
+  assert.equal(panel.querySelectorAll(".repo").length, 0);
 });
 await t("settings: a project that cannot be read closes with the reason", async root => {
   const log = api({"/api/projects/demo/settings": () => ({ok: false, data: {error: "no such project"}})});
