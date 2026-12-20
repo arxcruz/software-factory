@@ -870,5 +870,20 @@ await t("app: a window open on a job that disappeared is closed once with a noti
   app.actions.closeModal(); delete document.querySelectorAll;
 });
 
+await t("the spec reviewer: its findings show on the spec and on the pending card; a decision it made says so", async root => {
+  specView.set({ticket: "T-1", text: "# S", pending: 7, review: "The spec reviewer is not satisfied:\n- <b>x</b>"}); render(html`<${Spec} />`, root); await settle();
+  assert.match(root.querySelector(".review").textContent, /spec reviewer:/); assert.match(root.querySelector(".review").textContent, /<b>x<\/b>/, "text is never markup");
+  specView.set({review: ""}); await settle(); assert.equal(root.querySelector(".review"), null);
+  decisions.set({list: [
+    {id: 2, status: "pending", action: "spec:approve", review: "not satisfied: one", raised_at: "2026-03-01T09:00:00"},
+    {id: 1, status: "approved", action: "spec:approve", decided_by: "spec-review", note: "approved by the spec reviewer: fine", decided_at: "2026-03-01T08:00:00"},
+    {id: 0, status: "declined", action: "spec:approve", note: "mine", decided_at: "2026-03-01T07:00:00"}]});
+  render(html`<${Decisions} />`, root); await settle();
+  const cards = root.querySelectorAll("details.out");
+  assert.match(cards[0].textContent, /spec reviewer: not satisfied: one/);
+  assert.match(cards[1].querySelector("summary").textContent, /approved by spec-review/); assert.match(cards[1].textContent, /spec-review's note: approved by the spec reviewer: fine/);
+  assert.match(cards[2].textContent, /your note: mine/); assert.doesNotMatch(cards[2].querySelector("summary").textContent, / by /);
+});
+
 console.log(failures ? failures + " failed" : "all passed");
 process.exit(failures ? 1 : 0);

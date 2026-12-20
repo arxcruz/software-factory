@@ -1,0 +1,6 @@
+name: spec-review
+description: "Reads a new spec against the task and approves it for the owner, or sends it back; only when policy.spec_review is auto."
+trigger: {hook: engine}
+inputs: [ticket, spec, research]
+permissions: read_only
+output: report

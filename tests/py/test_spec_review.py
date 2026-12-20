@@ -1,0 +1,138 @@
+"""The spec reviewer (policy.spec_review = auto): it approves a new spec for the owner or sends it back."""
+import json
+import sys
+
+import pytest
+
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "src"))
+
+
+@pytest.fixture
+def run(sandbox, monkeypatch):
+    from factory import runner
+    from factory.core import decisions as board
+    for k, v in sandbox.env.items():
+        if k in ("JOBS_DIR", "FACTORY_DIR", "FACTORY_CONFIG", "HOME"):
+            monkeypatch.setenv(k, v)
+    job = sandbox.make_job("T-1")
+    job = sandbox.jobs / "T-1"
+    (job / "ticket.md").write_text("# T-1\nadd a thing\n")
+    notes, specs = [], []
+
+    def write_spec(cfg, j, requested, feedback=""):             # what the spec agent does: a spec and its approval card
+        specs.append(feedback)
+        (j / "spec.md").write_text(f"spec v{len(specs)}\n")
+        did = board.request(j.name, "spec:approve", "spec ready")
+        (j / "runner.json").write_text(json.dumps({"spec_decision": did}))
+    monkeypatch.setattr(runner, "write_spec", write_spec)
+    monkeypatch.setattr(runner, "dash", lambda *a: notes.append(a))
+    return type("R", (), {"runner": runner, "board": board, "job": job, "notes": notes, "specs": specs, "sandbox": sandbox,
+                          "cfg": lambda self, mode="auto": {"policy": {"spec_review": mode}, "repos": []}})()
+
+
+def verdicts(monkeypatch, run, *items):
+    queue = list(items)
+    monkeypatch.setattr(run.runner, "review_spec", lambda cfg, job, req, did: queue.pop(0))
+
+
+def decisions(run):
+    return [d for d in run.board.all_decisions() if d["action"] == "spec:approve"]
+
+
+def test_happy_off_by_default_nobody_reviews(run, monkeypatch):
+    verdicts(monkeypatch, run)       # would fail if asked
+    assert run.runner.write_and_review(run.cfg("ask"), run.job, None) is False
+    assert run.runner.write_and_review({"repos": []}, run.job, None) is False
+    assert [d["status"] for d in decisions(run)] == ["pending", "pending"]
+
+
+def test_happy_an_approval_is_recorded_as_the_reviewers_with_its_summary(run, monkeypatch):
+    verdicts(monkeypatch, run, (True, [], "covers the task"))
+    assert run.runner.write_and_review(run.cfg(), run.job, None) is True
+    d, = decisions(run)
+    assert d["status"] == "approved" and d["decided_by"] == "spec-review" and d["note"] == "approved by the spec reviewer: covers the task"
+    assert any("approved the spec" in a[-1] for a in run.notes)
+
+
+def test_happy_a_spec_sent_back_is_revised_with_the_findings_and_reviewed_again(run, monkeypatch):
+    verdicts(monkeypatch, run, (False, ["name the repo", "add a test"], ""), (True, [], ""))
+    assert run.runner.write_and_review(run.cfg(), run.job, None) is True
+    first, second = decisions(run)
+    assert first["status"] == "declined" and first["decided_by"] == "spec-review" and "- name the repo" in first["note"]
+    assert second["status"] == "approved" and second["note"] == "approved by the spec reviewer"
+    assert "- add a test" in run.specs[1] and run.specs[0] == ""
+    assert not (run.sandbox.jobs / ".incidents.jsonl").exists(), "the agent's decline is not the owner's correction"
+
+
+def test_happy_after_two_rounds_the_owner_decides_with_the_findings_on_the_card(run, monkeypatch):
+    verdicts(monkeypatch, run, (False, ["one"], ""), (False, ["two"], ""))
+    assert run.runner.write_and_review(run.cfg(), run.job, None) is False
+    first, last = decisions(run)
+    assert first["status"] == "declined" and last["status"] == "pending"
+    assert "after 2 rounds" in last["review"] and "- two" in last["review"]
+    assert len(run.specs) == 2, "one revision, not an endless loop"
+
+
+def test_unhappy_a_reviewer_that_cannot_decide_leaves_the_spec_for_the_owner(run, monkeypatch):
+    verdicts(monkeypatch, run, None)
+    assert run.runner.write_and_review(run.cfg(), run.job, None) is False
+    assert decisions(run)[0]["status"] == "pending"
+
+
+def test_unhappy_questions_instead_of_a_spec_are_not_reviewed(run, monkeypatch):
+    verdicts(monkeypatch, run)       # would fail if asked
+    run.runner.write_spec = lambda *a, **k: None      # the spec agent asked questions: no new card
+    assert run.runner.write_and_review(run.cfg(), run.job, None) is False
+
+
+# ---- the reviewer agent itself -------------------------------------------------------------------
+
+def reviewer(run, monkeypatch, text=None, error=None):
+    runner = run.runner
+    monkeypatch.setattr(runner, "prepare", lambda cfg, j, r: ("claude", {}, None))
+    monkeypatch.setattr(runner.pack, "prompt", lambda name, cfg=None: f"prompt of {name}")
+    seen = {}
+
+    def fake(adapter, env, prompt, cwd, log, timeout, permissions="read_only", **options):
+        seen.update(prompt=prompt, permissions=permissions, log=str(log))
+        if error:
+            raise runner.RunnerError(error)
+        return {"text": text}
+    monkeypatch.setattr(runner, "run_agent", fake)
+    did = run.board.request("T-1", "spec:approve", "spec ready")
+    (run.job / "spec.md").write_text("the spec text\n")
+    return seen, did
+
+
+def test_happy_the_reviewer_reads_the_task_and_the_spec_read_only_and_gives_a_verdict(run, monkeypatch):
+    seen, did = reviewer(run, monkeypatch, 'report\n```factory\n{"approved": false, "summary": "s", "findings": ["a", " ", "b"]}\n```')
+    assert run.runner.review_spec(run.cfg(), run.job, None, did) == (False, ["a", "b"], "s")
+    assert seen["permissions"] == "read_only" and seen["log"].endswith("-spec-review.jsonl")
+    assert "prompt of spec-review" in seen["prompt"] and "add a thing" in seen["prompt"] and "the spec text" in seen["prompt"]
+
+
+def test_happy_a_no_without_findings_uses_the_summary_as_the_reason(run, monkeypatch):
+    seen, did = reviewer(run, monkeypatch, '```factory\n{"approved": false, "summary": "too vague", "findings": []}\n```')
+    assert run.runner.review_spec(run.cfg(), run.job, None, did) == (False, ["too vague"], "too vague")
+
+
+def test_unhappy_only_a_true_approved_approves(run, monkeypatch):
+    seen, did = reviewer(run, monkeypatch, '```factory\n{"approved": "yes", "findings": []}\n```')
+    assert run.runner.review_spec(run.cfg(), run.job, None, did)[0] is False
+
+
+@pytest.mark.parametrize("text,error", [("no block here", None), ("```factory\nnot json\n```", None), (None, "agent timed out after 5s")])
+def test_unhappy_no_verdict_or_a_failed_run_says_why_on_the_card_and_decides_nothing(run, monkeypatch, text, error):
+    seen, did = reviewer(run, monkeypatch, text, error)
+    assert run.runner.review_spec(run.cfg(), run.job, None, did) is None
+    d = next(x for x in run.board.all_decisions() if x["id"] == did)
+    assert d["status"] == "pending" and d["review"].startswith("The spec reviewer could not decide: ")
+    assert (error or "no verdict block") in d["review"]
+
+
+def test_happy_the_policy_accepts_ask_and_auto_only(sandbox):
+    from factory.core import project_config
+    assert project_config.POLICY["spec_review"] == "ask"
+    problems = []
+    project_config._policy(problems, {"policy": {"spec_review": "auto"}}); assert not problems
+    project_config._policy(problems, {"policy": {"spec_review": "never"}}); assert problems

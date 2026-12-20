@@ -55,8 +55,19 @@ def request(ticket, action, description):
     return new_id
 
 
-def decide(decision_id, verdict, note_text=""):
-    """Record the owner's verdict on a pending decision."""
+def attach(decision_id, field, text):
+    """Add a line of context to a decision (a pending one keeps waiting for the owner)."""
+    with _lock():
+        records = all_decisions()
+        for d in records:
+            if d.get("id") == decision_id:
+                d[field] = text
+        _write_all(records)
+
+
+def decide(decision_id, verdict, note_text="", by=""):
+    """Record the owner's verdict on a pending decision. `by` names an agent the owner switched on to decide
+    for them (the spec reviewer): it is kept on the record and shown, and its declines are no owner lesson."""
     if verdict not in VERDICTS:
         raise FactoryError("verdict must be approved or declined")
     with _lock():
@@ -71,8 +82,10 @@ def decide(decision_id, verdict, note_text=""):
                 d["status"], d["decided_at"] = verdict, now()
                 if note_text:
                     d["note"] = note_text
+                if by:
+                    d["decided_by"] = by
         _write_all(records)
-    if verdict == "declined":  # a lesson for later; never blocks the decision
+    if verdict == "declined" and not by:  # a lesson for later; never blocks the decision
         try:
             from factory import incidents
             incidents.from_decision(decision_id)

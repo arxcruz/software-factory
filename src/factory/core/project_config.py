@@ -11,7 +11,7 @@ Answers (every key optional; what is missing gets the wizard's default):
     prefixes   {label, branch}
     tracker    {type: local|github|gitlab|jira, ...fields of that type}
     ci         {type: zuul|github-actions|gitlab-ci|none, ...}
-    policy     {<action>: auto|ask|never, log_download: auto|never, new_task: show|start}
+    policy     {<action>: auto|ask|never, spec_review: ask|auto, log_download: auto|never, new_task: show|start}
     profiles   {default: <name or "">, allowed: [names]}
     scheduler  {enabled: bool, interval_minutes: int}
     repos      [{name, origin, upstream, fork, default_branch, checks: [..], flags: [..]}]
@@ -29,6 +29,7 @@ from factory import config, trackers
 from factory.errors import FactoryError
 
 POLICY = {
+    "spec_review": "ask",
     "after_spec_approval": "auto",
     "auto_fix": "ask",
     "push": "ask",
@@ -157,6 +158,8 @@ def _policy(problems, answers):
     for key, value in policy.items():
         if key == "log_download":
             _one_of(problems, f"policy.{key}", value, ("auto", "never"))
+        elif key == "spec_review":
+            _one_of(problems, f"policy.{key}", value, ("ask", "auto"))
         elif key == "new_task":
             _one_of(problems, f"policy.{key}", value, ("show", "start"))
         else:

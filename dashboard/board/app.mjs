@@ -102,7 +102,7 @@ async function viewSpec(ticket) {
   if (!r.ok) { showError((await r.text()) || "no spec"); return; }
   const d = await r.json();
   const pend = decisionsFor(ticket).find(x => x.action === "spec:approve" && x.status === "pending");
-  specView.set({ticket, text: d.spec, pending: JOBS_BY_TICKET[ticket]?.state?.phase === "spec" && pend ? pend.id : 0});
+  specView.set({ticket, text: d.spec, pending: JOBS_BY_TICKET[ticket]?.state?.phase === "spec" && pend ? pend.id : 0, review: pend?.review || ""});
   setModalTitle(ticket, " — spec");
   showModal("spec");
 }

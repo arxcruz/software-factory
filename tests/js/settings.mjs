@@ -85,7 +85,7 @@ t("settings of an older project (no prefixes, profiles or todo) start from the d
   assert.equal(v["prefixes.label"], "factory"); assert.equal(v["profiles.default"], ""); assert.equal(v["tracker.todo.assigned"], true);
 });
 t("new_task and log_download keep their own choices", () => {
-  assert.deepEqual(POLICY_CHOICES.new_task, ["show", "start"]); assert.deepEqual(POLICY_CHOICES.log_download, ["auto", "never"]);
+  assert.deepEqual(POLICY_CHOICES.new_task, ["show", "start"]); assert.deepEqual(POLICY_CHOICES.log_download, ["auto", "never"]); assert.deepEqual(POLICY_CHOICES.spec_review, ["ask", "auto"], "the reviewer is on or off, never `never`");
 });
 
 t("repositories: untouched sends nothing; a change sends the whole list with the rows' hidden keys kept", () => {

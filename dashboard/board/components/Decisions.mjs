@@ -22,10 +22,11 @@ export const toneOf = d => d.status === "pending" ? "warn" : d.status === "appro
 export function Decision({d, decide}) {
   const pending = d.status === "pending", about = aboutHtml(d);
   return html`<details class="out" data-dec=${d.id} open=${pending}>
-    <summary>#${d.id} · ${kindOf(d.action)} <span class=${"pill " + toneOf(d)}>${d.status}</span> · ${when(d.decided_at || d.raised_at)} UTC</summary>
+    <summary>#${d.id} · ${kindOf(d.action)} <span class=${"pill " + toneOf(d)}>${d.status}</span>${d.decided_by ? html` by ${d.decided_by}` : null} · ${when(d.decided_at || d.raised_at)} UTC</summary>
     <div class="dline desc">${d.description || ""}</div>
     ${about ? html`<${Html} html=${about} />` : null}
-    ${d.note ? html`<div class="dline"><b>your note:</b> ${d.note}</div>` : null}
+    ${d.review ? html`<div class="dline"><b>spec reviewer:</b> ${d.review}</div>` : null}
+    ${d.note ? html`<div class="dline"><b>${d.decided_by ? d.decided_by + "'s note" : "your note"}:</b> ${d.note}</div>` : null}
     ${d.report ? html`<${Html} class="mdspec" html=${md(d.report)} />` : null}
     ${d.patch ? html`<div class="dline"><b>declined patch</b></div><${Html} html=${diffHtml(esc(d.patch))} />` : null}
     ${pending ? html`<button onClick=${() => decide(d.id, "approved")}>Approve</button> <button onClick=${() => decide(d.id, "declined")}>Decline</button>` : null}
