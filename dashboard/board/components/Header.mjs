@@ -1,11 +1,11 @@
 // The board's top bar: the refresh buttons, the shortcuts to the windows, the default agent profile.
-// The windows themselves (agents, lessons, chat, RCA) are still drawn by legacy.js and opened through `window`.
+// The windows themselves are views of the Modal; this opens them through `window` (the board's actions).
 import {html, useState, useEffect, useRef, api, createStore, useStore} from "/ui/lib.mjs";
 import {flash, showError} from "/ui/components/Toasts.mjs";
 import {boardState, setFilter} from "/board/components/Board.mjs";
 import {FILTERS, counts} from "/board/cards.mjs";
 
-// what the page fetched last: filled by legacy.js after each poll
+// what the page fetched last: filled by app.mjs after each poll
 export const header = createStore({refresh: {}, lessonsPending: 0, profiles: {allowed: []}});
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;

@@ -1,6 +1,5 @@
 // The window the card's views open in: the frame (title, text size, width, close) as one component.
-// What goes inside is still written by legacy.js into `#modal-body` (it has no children of its own, so
-// a redraw of the frame never touches what a view put there). legacy.js drives it through `window.board.modal`.
+// What goes inside is a view component (VIEWS), chosen by name: app.mjs opens them with `show({open: true, view})`.
 import {html, useEffect, useRef, createStore, useStore} from "/ui/lib.mjs";
 import {Decisions} from "/board/components/Decisions.mjs";
 import {Spec} from "/board/components/Spec.mjs";
@@ -8,9 +7,10 @@ import {Output} from "/board/components/Output.mjs";
 import {Rca} from "/board/components/Rca.mjs";
 import {Lessons} from "/board/components/Lessons.mjs";
 import {Agents} from "/board/components/Agents.mjs";
+import {Questions} from "/board/components/Questions.mjs";
 
-// the views that are components: legacy.js asks for one by name; the others still fill #modal-body themselves
-export const VIEWS = {decisions: Decisions, spec: Spec, output: Output, rca: Rca, lessons: Lessons, agents: Agents};
+// the windows, by the name the board asks for
+export const VIEWS = {decisions: Decisions, spec: Spec, output: Output, rca: Rca, lessons: Lessons, agents: Agents, questions: Questions};
 
 const KEY = "factory.modal";
 
@@ -20,7 +20,7 @@ const remember = patch => { try { localStorage.setItem(KEY, JSON.stringify({...s
 
 export const modal = createStore({open: false, view: null, ticket: "", suffix: "", url: "", zoom: 1, w: 0, h: 0});
 
-// what legacy.js asks for: opening re-reads the remembered size, so another tab's choice is not lost
+// what the board asks for: opening re-reads the remembered size, so another tab's choice is not lost
 export const show = patch => modal.set(patch.open ? {...savedPrefs(), ...patch} : patch);
 
 export const clampZoom = z => Math.min(3, Math.max(0.6, Math.round(z * 10) / 10));
@@ -70,7 +70,6 @@ export function Modal({onClose}) {
         </span>
         <button class="modal-close" onClick=${onClose}>close</button>
       </div>
-      <div id="modal-body" hidden=${!!View}></div>
       ${View ? html`<div id="modal-view"><${View} key=${m.ticket} /></div>` : null}
     </div>
   </div>`;

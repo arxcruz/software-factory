@@ -1,5 +1,5 @@
 // A job's decisions: every request it raised, the pending ones with Approve / Decline.
-// legacy.js loads them (`loadDecisions`) when the window opens and again while it stays open.
+// app.mjs loads them (`loadDecisions`) when the window opens and again while it stays open.
 import {html, createStore, useStore} from "/ui/lib.mjs";
 import {showError} from "/ui/components/Toasts.mjs";
 import {Html} from "/board/components/Html.mjs";

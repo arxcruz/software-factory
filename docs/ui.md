@@ -18,7 +18,7 @@ src/factory/core/ui/            shared by both pages, served under /ui/
 src/factory/core/hub_page/      the hub, served under /hub/
   index.html  style.css  main.mjs  settings.mjs  components/{App,ProjectCard,NewProject,Settings}.mjs
 dashboard/board/                the board, served under /board/
-  index.html  style.css  main.mjs  cards.mjs  markdown.mjs  components/{Header,Board,Card,Modal,Decisions,Spec,Output,Rca,Lessons,Agents,Html}.mjs  legacy.js
+  index.html  style.css  main.mjs  app.mjs  busy.mjs  cards.mjs  markdown.mjs  components/{Header,Board,Card,Detail,Modal,Decisions,Spec,Output,Rca,Lessons,Agents,Questions,Html}.mjs
 src/factory/core/page.py        the one place that turns a URL into one of these files
 ```
 
@@ -44,20 +44,25 @@ and in the tests. Put what can be used by both pages in `ui/`, what only one pag
 that needs no DOM (what a form sends, which fields apply) goes in a plain module, like `hub_page/settings.mjs`,
 so it is tested without a browser.
 
-## The board is moving over
+## The board
 
-The board was one 1,100-line script. It is being moved to components a view at a time (issue #71). Today the
-confirm modal, the toasts, the header bar (refresh buttons, shortcuts, default profile) and the columns and
-cards (`Board`, `Card`, `TodoCard`, with the decisions in `cards.mjs`: which column a job is in, its badges,
-who holds it) the window's frame (`Modal`: title, text size, width, close, remembered in the browser) and six of its views, `Decisions`, `Spec`, `Output` (reports, activity, the chat and what waits for you; also the project chat) and `Rca` (a job's report, and the window for a build with no ticket), `Lessons` (what the curator proposes) and `Agents` (the engine's and a pack's), are components (the text-to-HTML they use is `markdown.mjs`: markdown, diffs and approval cards, tested on its own);
-`dashboard/board/legacy.js` still draws the rest and reaches them through `window.board`
-(`flash`, `showError`, `notify`, `header({...})`, `state({...})` for the board, `modal({...})` for the window: `ticket`, `suffix`, `url`, `open`, and `view` to show a component view in it; `loadDecisions(ticket)`, `spec({...})`, `loadOutput(ticket)`, `output({...})`, `rca({...})`, `loadLessons()`, `loadAgents()`) and `window.confirmModal`. The card's open detail is still built by `legacy.js` (`detailHtml`) and set into the card; the card's buttons call the old
-functions by name (`requestCheck`, `startWork`, `viewOutput`, ...) until those views move too. `main.mjs` runs before
-`legacy.js` (both are deferred, in page order), so those exist when the old script starts.
+Everything the board draws is a component (issue #71). `main.mjs` mounts them and starts `app.mjs`.
 
-`createStore()` / `useStore()` in `ui/lib.mjs` is the small shared state that lets the old script and a
-component talk without a common parent: legacy.js calls `window.board.header({refresh, lessonsPending, profiles})`
-after each poll and the header redraws. New board work should be a component; `legacy.js` shrinks as views move.
+- **Page pieces**: `Header` (refresh buttons, shortcuts, default profile), `Board` with `Card` / `TodoCard` (which column a
+  job is in, its badges and who holds it are in `cards.mjs`) and `Detail`, what an open card shows.
+- **The window**: `Modal` is the frame (title, text size, width, close, remembered in the browser). What is inside is
+  one of its views, chosen by name: `Decisions`, `Spec`, `Output` (reports, activity, the chat and what waits for you;
+  also the project chat), `Rca` (a job's report, and the window for a build with no ticket), `Lessons` (what the
+  curator proposes), `Agents` (the engine's and a pack's) and `Questions` (a job's refinement questions).
+  The text-to-HTML they use is `markdown.mjs` (markdown, diffs and approval cards, tested on its own).
+- **`app.mjs`** holds what the buttons do (`decide`, `requestCheck`, `startWork`, `viewOutput`, ...) and the poll: after
+  each poll it hands the jobs to the board with `boardState.set(...)` and the header with `header.set(...)`, and
+  reloads the open window. `busy.mjs` makes every button show it was pressed until its requests finish.
+- The components reach the actions by name on `window` (`window.decide(...)`, `window.refresh()`): `main.mjs` puts them
+  there once, which is also what the tests replace.
+
+`createStore()` / `useStore()` in `ui/lib.mjs` is the small shared state that lets `app.mjs` and a component talk
+without a common parent. New board work should be a component, loaded by `app.mjs` when it needs data.
 
 ## What the board shows
 

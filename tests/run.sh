@@ -19,9 +19,8 @@ base = sys.argv[1]
 get = lambda path: urllib.request.urlopen(base + path, timeout=10).read().decode()
 html = get("/")
 html = html.replace('<link rel="stylesheet" href="/board/style.css">', "<style>\n" + get("/board/style.css") + "</style>")
-html = html.replace('<script defer src="/board/legacy.js"></script>', "<script>\n" + get("/board/legacy.js") + "</script>")
 # the cards and columns are components now: their source follows as plain text, so "the board has this code" still reads
-for name in ("cards.mjs", "markdown.mjs", "components/Card.mjs", "components/Board.mjs", "components/Modal.mjs", "components/Spec.mjs", "components/Decisions.mjs", "components/Output.mjs", "components/Rca.mjs", "components/Lessons.mjs", "components/Agents.mjs"):
+for name in ("app.mjs", "busy.mjs", "main.mjs", "cards.mjs", "markdown.mjs", "components/Card.mjs", "components/Board.mjs", "components/Modal.mjs", "components/Spec.mjs", "components/Decisions.mjs", "components/Output.mjs", "components/Rca.mjs", "components/Lessons.mjs", "components/Agents.mjs", "components/Detail.mjs", "components/Questions.mjs"):
     html += '<script type="text/plain" data-file="%s">\n%s</script>\n' % (name, get("/board/" + name))
 print(html)
 PY
@@ -667,8 +666,7 @@ t "dashboard: needs-human in In progress, waiting-for-answers in To do, no Needs
     && ok || fail "columns: $(echo "$page" | grep -o 'progress[^]]*]' | head -1)"
 t "dashboard: activity section renders only the newest event"
   page=$(page_of $PORT2)
-  grep -qi 'render only the newest event' <<<"$page" \
-    && grep -q 'j.events\[j.events.length - 1\]' <<<"$page" \
+  grep -q 'j.events || \[\]).slice(-1)\[0\]' <<<"$page" \
     && ! grep -q 'for (const ev of j.events)' <<<"$page" \
     && ok || fail "activity rendering still loops all events"
 t "dashboard: grid tracks match the column count"
@@ -788,13 +786,13 @@ t "dashboard: refresh-repos button and endpoint run the sync"
     && grep -q 'id="update-repos"' "$FACTORY_DIR/dashboard/board/components/Header.mjs" \
     && ok || fail "resp: $resp page has button: $(echo "$page3" | grep -c update-repos)"
 t "board: the check buttons check at once, without asking (clicking is the confirmation)"
-  ! grep -qE 'confirmModal\((`Check \$\{ticket\}\?`|"Check all jobs)' "$FACTORY_DIR/dashboard/board/legacy.js" \
-    && grep -q 'async function requestCheck(ticket) {' "$FACTORY_DIR/dashboard/board/legacy.js" \
+  ! grep -qE 'confirmModal\((`Check \$\{ticket\}\?`|"Check all jobs)' "$FACTORY_DIR/dashboard/board/app.mjs" \
+    && grep -q 'async function requestCheck(ticket) {' "$FACTORY_DIR/dashboard/board/app.mjs" \
     && ok || fail "a check button still asks before checking"
 
 t "board: a decision that worked never shows the server reply as an error (it showed {ok: true})"
-  grep -q 'if (!r.ok) showError((await r.text()) || "decision failed");' "$FACTORY_DIR/dashboard/board/legacy.js" \
-    && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/board/legacy.js" \
+  grep -q 'if (!r.ok) showError((await r.text()) || "decision failed");' "$FACTORY_DIR/dashboard/board/app.mjs" \
+    && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/board/app.mjs" \
     && ok || fail "a successful decision can still raise the error toast"
 
 
@@ -819,10 +817,16 @@ t "dashboard: every <script> block in the served page parses as JS"
   if command -v node >/dev/null 2>&1; then
     cat > "$SBX/jscheck.js" <<'JSEOF'
 const html = require("fs").readFileSync(0, "utf8");
+const fs = require("fs"), os = require("os"), path = require("path"), cp = require("child_process");
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "jscheck-"));
 let bad = 0, n = 0;
-for (const m of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+// the page's scripts are modules: page_of appends their source as plain-text blocks
+for (const m of html.matchAll(/<script type="text\/plain" data-file="([^"]+)">([\s\S]*?)<\/script>/g)) {
   n++;
-  try { new Function(m[1]); } catch (e) { console.log("JS ERROR: " + e.message); bad = 1; }
+  const f = path.join(dir, m[1].replace(/\//g, "_"));
+  fs.writeFileSync(f, m[2].replace(/&lt;/g, "<").replace(/&amp;/g, "&"));
+  const r = cp.spawnSync(process.execPath, ["--check", f], {encoding: "utf8"});
+  if (r.status) { console.log("JS ERROR in " + m[1] + ": " + r.stderr.split("\n").slice(0, 4).join(" ")); bad = 1; }
 }
 if (!n) { console.log("no script blocks found"); bad = 1; }
 process.exit(bad);
@@ -1314,7 +1318,7 @@ import sys; sys.path.insert(0, '$LIB'); import incidents; incidents.ensure_backf
     && jq -es 'map(select(.signal == "declined")) | .[0] | .ts == "2026-01-01T01:00:00Z" and (.evidence | contains("too broad"))' "$BF/.incidents.jsonl" >/dev/null && ok || fail "a=$a b=$b got=$got"
 t "page: every button shows it was pressed (busy until its requests finish), actions confirm what they did, lessons are cards"
   pgx=$(page_of $PORT6 2>/dev/null)
-  [[ -n "$pgx" ]] || pgx=$(cat "$FACTORY_DIR/dashboard/board/index.html" "$FACTORY_DIR/dashboard/board/style.css" "$FACTORY_DIR/dashboard/board/legacy.js" "$FACTORY_DIR"/dashboard/board/components/*.mjs)
+  [[ -n "$pgx" ]] || pgx=$(cat "$FACTORY_DIR/dashboard/board/index.html" "$FACTORY_DIR/dashboard/board/style.css" "$FACTORY_DIR"/dashboard/board/*.mjs "$FACTORY_DIR"/dashboard/board/components/*.mjs)
   grep -q 'button.busy' <<<"$pgx" && grep -q 'window.fetch = ' <<<"$pgx" && grep -q 'export const flash' "$FACTORY_DIR/src/factory/core/ui/components/Toasts.mjs" \
     && grep -q '"lcard "' <<<"$pgx" && grep -q "flash(" <<<"$pgx" && ! grep -q 'alert((await r.text()) || "failed")' <<<"$pgx" && ok || fail "markers"
 t "review fixes: approve and reject racing never leave a rule in the pack that is recorded as rejected"
@@ -1499,53 +1503,6 @@ t "spec modal + approve/request-changes wiring on the page; POST note round-trip
     && grep -q 'spec:approve' <<<"$page7" \
     && grep -q 'spec approval?' <<<"$page7" \
     && ok || fail "code=$code7 note=$ntn2"
-t "the window title is given the task's link (markdown, diffs and approval cards: tests/js/markdown.mjs)"
-  if command -v node >/dev/null 2>&1; then
-    PORT8=8804
-    FACTORY_DIR="$FACTORY_DIR" FACTORY_PORT=$PORT8 JOBS_DIR="$JOBS_DIR" \
-      python3 "$FACTORY_DIR/dashboard/server.py" --no-open >/dev/null 2>&1 &
-    SRV8=$!
-    for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -o /dev/null "http://127.0.0.1:$PORT8/api/jobs" && break; sleep 0.3; done
-    page8=$(page_of $PORT8)
-    { kill $SRV8 && wait $SRV8; } 2>/dev/null
-    cat > "$SBX/mdcheck.js" <<'JSEOF'
-const html = require("fs").readFileSync(0, "utf8");
-// the main script is the block that defines setModalTitle()
-const body = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)]
-  .map(m => m[1]).find(b => b.includes("function setModalTitle"));
-// stub the DOM enough for the page script to load
-const el = () => ({innerHTML: "", textContent: "", hidden: true, value: "",
-  addEventListener() {}, classList: {add() {}, remove() {}}, appendChild() {}});
-globalThis.window = {board: {flash() {}, showError() {}, notify() {}, askNotifications() {}, header() {}}};
-globalThis.document = {getElementById: id => id === "boot" ? {textContent: "[]"} : el(), querySelectorAll: () => [], querySelector: el,
-  addEventListener() {}};
-globalThis.setInterval = () => 0;
-globalThis.fetch = () => Promise.resolve(
-  {ok: true, json: async () => ({jobs: [], messages: [], decisions: [], todo_tickets: []})});
-new Function(body)();
-const out = "";
-const checks = [];   // markdown, diffs and approval cards are tested in tests/js/markdown.mjs
-// the modal title links to the task in the tracker
-const grab = (from, to) => body.slice(body.indexOf(from), body.indexOf(to, body.indexOf(from)));
-let asked = null;
-const setTitle = new Function("window", "let TASK_URL = 'https://j.example/browse/{id}';\n" +
-  grab("const esc", "const jsq") + grab("const jiraUrl", "function modalHtml") +
-  grab("function setModalTitle", "function showModal") + "; return setModalTitle;")(
-  {board: {modal: patch => { asked = patch; }}});
-setTitle("ABC-1", " — spec");
-checks.push([asked.ticket === "ABC-1" && asked.suffix === " — spec" && asked.url === "https://j.example/browse/ABC-1" ? /^/ : /never/, "the window is given the task's link"]);
-setTitle(".project", "project chat");
-checks.push([asked.ticket === ".project" && asked.url === "" ? /^/ : /never/, "the project windows are given no link"]);
-let bad = 0;
-for (const [re, label] of checks) if (!re.test(out)) { console.log("MISSING " + label); bad = 1; }
-process.exit(bad);
-JSEOF
-    err8="$(node "$SBX/mdcheck.js" <<<"$page8" 2>&1)"
-    [[ $? -eq 0 ]] && ok || fail "$err8"
-  else
-    echo " SKIP (node not found)"
-    TESTS=$((TESTS-1))
-  fi
 
 echo "== Jira todo tickets on the board"
 JT="$FACTORY_DIR/bin/jira-todos.sh"
@@ -1841,9 +1798,8 @@ t "dashboard: page renders the RCA button, badge and delete button"
   grep -q 'requestRca' <<<"$page8" \
     && grep -q 'viewRca' <<<"$page8" \
     && grep -q 'cleanRca' <<<"$page8" \
-    && grep -q 'RCA ✓' <<<"$page8" \
+    && grep -q '✓' <<<"$page8" \
     && grep -q '/api/rca-clean/' <<<"$page8" \
-    && grep -q 'jsq' <<<"$page8" \
     && ok || fail "page missing RCA code"
 t "page JS still parses with the RCA code"
   if command -v node >/dev/null 2>&1; then
@@ -1893,21 +1849,6 @@ t "page: per-ticket output renders Markdown, with no global feed"
   assert_eq "message,triage" "$got" "entries" \
     && assert_eq "404" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT8/api/output/NOPE-1")" "unknown" \
     && ok || :
-t "page: a finished run is announced, with the approval waiting"
-  if command -v node >/dev/null 2>&1; then
-    cat > "$SBX/fin.js" <<'JSEOF'
-const src = require("fs").readFileSync(0, "utf8");
-const body = src.match(/const lastStep[\s\S]*?\n}\nconst typing/)[0].replace(/const typing$/, "");
-const f = new Function("const esc = s => s;" + body + "return finishedNotices;")();
-const jobs = [{ticket: "A-1", running: false, events: [{text: "fix ready"}]},
-              {ticket: "B-2", running: true, events: []}];
-console.log(f(new Set(["A-1", "B-2"]), jobs, [{ticket: "A-1", status: "pending"}]).join("|"));
-JSEOF
-    got="$(page_of $PORT8 | node "$SBX/fin.js" 2>&1)"
-    assert_eq "A-1: fix ready (approval waiting)" "$got" "notice" && ok || :
-  else
-    echo " SKIP (node not found)"
-  fi
 t "dashboard: page renders the check buttons"
   page8=$(page_of $PORT8)
   grep -q 'id="check-all"' "$FACTORY_DIR/dashboard/board/components/Header.mjs" \

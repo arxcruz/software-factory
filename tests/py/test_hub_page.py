@@ -140,7 +140,7 @@ def test_happy_the_board_serves_its_page_with_the_columns_and_its_files():
         assert "__BOOT__" not in html and "__NCOLS__" not in html and f"--ncols: {len(board.COLUMNS)}" in html
         boot = re.search(r'<script id="boot" type="application/json">(.*?)</script>', html, re.S).group(1)
         assert json.loads(boot)[0][0] == board.COLUMNS[0][0]
-        for path, marker in (("/board/legacy.js", "window.board"), ("/board/components/Header.mjs", "export function Header"), ("/board/main.mjs", "window.confirmModal"), ("/ui/lib.mjs", "export const html"),
+        for path, marker in (("/board/app.mjs", "export function start"), ("/board/components/Header.mjs", "export function Header"), ("/board/main.mjs", "window.confirmModal"), ("/ui/lib.mjs", "export const html"),
                              ("/board/style.css", ".board")):
             r = urllib.request.urlopen(base + path)
             assert r.status == 200 and marker in r.read().decode() and "no-store" in r.headers["Cache-Control"]
