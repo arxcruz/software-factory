@@ -857,5 +857,18 @@ await t("app: the window title is given the task's link (none for the project wi
   assert.deepEqual(app.finishedNotices(new Set(["A-1"]), [{ticket: "A-1", running: false, events: []}], []), ["A-1: finished"]);
 });
 
+await t("app: a window open on a job that disappeared is closed once with a notice, and the project chat stays", async () => {
+  const jobs = [{ticket: "T-1", running: false, events: []}]; const calls = [];
+  globalThis.fetch = async url => { calls.push(url); return url.startsWith("/api/output/") ? {ok: true, json: async () => ({entries: [], chat: [], activity: [], live: []})} : {ok: true, json: async () => ({jobs, decisions: [], todo_tickets: [], backlog_tickets: []})}; };
+  document.querySelectorAll = () => [];
+  await app.actions.viewOutput("T-1"); assert.equal(modal.get().open, true);
+  await app.actions.refresh(); assert.equal(modal.get().open, true, "the job is still there");
+  jobs.length = 0; calls.length = 0; const before = toasts.get().list.length; await app.actions.refresh();
+  assert.equal(modal.get().open, false); assert.ok(!calls.some(u => u.startsWith("/api/output/")), "no request for a job that is gone");
+  assert.ok(toasts.get().list.slice(before).some(x => /T-1: the job is gone/.test(x.text)));
+  await app.actions.viewOutput(".project"); await app.actions.refresh(); assert.equal(modal.get().open, true, "the project chat is not a job");
+  app.actions.closeModal(); delete document.querySelectorAll;
+});
+
 console.log(failures ? failures + " failed" : "all passed");
 process.exit(failures ? 1 : 0);

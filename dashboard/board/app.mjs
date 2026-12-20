@@ -268,6 +268,10 @@ async function refresh() {
   RUNNING = new Set(data.jobs.filter(j => j.running).map(j => j.ticket));
   document.title = (RUNNING.size ? `(${RUNNING.size} running) ` : "") + "software-factory board";
   if (!typing()) render(data.jobs);  // never wipe what is being typed
+  // a window open on a job that is gone (deleted from outside): close it once, instead of failing at every poll
+  if (OUTPUT_OPEN && OUTPUT_OPEN !== ".project" && !data.jobs.some(j => j.ticket === OUTPUT_OPEN)) {
+    const gone = OUTPUT_OPEN; closeModal(); notify(`${gone}: the job is gone, its window was closed`);
+  }
   // keep an open ticket window current (only changed parts are redrawn)
   if (OUTPUT_OPEN) viewOutput(OUTPUT_OPEN, true);
 }
