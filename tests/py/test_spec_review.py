@@ -136,3 +136,61 @@ def test_happy_the_policy_accepts_ask_and_auto_only(sandbox):
     problems = []
     project_config._policy(problems, {"policy": {"spec_review": "auto"}}); assert not problems
     project_config._policy(problems, {"policy": {"spec_review": "never"}}); assert problems
+
+
+# ---- while the reviewer reads, the card is not the owner's ------------------------------------
+
+def test_happy_a_spec_under_review_is_not_waiting_for_the_owner_and_cannot_be_decided_by_them(run):
+    did = run.board.request("T-1", "spec:approve", "spec ready")
+    assert [d["id"] for d in run.board.pending()] == [did]
+    run.board.set_reviewing(did, True)
+    assert run.board.pending() == [] and run.board.is_reviewing(run.board.all_decisions()[0])
+    with pytest.raises(Exception, match="still reading"):
+        run.board.decide(did, "approved")
+    run.board.set_reviewing(did, False)
+    assert [d["id"] for d in run.board.pending()] == [did]
+    run.board.decide(did, "approved")                         # free again: the owner decides as before
+
+
+def test_happy_the_reviewer_itself_may_decide_what_it_holds(run):
+    did = run.board.request("T-1", "spec:approve", "spec ready")
+    run.board.set_reviewing(did, True)
+    run.board.decide(did, "approved", "fine", by="spec-review")
+    d = run.board.all_decisions()[0]
+    assert d["status"] == "approved" and not run.board.is_reviewing(d)
+
+
+def test_unhappy_a_reviewer_that_died_does_not_lock_the_owner_out_for_ever(run, monkeypatch):
+    did = run.board.request("T-1", "spec:approve", "spec ready")
+    run.board.set_reviewing(did, True)
+    real = run.board.time.time
+    monkeypatch.setattr(run.board.time, "time", lambda: real() + run.board.REVIEW_STALE + 1)
+    assert [d["id"] for d in run.board.pending()] == [did]
+    run.board.decide(did, "approved")
+
+
+def test_happy_the_card_is_held_only_while_the_reviewer_reads_even_when_it_fails(run, monkeypatch):
+    seen = []
+
+    def review(cfg, job, req, did):
+        seen.append(run.board.is_reviewing(next(d for d in run.board.all_decisions() if d["id"] == did)))
+        if len(seen) == 2:
+            raise RuntimeError("boom")
+        return False, ["x"], ""
+    monkeypatch.setattr(run.runner, "review_spec", review)
+    with pytest.raises(RuntimeError):
+        run.runner.write_and_review(run.cfg(), run.job, None)
+    assert seen == [True, True]
+    assert all(not run.board.is_reviewing(d) for d in run.board.all_decisions()), "released after a verdict and after a crash"
+
+
+def test_happy_the_board_and_the_hub_show_it_as_reviewing_not_pending(sandbox, run):
+    from test_hub_page import board_module
+    from factory.core import hub
+    did = run.board.request("T-1", "spec:approve", "spec ready")
+    run.board.set_reviewing(did, True)
+    server = board_module()
+    assert [d["status"] for d in server.load_decisions()] == ["reviewing"]
+    assert hub._waiting(sandbox.root) == 0
+    run.board.set_reviewing(did, False)
+    assert [d["status"] for d in server.load_decisions()] == ["pending"] and hub._waiting(sandbox.root) == 1

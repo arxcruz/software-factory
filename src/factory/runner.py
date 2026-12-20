@@ -697,7 +697,11 @@ def write_and_review(cfg, job, requested, feedback=""):
         decision = spec_decision(job) or {}
         if decision.get("status") != "pending":      # questions were asked instead of a spec
             return False
-        verdict = review_spec(cfg, job, requested, decision["id"])
+        board.set_reviewing(decision["id"], True)       # the card shows "being reviewed", not an Approve button
+        try:
+            verdict = review_spec(cfg, job, requested, decision["id"])
+        finally:
+            board.set_reviewing(decision["id"], False)
         if verdict is None:
             return False
         approved, findings, summary = verdict

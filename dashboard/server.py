@@ -150,6 +150,9 @@ def load_messages():
 def load_decisions():
     """Pending + decided approval requests (bin/dash.sh request/decide)."""
     decisions = _tail_jsonl(JOBS_DIR / ".decisions.json", 200)
+    for d in decisions:          # the spec reviewer is reading it: nothing for the owner to decide yet
+        if board.is_reviewing(d):
+            d["status"] = "reviewing"
     cache = {}
     for d in decisions:  # attach what the step is about, for the card
         key = (d.get("action") or "")[len("runner:"):] if (d.get("action") or "").startswith("runner:") else ""

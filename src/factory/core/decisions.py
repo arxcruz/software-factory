@@ -4,6 +4,8 @@ The owner decides on the board; an agent only raises requests. `decide` is
 the owner's action: see `factory decide` for the guard that keeps an agent
 from calling it.
 """
+import time
+
 from factory.core import paths
 from factory.core.clock import now
 from factory.core.jsonio import append_jsonl, read_jsonl
@@ -38,8 +40,30 @@ def all_decisions():
     return read_jsonl(_file())
 
 
+REVIEW_STALE = 45 * 60      # a reviewer that has not answered after this long (its run was killed) no longer holds the card
+
+
+def is_reviewing(d):
+    """The spec reviewer is reading this spec: it is not waiting for the owner, and the owner cannot decide it."""
+    since = d.get("reviewing_since")
+    return d.get("status") == "pending" and isinstance(since, (int, float)) and time.time() - since < REVIEW_STALE
+
+
 def pending():
-    return [d for d in all_decisions() if d.get("status") == "pending"]
+    return [d for d in all_decisions() if d.get("status") == "pending" and not is_reviewing(d)]
+
+
+def set_reviewing(decision_id, on):
+    """Mark a pending decision as being read by the reviewer (or free it again)."""
+    with _lock():
+        records = all_decisions()
+        for d in records:
+            if d.get("id") == decision_id:
+                if on:
+                    d["reviewing_since"] = time.time()
+                else:
+                    d.pop("reviewing_since", None)
+        _write_all(records)
 
 
 def request(ticket, action, description):
@@ -77,6 +101,8 @@ def decide(decision_id, verdict, note_text="", by=""):
             raise FactoryError(f"no such decision: {decision_id}")
         if match[0].get("status") != "pending":
             raise FactoryError(f"decision {decision_id} is not pending")
+        if not by and is_reviewing(match[0]):
+            raise FactoryError("the spec reviewer is still reading this spec: wait for its verdict, then decide")
         for d in records:
             if d.get("id") == decision_id:
                 d["status"], d["decided_at"] = verdict, now()

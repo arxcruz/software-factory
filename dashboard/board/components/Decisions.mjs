@@ -17,13 +17,14 @@ export async function loadDecisions(ticket) {
 
 const when = ts => (ts || "").replace("T", " ").slice(0, 16);
 export const kindOf = action => (action || "").replace(/^runner:/, "").split(":").slice(0, 2).join(" ");
-export const toneOf = d => d.status === "pending" ? "warn" : d.status === "approved" ? "ok" : "crit";
+export const toneOf = d => d.status === "pending" ? "warn" : d.status === "approved" ? "ok" : d.status === "reviewing" ? "muted" : "crit";
 
 export function Decision({d, decide}) {
   const pending = d.status === "pending", about = aboutHtml(d);
-  return html`<details class="out" data-dec=${d.id} open=${pending}>
+  return html`<details class="out" data-dec=${d.id} open=${pending || d.status === "reviewing"}>
     <summary>#${d.id} · ${kindOf(d.action)} <span class=${"pill " + toneOf(d)}>${d.status}</span>${d.decided_by ? html` by ${d.decided_by}` : null} · ${when(d.decided_at || d.raised_at)} UTC</summary>
     <div class="dline desc">${d.description || ""}</div>
+    ${d.status === "reviewing" ? html`<div class="dline"><i>the spec reviewer is reading this spec: you can decide once it has answered</i></div>` : null}
     ${about ? html`<${Html} html=${about} />` : null}
     ${d.review ? html`<div class="dline"><b>spec reviewer:</b> ${d.review}</div>` : null}
     ${d.note ? html`<div class="dline"><b>${d.decided_by ? d.decided_by + "'s note" : "your note"}:</b> ${d.note}</div>` : null}
