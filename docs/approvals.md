@@ -29,6 +29,7 @@ of a new project:
 | Key | What it covers | Default |
 |---|---|---|
 | `spec_review` | who approves a spec: you (`ask`), or a reviewer agent that reads it first (`auto`, see below) | `ask` |
+| `spec_review_rounds` | with `spec_review: auto`, how many times the reviewer may look at a spec (1 to 5) before it asks you | `2` |
 | `after_spec_approval` | start building as soon as you approve a spec | `auto` |
 | `auto_fix` | let the builder edit and check code locally | `ask` |
 | `push` | push a branch to your fork | `ask` |
@@ -56,7 +57,7 @@ rules and the cloned repositories (it can only read). Then:
   (`after_spec_approval` still applies).
 - **It is not satisfied**: its findings go back to the spec agent as the requested changes (the decision is recorded
   as declined by `spec-review`, which is not counted as one of your corrections when the factory learns from
-  declines). This happens up to twice. If the spec is still not good, it stays waiting for **you**, with the
+  declines). This happens up to `spec_review_rounds` times (2 unless you change it; 1 means it never sends a spec back: it approves, or asks you). If the spec is still not good, it stays waiting for **you**, with the
   reviewer's findings shown on the spec and on the approval card.
 - **It cannot decide** (the agent failed, timed out or gave no verdict): nothing is approved; the spec waits for you
   with the reason.

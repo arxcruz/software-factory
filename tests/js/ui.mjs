@@ -897,5 +897,20 @@ await t("a spec the reviewer is reading: no Approve or Decline, a note says why,
   assert.equal(cardsLib.needsAttention(job, list.map(d => ({...d, ticket: "T-1"}))), false, "not waiting for me while it is read");
 });
 
+await t("settings: the number of review rounds shows only while the spec reviewer is on, is a choice from 1 to 5 and is saved as such", async root => {
+  const withPolicy = policy => ({...SETTINGS, policy: {push: "ask", spec_review: "ask", spec_review_rounds: 2, new_task: "show", ...policy}});
+  let current = withPolicy({});
+  const {log} = await mountSettings(root, {table: {"/api/projects/demo/settings": body => body ? {data: {settings: current}} : {data: {settings: current}}}});
+  const field = label => root.querySelectorAll(".panel")[3].querySelectorAll("label").find(x => x.textContent === label);
+  const shown = label => { const l = field(label); return l && l.parentNode.attrs.hidden === undefined; };
+  assert.ok(shown("spec review")); assert.ok(!shown("spec review rounds"), "hidden while the reviewer is off");
+  await pick(field("spec review").parentNode.querySelector("select"), "auto"); await settle();
+  assert.ok(shown("spec review rounds")); assert.deepEqual(field("spec review rounds").parentNode.querySelectorAll("option").map(o => o.textContent), ["1", "2", "3", "4", "5"]);
+  assert.equal(field("spec review rounds").parentNode.querySelector("select").value, "2", "a number in the file is the selected choice");
+  await pick(field("spec review rounds").parentNode.querySelector("select"), "4"); root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  const sent = log.filter(([u, b]) => u === "/api/projects/demo/settings" && b).pop()[1];
+  assert.equal(sent.policy.spec_review, "auto"); assert.equal(sent.policy.spec_review_rounds, "4");
+});
+
 console.log(failures ? failures + " failed" : "all passed");
 process.exit(failures ? 1 : 0);

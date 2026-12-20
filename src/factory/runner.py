@@ -645,7 +645,6 @@ def spec_decision(job):
                  and d.get("ticket") == job.name), None)
 
 
-SPEC_REVIEW_ROUNDS = 2
 SPEC_REVIEWER = "spec-review"
 
 
@@ -686,14 +685,23 @@ def review_spec(cfg, job, requested, decision):
     return approved, findings, summary
 
 
+def spec_review_rounds(cfg):
+    """How many times the reviewer may look at a spec before the owner decides (policy.spec_review_rounds, 1 to 5)."""
+    try:
+        return min(5, max(1, int((cfg.get("policy") or {}).get("spec_review_rounds", 2))))
+    except (TypeError, ValueError):
+        return 2
+
+
 def write_and_review(cfg, job, requested, feedback=""):
     """Write (or revise) the spec; with policy.spec_review = auto the reviewer then approves it for the owner or
-    sends it back, up to SPEC_REVIEW_ROUNDS times, after which the owner decides with its findings on the card.
+    sends it back, up to policy.spec_review_rounds times, after which the owner decides with its findings on the card.
     Returns True when the reviewer approved."""
     write_spec(cfg, job, requested, feedback)
     if (cfg.get("policy") or {}).get("spec_review", "ask") != "auto":
         return False
-    for round_ in range(1, SPEC_REVIEW_ROUNDS + 1):
+    rounds = spec_review_rounds(cfg)
+    for round_ in range(1, rounds + 1):
         decision = spec_decision(job) or {}
         if decision.get("status") != "pending":      # questions were asked instead of a spec
             return False
@@ -711,7 +719,7 @@ def write_and_review(cfg, job, requested, feedback=""):
             dash("note", job.name, "the spec reviewer approved the spec: building")
             return True
         text = "\n".join(f"- {f}" for f in findings)
-        if round_ == SPEC_REVIEW_ROUNDS:
+        if round_ == rounds:
             board.attach(decision["id"], "review", f"The spec reviewer is not satisfied after {round_} rounds:\n{text}")
             dash("note", job.name, "the spec reviewer is still not satisfied: the spec waits for you, with its findings")
             return False

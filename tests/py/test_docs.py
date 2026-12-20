@@ -53,8 +53,8 @@ def test_the_policy_table_matches_the_defaults():
     import re
     from factory.core.project_config import POLICY
     text = (Path(__file__).resolve().parents[2] / "docs" / "approvals.md").read_text()
-    rows = dict(re.findall(r"^\| `(\w+)` \|.*\| `(auto|ask|never)` \|$", text, flags=re.M))
-    assert rows == POLICY
+    rows = dict(re.findall(r"^\| `(\w+)` \|.*\| `(auto|ask|never|\d+)` \|$", text, flags=re.M))
+    assert rows == {k: str(v) for k, v in POLICY.items()}
 
 
 def test_the_config_reference_example_is_a_valid_config_and_every_key_is_explained():
