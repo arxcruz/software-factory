@@ -194,3 +194,37 @@ def test_happy_the_board_and_the_hub_show_it_as_reviewing_not_pending(sandbox, r
     assert hub._waiting(sandbox.root) == 0
     run.board.set_reviewing(did, False)
     assert [d["status"] for d in server.load_decisions()] == ["pending"] and hub._waiting(sandbox.root) == 1
+
+
+# ---- how many rounds ------------------------------------------------------------------------
+
+@pytest.mark.parametrize("policy,expect", [({}, 2), ({"spec_review_rounds": 3}, 3), ({"spec_review_rounds": "4"}, 4), ({"spec_review_rounds": 0}, 1),
+                                            ({"spec_review_rounds": 99}, 5), ({"spec_review_rounds": "x"}, 2), ({"spec_review_rounds": None}, 2)])
+def test_happy_the_rounds_come_from_the_policy_within_one_to_five(run, policy, expect):
+    assert run.runner.spec_review_rounds({"policy": policy}) == expect
+
+
+def test_happy_with_three_rounds_the_reviewer_looks_three_times_before_asking_the_owner(run, monkeypatch):
+    verdicts(monkeypatch, run, (False, ["a"], ""), (False, ["b"], ""), (False, ["c"], ""))
+    cfg = {"policy": {"spec_review": "auto", "spec_review_rounds": 3}, "repos": []}
+    assert run.runner.write_and_review(cfg, run.job, None) is False
+    states = [d["status"] for d in decisions(run)]
+    assert states == ["declined", "declined", "pending"] and len(run.specs) == 3
+    assert "after 3 rounds" in decisions(run)[-1]["review"]
+
+
+def test_happy_with_one_round_a_no_goes_straight_to_the_owner(run, monkeypatch):
+    verdicts(monkeypatch, run, (False, ["a"], ""))
+    cfg = {"policy": {"spec_review": "auto", "spec_review_rounds": 1}, "repos": []}
+    assert run.runner.write_and_review(cfg, run.job, None) is False
+    assert [d["status"] for d in decisions(run)] == ["pending"] and len(run.specs) == 1
+
+
+@pytest.mark.parametrize("value,good", [(1, True), (5, True), ("3", True), (0, False), (6, False), ("many", False), (True, False), (2.5, False), (2.0, True)])
+def test_happy_only_whole_numbers_from_one_to_five_are_accepted(value, good):
+    from factory.core import project_config
+    problems = []
+    policy = project_config._policy(problems, {"policy": {"spec_review_rounds": value}})
+    assert (not problems) == good
+    if good:
+        assert policy["spec_review_rounds"] == int(value) and isinstance(policy["spec_review_rounds"], int)

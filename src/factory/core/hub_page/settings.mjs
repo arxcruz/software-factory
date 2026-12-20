@@ -1,9 +1,10 @@
 // What the settings dialog knows, without any markup: the values it starts with, which fields apply, and
 // what a save sends. Plain functions, so they are tested without a browser.
 
-export const POLICY_CHOICES = {new_task: ["show", "start"], log_download: ["auto", "never"], spec_review: ["ask", "auto"]};
+export const POLICY_CHOICES = {new_task: ["show", "start"], log_download: ["auto", "never"], spec_review: ["ask", "auto"], spec_review_rounds: ["1", "2", "3", "4", "5"]};
 export const POLICY_HELP = {
   spec_review: "who approves a spec: you (ask), or a reviewer agent that reads it first and sends it back up to twice (auto)",
+  spec_review_rounds: "how many times the reviewer may send a spec back before it asks you (only when spec review is auto)",
   after_spec_approval: "start building as soon as you approve a spec",
   auto_fix: "let the builder edit and check code locally",
   push: "push a branch to your fork",
@@ -56,7 +57,7 @@ export function initialValues(data) {
     "scheduler.enabled": !!data.scheduler.enabled, "scheduler.interval_minutes": String(data.scheduler.interval_minutes),
     "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).join(", "),
     repos: repoRows(data.repos)};
-  for (const [k, v] of Object.entries(data.policy)) values["policy." + k] = v;
+  for (const [k, v] of Object.entries(data.policy)) values["policy." + k] = typeof v === "number" ? String(v) : v;
   return values;
 }
 
