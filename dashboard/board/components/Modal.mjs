@@ -6,9 +6,11 @@ import {Decisions} from "/board/components/Decisions.mjs";
 import {Spec} from "/board/components/Spec.mjs";
 import {Output} from "/board/components/Output.mjs";
 import {Rca} from "/board/components/Rca.mjs";
+import {Lessons} from "/board/components/Lessons.mjs";
+import {Agents} from "/board/components/Agents.mjs";
 
 // the views that are components: legacy.js asks for one by name; the others still fill #modal-body themselves
-export const VIEWS = {decisions: Decisions, spec: Spec, output: Output, rca: Rca};
+export const VIEWS = {decisions: Decisions, spec: Spec, output: Output, rca: Rca, lessons: Lessons, agents: Agents};
 
 const KEY = "factory.modal";
 

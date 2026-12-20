@@ -21,6 +21,8 @@ const {Decisions, decisions, loadDecisions, kindOf} = await import("/board/compo
 const {Spec, specView} = await import("/board/components/Spec.mjs");
 const {Output, outputView, loadOutput, kindOfAsk} = await import("/board/components/Output.mjs");
 const {Rca, RcaStatus, rcaView} = await import("/board/components/Rca.mjs");
+const {Lessons, lessonsView, loadLessons, runLine, signalTone, statusTone} = await import("/board/components/Lessons.mjs");
+const {Agents, agentsView, loadAgents, runTone} = await import("/board/components/Agents.mjs");
 const {Header, header, refreshText, refreshSummary} = await import("/board/components/Header.mjs");
 
 let failures = 0;
@@ -723,6 +725,93 @@ test_header: {
     assert.deepEqual(opened, ["chat .project", "agents", "rca", "check", "lessons"]);
   });
 }
+
+const LES = () => ({ttl_days: 90, curator: "claude", incidents: 3, new_incidents: 2, analyzing: false, last_run: null,
+  pack: {configured: true, usable: true, writable: true, root: "/p", commit: "abc", uncommitted: true},
+  proposals: [
+    {id: "L1", status: "pending", kind: "prompt", agent: "fixer", scope: "all", rule: "Quote the ticket", why: "it forgot", incidents: ["i1", "i2"]},
+    {id: "L2", status: "pending", kind: "guard", agent: "spec", scope: "all", rule: "needs a hook", incidents: []},
+    {id: "L3", status: "approved", kind: "prompt", agent: "fixer", scope: "all", rule: "Be brief", decided_at: "2026-01-02T03:04:05Z", since: 1, before: 4, days_left: 30, expired: false, not_helping: false},
+    {id: "L4", status: "rejected", kind: "prompt", agent: "spec", scope: "all", rule: "No", decided_at: "2026-01-03T00:00:00Z"}],
+  incident_list: [{agent: "fixer", signal: "declined", ticket: "T-1", ts: "2026-01-01T00:00:00Z", evidence: "he said no"}, {agent: "spec", signal: "step-failed", ticket: "T-2", ts: "2026-01-02T00:00:00Z", evidence: ""}]});
+await t("lessons: the pack, the curator, the inbox with guards read-only, active and decided, incidents with filters", async root => {
+  lessonsView.set({d: LES()}); render(html`<${Lessons} />`, root); await settle();
+  assert.match(root.querySelector("#les-list").textContent, /pack \/p · commit: abc/); assert.match(root.textContent, /3 incidents recorded, 2 not read yet · curator: claude/);
+  assert.ok(button(root, "analyze now") && !button(root, "analyze now").disabled); assert.ok(button(root, "commit pack changes"));
+  assert.match(root.textContent, /Inbox \(2\)/); const tas = root.querySelectorAll("textarea"); assert.equal(tas.length, 2); assert.equal(tas[0].value, "Quote the ticket"); assert.ok(tas[1].readOnly);
+  assert.equal(root.querySelectorAll("button").filter(b => b.textContent === "Approve").length, 1, "a guard has no Approve");
+  assert.match(root.textContent, /Active \(1\)/); assert.match(root.textContent, /came back 1 time since, 4 in the same time before · review in 30 days/); assert.match(root.textContent, /Decided \(1\)/);
+  assert.match(root.querySelector("#les-inc summary").textContent, /2 of the last 2 \(3 recorded\)/);
+  const sels = root.querySelectorAll("#les-inc select"); await pick(sels[0], "fixer"); await settle();
+  assert.match(root.querySelector("#les-inc summary").textContent, /1 of the last 2/); assert.match(root.querySelector("#les-inc").textContent, /he said no/);
+  assert.equal(signalTone("declined"), "crit"); assert.equal(signalTone("odd"), "warn"); assert.equal(statusTone("filed"), "blue");
+});
+await t("lessons: a read-only or missing pack says so; approving needs a writable pack", async root => {
+  const d = LES(); d.pack = {configured: false}; lessonsView.set({d}); render(html`<${Lessons} />`, root); await settle();
+  assert.match(root.textContent, /no pack/); assert.match(root.textContent, /bin\/pack\.sh init <dir>/);
+  d.pack = {configured: true, usable: false}; lessonsView.set({d: {...d}}); await settle(); assert.match(root.textContent, /pack not usable/);
+  d.pack = {configured: true, usable: true, writable: false, uncommitted: false}; lessonsView.set({d: {...d}}); await settle();
+  assert.match(root.textContent, /read-only pack/); assert.ok(button(root, "Approve").disabled); assert.equal(button(root, "commit pack changes"), undefined);
+});
+await t("lessons: what the curator did last", async () => {
+  const d = LES(); assert.equal(runLine({...d, new_incidents: 2}, false), "not run yet"); assert.match(runLine({...d, new_incidents: 0}, false), /nothing to read/);
+  assert.match(runLine(d, true), /reading the incidents/);
+  assert.match(runLine({...d, last_run: {status: "ok", ts: "2026-01-02T03:04:05Z", read: 5, added: 0, left: 2}}, false), /2026-01-02 03:04 UTC: read 5 incidents, proposed 0 lessons \(it found no pattern.*2 more incidents/);
+  assert.match(runLine({...d, last_run: {status: "ok", ts: "2026-01-02T03:04:05Z", read: 1, added: 1}}, false), /proposed 1 lesson$/);
+  assert.match(runLine({...d, last_run: {status: "failed", ts: "2026-01-02T03:04:05Z", error: "boom"}}, false), /failed: boom/);
+  assert.match(runLine({...d, last_run: {status: "none"}}, false), /no new incidents/); assert.match(runLine({...d, last_run: {status: "started"}}, false), /did not finish/);
+});
+await t("lessons: typing a rule survives a redraw and is what Approve sends; the toast says where it went; reject, issue, keep, revoke", async root => {
+  lessonsView.set({d: LES()}); render(html`<${Lessons} />`, root); await settle();
+  const calls = [], later = []; window.viewLessons = () => later.push("again"); window.refresh = () => later.push("refresh");
+  globalThis.fetch = async (url, init) => { calls.push([url, init.body]); return {ok: true, json: async () => ({file: "a.md", committed: true, issue: "http://x/1"})}; };
+  await type(root.querySelector("textarea"), "Quote the ticket, always"); lessonsView.set({d: LES()}); await settle();
+  assert.equal(root.querySelector("textarea").value, "Quote the ticket, always", "a redraw keeps the typing");
+  await click(button(root, "Approve")); await settle();
+  assert.deepEqual(calls.splice(0), [["/api/lessons/L1/approve", '{"rule":"Quote the ticket, always"}']]); assert.deepEqual(later, ["again", "refresh"]);
+  assert.ok(toasts.get().list.some(x => /L1 approved: written to a\.md and committed/.test(x.text)));
+  await click(button(root, "Reject")); await click(button(root, "File as issue")); await click(button(root, "Keep")); await click(button(root, "Revoke")); await settle();
+  assert.deepEqual(calls.map(c => c[0]), ["/api/lessons/L1/reject", "/api/lessons/L1/issue", "/api/lessons/L3/renew", "/api/lessons/L3/revoke"]);
+  globalThis.fetch = async () => ({ok: false, text: async () => "\"not yours\""}); await click(button(root, "Reject")); await settle();
+  assert.ok(toasts.get().list.some(x => x.text === "L1: not yours"));
+});
+await t("lessons: analyze and commit, and the window follows a running curator", async root => {
+  const d = LES(); d.analyzing = true; lessonsView.set({d}); render(html`<${Lessons} />`, root); await settle();
+  assert.ok(button(root, "analyzing…").disabled); assert.match(root.textContent, /the curator is reading/);
+  lessonsView.set({d: LES()}); await settle(); const calls = [];
+  globalThis.fetch = async (url, init) => { calls.push([url, init.method]); return {ok: true}; }; window.viewLessons = () => calls.push("again");
+  await click(button(root, "analyze now")); await click(button(root, "commit pack changes")); await settle();
+  assert.deepEqual(calls.splice(0), [["/api/lessons/analyze", "POST"], "again", ["/api/lessons/commit", "POST"], "again"]);
+  globalThis.fetch = async () => ({ok: false, text: async () => "no curator"}); await click(button(root, "analyze now")); await settle();
+  assert.ok(toasts.get().list.some(x => x.text === "no curator"));
+});
+await t("lessons: loading puts the answer in the view; a refusal is shown", async () => {
+  globalThis.fetch = async () => ({ok: true, json: async () => LES()}); lessonsView.set({d: null}); assert.equal(await loadLessons(), true); assert.equal(lessonsView.get().d.curator, "claude");
+  globalThis.fetch = async () => ({ok: false, text: async () => ""}); assert.equal(await loadLessons(), false); assert.ok(toasts.get().list.some(x => x.text === "no lessons"));
+});
+const AG = () => ({pack: true, tickets: ["T-1", "T-2"], problems: {"x.md": "bad front matter"},
+  agents: [{name: "rca", source: "builtin", replaced: false, enabled: true, runs: true, description: "finds causes", hook: "on-fail", permissions: "read", output: "report", inputs: ["log"], runnable: true},
+           {name: "ext", source: "pack", replaced: true, enabled: false, runs: false, description: "from the pack", hook: "none", permissions: "read", output: "note", inputs: [], runnable: false}],
+  recent: [{agent: "rca", ticket: "T-1", hook: "manual", status: "failed", error: "e".repeat(200), started: "2026-01-02T03:04:05Z"}, {agent: "rca", ticket: "T-2", hook: "manual", status: "done", queued: "2026-01-01T00:00:00Z"}]});
+await t("agents: each agent with its pills, problems and recent runs; only a runnable one has the button", async root => {
+  agentsView.set({d: AG()}); render(html`<${Agents} />`, root); await settle();
+  assert.match(root.textContent, /a pack is in use/); const asks = root.querySelectorAll(".ask"); assert.equal(asks.length, 2);
+  assert.match(asks[0].textContent, /rca builtin enabled/); assert.match(asks[0].textContent, /inputs: log/); assert.ok(asks[0].querySelector("select"));
+  assert.match(asks[1].textContent, /ext pack prompt hook does not run yet/); assert.equal(asks[1].querySelector("select"), null);
+  assert.match(root.textContent, /x\.md bad front matter/); assert.match(root.textContent, /2026-01-02 03:04 rca on T-1 · manual failed e{160}/); assert.doesNotMatch(root.textContent, /e{161}/, "an error is cut at 160");
+  assert.equal(runTone("done"), "ok"); assert.equal(runTone("failed"), "crit"); assert.equal(runTone("queued"), "muted");
+  const d = AG(); d.pack = false; d.problems = {}; d.recent = []; agentsView.set({d}); await settle(); assert.match(root.textContent, /no pack: built-in agents only/); assert.doesNotMatch(root.textContent, /Problems|Recent runs/);
+});
+await t("agents: run on the chosen job (the first by default); a refusal is shown; loading", async root => {
+  agentsView.set({d: AG()}); render(html`<${Agents} />`, root); await settle();
+  const calls = []; window.viewAgents = () => calls.push("again"); globalThis.fetch = async (url, init) => { calls.push([url, init.body]); return {ok: true}; };
+  await click(button(root, "Run on this job")); assert.deepEqual(calls.splice(0), [["/api/agents/rca/run", '{"ticket":"T-1"}']]);
+  await pick(root.querySelector("#ag-t-rca"), "T-2"); await click(button(root, "Run on this job")); assert.deepEqual(calls.splice(0), [["/api/agents/rca/run", '{"ticket":"T-2"}']]);
+  assert.ok(toasts.get().list.some(x => x.text === "rca started on T-2"));
+  globalThis.fetch = async () => ({ok: false, text: async () => ""}); await click(button(root, "Run on this job")); await settle(); assert.ok(toasts.get().list.some(x => x.text === "could not start"));
+  globalThis.fetch = async () => ({ok: true, json: async () => AG()}); agentsView.set({d: null}); assert.equal(await loadAgents(), true); assert.equal(agentsView.get().d.agents.length, 2);
+  globalThis.fetch = async () => ({ok: false, text: async () => ""}); assert.equal(await loadAgents(), false); assert.ok(toasts.get().list.some(x => x.text === "no agents"));
+});
 
 console.log(failures ? failures + " failed" : "all passed");
 process.exit(failures ? 1 : 0);
