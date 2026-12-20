@@ -1,39 +1,19 @@
-const COLS = JSON.parse(document.getElementById("boot").textContent);   // [key, title, phase] of each column, from the server
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
-  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-
-// Every button shows it was pressed: it turns busy (spinner, disabled) until the
-// requests it started have finished, so a click is never silent.
-(() => {
-  if (typeof window === "undefined" || typeof document === "undefined" || !window.fetch) return;  // not a browser (tests)
-  const native = window.fetch.bind(window);
-  let press = null;
-  const release = p => { p.btn.disabled = false; p.btn.classList.remove("busy"); };
-  document.addEventListener("click", e => {
-    const b = e.target.closest ? e.target.closest("button") : null;
-    if (!b || b.disabled) return;
-    press = {btn: b, t: Date.now(), n: 0, timer: null};
-    const p = press;
-    b.classList.add("busy");
-    p.timer = setTimeout(() => { if (!p.n) release(p); }, 700);
-  }, true);
-  window.fetch = (...args) => {
-    const req = native(...args);
-    const p = press;
-    if (!p || Date.now() - p.t > 5000 || !p.btn.isConnected) return req;
-    p.n++; p.btn.disabled = true; p.btn.classList.add("busy"); clearTimeout(p.timer);
-    const done = () => { if (--p.n === 0) p.timer = setTimeout(() => release(p), 350); };
-    req.then(done, done);
-    return req;
-  };
-})();
+// The board's actions and its poll: what the buttons do, and the loop that keeps the page current.
+// (It was legacy.js, a classic script of globals; the views it drew are components now.)
 // toasts and the notifications live in the components (main.mjs)
-const {flash, showError, notify, askNotifications} = window.board;
-// jsq: escape for single-quoted JS string literals in onclick attributes
-// (esc's HTML entities decode back to raw quotes before JS parses them).
-// Used for external data like Zuul job names.
-const jsq = s => String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-
+import {flash, showError, notify, askNotifications} from "/ui/components/Toasts.mjs";
+import {confirmModal} from "/ui/components/Confirm.mjs";
+import {show} from "/board/components/Modal.mjs";
+import {header} from "/board/components/Header.mjs";
+import {boardState} from "/board/components/Board.mjs";
+import {loadDecisions} from "/board/components/Decisions.mjs";
+import {specView} from "/board/components/Spec.mjs";
+import {loadOutput, outputView} from "/board/components/Output.mjs";
+import {rcaView} from "/board/components/Rca.mjs";
+import {loadLessons} from "/board/components/Lessons.mjs";
+import {loadAgents} from "/board/components/Agents.mjs";
+import {questionsView} from "/board/components/Questions.mjs";
+let COLS = [];   // [key, title, phase] of each column, from the server
 let JOBS_BY_TICKET = {};
 let DECISIONS = [];
 let TODO_RULE = "";
@@ -45,96 +25,23 @@ function decisionsFor(ticket) {
 }
 
 let TASK_URL = "";
-const jiraUrl = t => TASK_URL ? TASK_URL.replace("{id}", encodeURIComponent(t))
+export const jiraUrl = t => TASK_URL ? TASK_URL.replace("{id}", encodeURIComponent(t))
   .replace("{n}", encodeURIComponent(String(t).replace(/^issue-/, ""))) : "#";
 
-function modalHtml(j) {
-  let out = "";
-  (j.questions || []).forEach((q, i) => {
-    out += `<div class="q"><div class="qt">${i + 1}. ${esc(q.question)}</div>` +
-      (q.why ? `<div class="qw">${esc(q.why)}</div>` : "") +
-      (q.options?.length ? `<div class="qw">options: ${esc(q.options.join(" / "))}</div>` : "") +
-      `<textarea data-qid="${esc(q.id ?? i)}" placeholder="your answer"></textarea></div>`;
-  });
-  out += `<button onclick="saveAnswers('${esc(j.ticket)}')">Save answers &amp; resume</button>` +
-    `<div class="msg" id="msg-${esc(j.ticket)}"></div>`;
-  return out;
-}
-
 // The window's frame (title, text size, width, close) is the Modal component; views fill #modal-body.
-function setModalTitle(ticket, suffix) {
+export function setModalTitle(ticket, suffix) {
   const url = ticket && ticket !== ".project" ? jiraUrl(ticket) : "#";
-  window.board.modal({ticket: ticket || "", suffix: suffix || "", url: url !== "#" ? url : ""});
+  show({ticket: ticket || "", suffix: suffix || "", url: url !== "#" ? url : ""});
 }
-function showModal(view) { window.board.modal({open: true, view: view || null}); }
+function showModal(view) { show({open: true, view: view || null}); }
 
 function openModal(j) {
   OUTPUT_OPEN = null;
+  questionsView.set({job: j});
   setModalTitle(j.ticket);
-  document.getElementById("modal-body").innerHTML = modalHtml(j);
-  showModal();
+  showModal("questions");
 }
-function closeModal() { window.board.modal({open: false, view: null}); OUTPUT_OPEN = null; DEC_OPEN = null; LESSONS_OPEN = false; AGENTS_OPEN = false; }
-
-function detailHtml(j) {
-  const s = j.state || {};
-  let out = "";
-  for (const r of (s.repos || [])) {
-    out += `<div class="dline"><b>${esc(r.name)}</b> <span class="pill muted">${esc(r.status || "")}</span></div>`;
-    const url = r.mr?.web_url || r.mr?.url;
-    if (url) out += `<div class="dline"><a href="${esc(url)}" target="_blank" rel="noopener">MR</a> ${esc(r.mr.state || "")} ` +
-      `<button class="rca-btn" onclick="event.stopPropagation(); follow('${jsq(j.ticket)}', '${jsq(r.name)}', false)">stop following</button></div>`;
-    for (const z of (r.zuul || [])) {
-      out += `<div class="dline">CI ${esc(z.pipeline)}: ` +
-        `<span class="pill ${z.result === "success" ? "ok" : "crit"}">${z.result === "success" ? "SUCCESS" : "FAILURE"}</span>` +
-        (z.buildset_url ? ` <a href="${esc(z.buildset_url)}" target="_blank" rel="noopener">buildset</a>` : "") + `</div>`;
-      for (const f of (z.failed_jobs || []))
-        out += `<div class="dline">FAILED: <a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.job)}</a>` +
-          ` <button class="rca-btn" onclick="event.stopPropagation(); requestRca('${jsq(j.ticket)}', '${jsq(f.job)}')">RCA</button></div>`;
-    }
-  }
-  for (const r of (s.replaced || []).filter(r => r.dropped_by === "owner")) {
-    const url = r.mr?.web_url || r.mr?.url;
-    out += `<div class="dline" style="color:var(--muted)">not followed: ${esc(r.name)} ` +
-      (url ? `<a href="${esc(url)}" target="_blank" rel="noopener">MR</a> ` : "") +
-      `<button class="rca-btn" onclick="event.stopPropagation(); follow('${jsq(j.ticket)}', '${jsq(r.name)}', true)">follow again</button></div>`;
-  }
-  // RCA report — view it, or delete the downloaded logs.
-  const rcaReports = (j.rca || []).filter(r => r.has_report);
-  if (j.rca?.length) {
-    out += `<div class="dline" style="margin-top:6px"><b>rca</b> ${j.rca.map(r =>
-      esc(r.build_id) + (r.has_report ? " ✓" : " (logs only)")).join(", ")}</div>`;
-    if (rcaReports.length)
-      out += `<button onclick="event.stopPropagation(); viewRca('${jsq(j.ticket)}')">view RCA report</button> `;
-    out += `<button onclick="event.stopPropagation(); cleanRca('${jsq(j.ticket)}')">delete logs</button>`;
-  }
-  // read (and, at spec phase, approve) the spec from the page.
-  if (j.has_spec)
-    out += `<button onclick="event.stopPropagation(); viewSpec('${jsq(j.ticket)}')">view spec</button> `;
-  const last = (s.history || []).slice(-1)[0];
-  if (last?.note) out += `<div class="dline" style="color:var(--muted)">${esc(last.note)}</div>`;
-  if (j.events?.length) {
-    // render only the newest event — full histories made
-    // expanded cards unusably tall. Full log stays in events.jsonl/API.
-    const ev = j.events[j.events.length - 1];
-    out += `<div class="dline" style="margin-top:6px"><b>activity</b></div>` +
-      `<div class="ev"><span class="ts">${esc(ev.ts || "")}</span> ${esc(ev.text || "")}</div>`;
-  }
-  const dec = decisionsFor(j.ticket);
-  if (dec.length) {
-    const pend = dec.filter(d => d.status === "pending").length;
-    out += `<div class="dline" style="margin-top:6px"><button onclick="event.stopPropagation(); viewDecisions('${jsq(j.ticket)}')">` +
-      `see decisions (${dec.length})</button>` +
-      (pend ? ` <span class="pill warn">${pend} waiting for you</span>` : "") + `</div>`;
-  }
-  if (j.findings || j.reviews?.length)
-    out += `<div class="dline" style="color:var(--muted)">${j.findings ? "findings.md " : ""}${j.reviews?.join(" ") || ""}</div>`;
-  if (s.phase === "needs-refinement" && j.questions?.length) {
-    out += `<button onclick="event.stopPropagation(); openModal(JOBS_BY_TICKET['${esc(j.ticket)}'])">` +
-      `Answer ${j.questions.length} refinement questions</button>`;
-  }
-  return out;
-}
+function closeModal() { show({open: false, view: null}); OUTPUT_OPEN = null; DEC_OPEN = null; LESSONS_OPEN = false; AGENTS_OPEN = false; }
 
 // The decision history of a job in the modal: one collapsible entry per
 // request, with what it did (details, report, diff).
@@ -143,7 +50,7 @@ let AGENTS_OPEN = false, LESSONS_PENDING = 0, LESSONS_OPEN = false;
 // The decisions window: the list is loaded here, drawn by components/Decisions.mjs
 async function viewDecisions(ticket, update) {
   if (update && DEC_OPEN !== ticket) return;
-  if (!await window.board.loadDecisions(ticket) || update) return;
+  if (!await loadDecisions(ticket) || update) return;
   OUTPUT_OPEN = null; DEC_OPEN = ticket;
   setModalTitle(ticket, " — decisions");
   showModal("decisions");
@@ -152,7 +59,7 @@ async function viewDecisions(ticket, update) {
 // The Lessons window: what the curator proposes to teach the agents (drawn by components/Lessons.mjs)
 async function viewLessons(update) {
   if (update && !LESSONS_OPEN) return;
-  if (!await window.board.loadLessons()) return;
+  if (!await loadLessons()) return;
   if (update && !LESSONS_OPEN) return;
   if (!update) {
     OUTPUT_OPEN = null; DEC_OPEN = null; AGENTS_OPEN = false; LESSONS_OPEN = true;
@@ -163,7 +70,7 @@ async function viewLessons(update) {
 // The Agents window: the engine's own agents and the ones a pack adds (drawn by components/Agents.mjs)
 async function viewAgents(update) {
   if (update && !AGENTS_OPEN) return;
-  if (!await window.board.loadAgents()) return;
+  if (!await loadAgents()) return;
   if (update && !AGENTS_OPEN) return;
   if (!update) {
     OUTPUT_OPEN = null; DEC_OPEN = null; LESSONS_OPEN = false; AGENTS_OPEN = true;
@@ -195,7 +102,7 @@ async function viewSpec(ticket) {
   if (!r.ok) { showError((await r.text()) || "no spec"); return; }
   const d = await r.json();
   const pend = decisionsFor(ticket).find(x => x.action === "spec:approve" && x.status === "pending");
-  window.board.spec({ticket, text: d.spec, pending: JOBS_BY_TICKET[ticket]?.state?.phase === "spec" && pend ? pend.id : 0});
+  specView.set({ticket, text: d.spec, pending: JOBS_BY_TICKET[ticket]?.state?.phase === "spec" && pend ? pend.id : 0});
   setModalTitle(ticket, " — spec");
   showModal("spec");
 }
@@ -203,7 +110,7 @@ async function viewSpec(ticket) {
 // A job's window: its reports, the conversation, what waits for you (drawn by components/Output.mjs)
 async function viewOutput(ticket, update) {
   if (update && OUTPUT_OPEN !== ticket) return;
-  if (!await window.board.loadOutput(ticket)) return;
+  if (!await loadOutput(ticket)) return;
   if (update && OUTPUT_OPEN !== ticket) return;   // closed while loading
   if (!update) {
     setModalTitle(ticket, ticket === ".project" ? "project chat" : "");
@@ -215,7 +122,7 @@ async function viewOutput(ticket, update) {
 // Open the newest fix report (its diff) of a ticket and scroll to it.
 async function readDiff(ticket) {
   if (OUTPUT_OPEN !== ticket) await viewOutput(ticket);
-  window.board.output({diff: Date.now()});
+  outputView.set({diff: Date.now()});
 }
 
 async function startTodo(ticket) {
@@ -276,7 +183,7 @@ async function viewRca(ticket) {
   const r = await fetch("/api/rca/" + ticket);
   if (!r.ok) { showError((await r.text()) || "no report"); return; }
   const d = await r.json();
-  window.board.rca({mode: "report", report: d.report});
+  rcaView.set({mode: "report", report: d.report});
   setModalTitle(ticket, " — RCA");
   showModal("rca");
 }
@@ -285,7 +192,7 @@ async function viewRca(ticket) {
 async function viewBuildRcas() {
   OUTPUT_OPEN = null; DEC_OPEN = null; LESSONS_OPEN = false; AGENTS_OPEN = false;
   const r = await fetch("/api/build-rcas");
-  window.board.rca({mode: "builds", d: r.ok ? await r.json() : {builds: [], status: {}}});
+  rcaView.set({mode: "builds", d: r.ok ? await r.json() : {builds: [], status: {}}});
   setModalTitle(".project", "RCA of a build");
   showModal("rca");
 }
@@ -293,7 +200,7 @@ async function viewBuildRca(id) {
   const r = await fetch("/api/build-rcas?id=" + encodeURIComponent(id));
   if (!r.ok) { flash((await r.text()) || "no report", true); return; }
   const d = await r.json();
-  window.board.rca({mode: "build", report: d.report, id});
+  rcaView.set({mode: "build", report: d.report, id});
   setModalTitle(".project", " RCA — " + id);
   showModal("rca");
 }
@@ -322,35 +229,15 @@ async function requestCheckAll() {
 // the columns and cards are components (board/components/Board.mjs): hand them what the poll brought
 function render(jobs) {
   JOBS_BY_TICKET = Object.fromEntries(jobs.map(j => [j.ticket, j]));
-  window.board.state({cols: COLS, jobs, todos: TODO_TICKETS, backlog: BACKLOG, backlogEnabled: BACKLOG_ON, decisions: DECISIONS, taskUrl: TASK_URL, todoRule: TODO_RULE});
+  boardState.set({cols: COLS, jobs, todos: TODO_TICKETS, backlog: BACKLOG, backlogEnabled: BACKLOG_ON, decisions: DECISIONS, taskUrl: TASK_URL, todoRule: TODO_RULE});
 }
-
-async function saveAnswers(ticket) {
-  const answers = {};
-  document.querySelectorAll(`#modal textarea[data-qid]`).forEach(t => {
-    answers[t.dataset.qid] = t.value;
-  });
-  const msg = document.getElementById("msg-" + ticket);
-  msg.className = "msg";
-  msg.textContent = "saving…";
-  const r = await fetch("/api/answers/" + ticket, {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({answers})
-  });
-  if (r.ok) { msg.textContent = "saved — job resumed"; closeModal(); refresh(); }
-  else {
-    msg.className = "msg err";
-    msg.textContent = await r.text();
-  }
-}
-
 
 // Progress: what a running job is doing, for how long, and a notice when it ends.
 let RUNNING = new Set(), lastPoll = 0, OUTPUT_OPEN = null;
 
 const lastStep = j => (j.events || []).slice(-1)[0] || {};
 // Jobs that were running at the last poll and are not any more.
-function finishedNotices(before, jobs, decisions) {
+export function finishedNotices(before, jobs, decisions) {
   const quiet = j => (lastStep(j).text || "").startsWith("check: nothing new");
   return jobs.filter(j => before.has(j.ticket) && !j.running && !quiet(j)).map(j => {
     const waiting = decisions.some(d => d.ticket === j.ticket && d.status === "pending");
@@ -376,7 +263,7 @@ async function refresh() {
   BACKLOG_ON = !!data.backlog_enabled;
   TASK_URL = data.task_url || "";
   TODO_RULE = data.todo_rule || "";
-  window.board.header({refresh: data.refresh || {}, lessonsPending: LESSONS_PENDING, profiles: data.profiles || {allowed: []}});
+  header.set({refresh: data.refresh || {}, lessonsPending: LESSONS_PENDING, profiles: data.profiles || {allowed: []}});
   finishedNotices(RUNNING, data.jobs, DECISIONS).forEach(notify);
   RUNNING = new Set(data.jobs.filter(j => j.running).map(j => j.ticket));
   document.title = (RUNNING.size ? `(${RUNNING.size} running) ` : "") + "software-factory board";
@@ -385,5 +272,12 @@ async function refresh() {
   if (OUTPUT_OPEN) viewOutput(OUTPUT_OPEN, true);
 }
 
-refresh();
-setInterval(tick, 1000);
+// the page calls this once, after the components are mounted
+export function start() {
+  COLS = JSON.parse(document.getElementById("boot").textContent);
+  refresh();
+  setInterval(tick, 1000);
+}
+// what the components call by name (window.*), and what the tests replace
+export const actions = {decide, refresh, closeModal, openModal, viewDecisions, viewSpec, viewOutput, readDiff, viewLessons, viewAgents,
+  viewRca, viewBuildRcas, viewBuildRca, cleanRca, requestRca, requestCheck, requestCheckAll, startTodo, researchTask, startWork, setProfile, follow};

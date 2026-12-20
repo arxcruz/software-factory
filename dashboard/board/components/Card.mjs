@@ -1,5 +1,5 @@
 // A card on the board: a job (with a detail that opens on a click) or a waiting task that has no job yet.
-// The detail is still built by legacy.js (`window.detailHtml`) until its views move to components.
+// The open detail is passed in (components/Detail.mjs).
 import {html, useState, useEffect} from "/ui/lib.mjs";
 import {phaseClass, assigneeOf, taskLink, elapsed, lastStep, canWork, badgesOf, needsAttention, dimmed} from "/board/cards.mjs";
 
@@ -24,7 +24,7 @@ function Progress({job}) {
   return html`<div class="progress"><span class="spin"></span><span>${step.text || "running"} <${Elapsed} since=${step.ts} /></span></div>`;
 }
 
-// run a legacy window function by name with the ticket, without opening the card
+// run a board action by name with the ticket, without opening the card
 const act = (name, ticket) => e => { e.stopPropagation(); window[name](ticket); };
 const Button = ({title, name, ticket, cls = "", children}) =>
   html`<button class=${"chk-btn " + cls} title=${title} onClick=${act(name, ticket)}>${children}</button>`;
@@ -47,7 +47,7 @@ export function Card({job, decisions, taskUrl, open, onToggle, detail, filter = 
     ${job.assigned === undefined ? "" : html`<${Assignee} name=${job.assignee} mine=${job.assigned} />`}
     ${job.running ? html`<${Progress} job=${job} />` : ""}
     <div class="badges">${badgesOf(job, decisions).map(b => html`<span class=${"badge" + (b.kind ? " " + b.kind : "")}>${b.text}</span>`)}</div>
-    <div class="detail" dangerouslySetInnerHTML=${{__html: detail ? detail(job) : ""}}></div>
+    <div class="detail">${detail ? detail(job) : ""}</div>
   </div>`;
 }
 

@@ -23,6 +23,9 @@ const {Output, outputView, loadOutput, kindOfAsk} = await import("/board/compone
 const {Rca, RcaStatus, rcaView} = await import("/board/components/Rca.mjs");
 const {Lessons, lessonsView, loadLessons, runLine, signalTone, statusTone} = await import("/board/components/Lessons.mjs");
 const {Agents, agentsView, loadAgents, runTone} = await import("/board/components/Agents.mjs");
+const {Detail} = await import("/board/components/Detail.mjs");
+const {Questions, questionsView} = await import("/board/components/Questions.mjs");
+const app = await import("/board/app.mjs");
 const {Header, header, refreshText, refreshSummary} = await import("/board/components/Header.mjs");
 
 let failures = 0;
@@ -58,7 +61,6 @@ await t("the window: hidden until shown; the title links a task and not the proj
   card.dispatchEvent(new Event("mousedown", {bubbles: true})); backdrop.dispatchEvent(new Event("click", {bubbles: true})); await settle(); assert.equal(closed.length, 3, "a press that began in the card is not a backdrop click");
   show({open: false}); await settle();
   document.dispatchEvent(new Event("keydown", {key: "Escape", bubbles: true})); await settle(); assert.equal(closed.length, 3, "Escape does nothing while it is closed");
-  assert.equal(root.querySelector("#modal-body").childNodes.length, 0);
 });
 await t("the window: text size steps by a tenth within 60% and 300% and is remembered; the wide button toggles and remembers", async root => {
   localStorage.removeItem("factory.modal");
@@ -80,14 +82,11 @@ await t("the window: text size steps by a tenth within 60% and 300% and is remem
   assert.equal(clampZoom(0.1), 0.6); assert.equal(clampZoom(9), 3);
 });
 
-await t("the window shows a component view in place of the legacy body, and a legacy view in place of a component", async root => {
+await t("the window shows the view asked for by name, and none when there is none", async root => {
   render(html`<${Modal} onClose=${() => {}} />`, root); await settle();
-  show({open: true, view: null}); await settle();
-  assert.notEqual(root.querySelector("#modal-body").attrs.hidden, undefined === 0); assert.equal(root.querySelector("#modal-body").attrs.hidden, undefined); assert.equal(root.querySelector("#modal-view"), null);
-  root.querySelector("#modal-body").innerHTML = "<p>from legacy</p>";
-  decisions.set({list: []}); show({view: "decisions", ticket: "T-1"}); await settle();
-  assert.equal(root.querySelector("#modal-body").attrs.hidden, ""); assert.ok(root.querySelector("#modal-view #dec-list"));
-  show({view: null}); await settle(); assert.equal(root.querySelector("#modal-view"), null); assert.equal(root.querySelector("#modal-body").attrs.hidden, undefined);
+  show({open: true, view: null}); await settle(); assert.equal(root.querySelector("#modal-view"), null);
+  decisions.set({list: []}); show({view: "decisions", ticket: "T-1"}); await settle(); assert.ok(root.querySelector("#modal-view #dec-list"));
+  show({view: null}); await settle(); assert.equal(root.querySelector("#modal-view"), null);
 });
 await t("decisions: each request is a card; the pending ones are open with Approve and Decline, the decided ones show their verdict; text is never markup", async root => {
   const calls = []; window.decide = (...a) => calls.push(a);
@@ -555,17 +554,17 @@ await t("a job card: the pill, the buttons that fit, the assignee, the detail, o
   const calls = []; for (const n of ["requestCheck", "researchTask", "startWork", "viewOutput"]) window[n] = ticket => calls.push(n + " " + ticket);
   let toggled = [];
   const j = job("issue-3", "spec", {assigned: false, assignee: "Ana", running: true, events: [{text: "writing the spec", ts: new Date().toISOString()}]});
-  render(html`<${Card} job=${j} decisions=${[]} taskUrl="https://h/r/issues/{n}" open=${false} onToggle=${x => toggled.push(x)} detail=${() => "<b>detail</b>"} />`, root); await settle();
+  render(html`<${Card} job=${j} decisions=${[]} taskUrl="https://h/r/issues/{n}" open=${false} onToggle=${x => toggled.push(x)} detail=${() => html`<b>detail</b>`} />`, root); await settle();
   const card = root.querySelector(".card");
   assert.equal(card.querySelector(".ticket").attrs.href, "https://h/r/issues/3");
   assert.equal(card.querySelector(".pill").textContent, "spec"); assert.ok(card.querySelector(".pill").attrs.class.includes("p-blue"));
   assert.deepEqual(texts(card, ".chk-btn"), ["check", "chat"]);          // it is running: nothing to start
-  render(html`<${Card} job=${{...j, running: false}} decisions=${[]} taskUrl="https://h/r/issues/{n}" open=${false} onToggle=${x => toggled.push(x)} detail=${() => "<b>detail</b>"} />`, root); await settle();
+  render(html`<${Card} job=${{...j, running: false}} decisions=${[]} taskUrl="https://h/r/issues/{n}" open=${false} onToggle=${x => toggled.push(x)} detail=${() => html`<b>detail</b>`} />`, root); await settle();
   assert.deepEqual(texts(root, ".chk-btn"), ["check", "research", "start", "chat"]); assert.equal(root.querySelector(".progress"), null);
-  render(html`<${Card} job=${j} decisions=${[]} taskUrl="https://h/r/issues/{n}" open=${false} onToggle=${x => toggled.push(x)} detail=${() => "<b>detail</b>"} />`, root); await settle();
+  render(html`<${Card} job=${j} decisions=${[]} taskUrl="https://h/r/issues/{n}" open=${false} onToggle=${x => toggled.push(x)} detail=${() => html`<b>detail</b>`} />`, root); await settle();
   assert.equal(card.querySelector(".assignee").textContent, "assigned to Ana"); assert.ok(card.querySelector(".assignee").attrs.class.includes("warn"));
   assert.match(card.querySelector(".progress").textContent, /writing the spec 0s/);
-  assert.equal(card.querySelector(".detail").innerHTML, "<b>detail</b>");
+  assert.equal(card.querySelector(".detail b").textContent, "detail");
   render(html`<${Card} job=${{...j, running: false}} decisions=${[]} taskUrl="" open=${false} onToggle=${x => toggled.push(x)} />`, root); await settle();
   await click(button(root, "start")); await click(button(root, "chat")); await click(button(root, "check"));
   assert.deepEqual(calls, ["startWork issue-3", "viewOutput issue-3", "requestCheck issue-3"]); assert.deepEqual(toggled, []);
@@ -811,6 +810,51 @@ await t("agents: run on the chosen job (the first by default); a refusal is show
   globalThis.fetch = async () => ({ok: false, text: async () => ""}); await click(button(root, "Run on this job")); await settle(); assert.ok(toasts.get().list.some(x => x.text === "could not start"));
   globalThis.fetch = async () => ({ok: true, json: async () => AG()}); agentsView.set({d: null}); assert.equal(await loadAgents(), true); assert.equal(agentsView.get().d.agents.length, 2);
   globalThis.fetch = async () => ({ok: false, text: async () => ""}); assert.equal(await loadAgents(), false); assert.ok(toasts.get().list.some(x => x.text === "no agents"));
+});
+
+await t("the card detail: merge requests with CI and RCA, dropped ones, reports, spec, last step, decisions, questions; each button calls its action without opening the card", async root => {
+  const calls = []; for (const n of ["follow", "requestRca", "viewRca", "cleanRca", "viewSpec", "viewDecisions", "openModal"]) window[n] = (...a) => calls.push([n, ...a]);
+  const job = {ticket: "T-1", has_spec: true, findings: true, reviews: ["r1.md"], events: [{ts: "t1", text: "did <b>x</b>"}], rca: [{build_id: "b1", has_report: true}, {build_id: "b2", has_report: false}],
+    questions: [{question: "q?"}], state: {phase: "needs-refinement", history: [{note: "waiting"}],
+      repos: [{name: "app", status: "submitted", mr: {web_url: "http://mr/1", state: "open"}, zuul: [{pipeline: "check", result: "failure", buildset_url: "http://bs", failed_jobs: [{job: "tox", url: "http://j"}]}]}],
+      replaced: [{name: "old", dropped_by: "owner", mr: {url: "http://mr/0"}}, {name: "other", dropped_by: "system"}]}};
+  const decs = [{ticket: "T-1", status: "pending"}, {ticket: "T-1", status: "approved"}, {ticket: "T-2", status: "pending"}];
+  render(html`<${Detail} job=${job} decisions=${decs} />`, root); await settle();
+  const txt = root.textContent.replace(/\s+/g, " ");
+  assert.match(txt, /app submitted/); assert.match(txt, /MR open/); assert.match(txt, /CI check: FAILURE buildset/); assert.match(txt, /FAILED: tox/); assert.match(txt, /not followed: old MR/); assert.doesNotMatch(txt, /other/);
+  assert.match(txt, /rca b1 ✓, b2 \(logs only\)/); assert.match(txt, /waiting/); assert.match(txt, /did <b>x<\/b>/, "text is never markup"); assert.match(txt, /see decisions \(2\) 1 waiting for you/);
+  assert.match(txt, /findings\.md r1\.md/); assert.ok(button(root, "Answer 1 refinement questions"));
+  await click(button(root, "stop following")); await click(button(root, "RCA")); await click(button(root, "follow again")); await click(button(root, "view RCA report")); await click(button(root, "delete logs"));
+  await click(button(root, "view spec")); await click(button(root, "see decisions (2)")); await click(button(root, "Answer 1 refinement questions"));
+  assert.deepEqual(calls.filter(c => c[0] !== "openModal").map(c => c.join(" ")), ["follow T-1 app false", "requestRca T-1 tox", "follow T-1 old true", "viewRca T-1", "cleanRca T-1", "viewSpec T-1", "viewDecisions T-1"]);
+  assert.ok(calls.some(c => c[0] === "openModal" && c[1].ticket === "T-1"));
+  render(html`<${Detail} job=${{ticket: "T-9", state: {}}} decisions=${[]} />`, root); await settle(); assert.equal(root.textContent.trim(), "", "an empty job shows nothing");
+});
+await t("the questions window: answers are state, saving sends them and resumes; a refusal is shown and keeps the answers", async root => {
+  const job = {ticket: "T-1", questions: [{id: "a", question: "Which?", why: "unclear", options: ["x", "y"]}, {question: "More?"}]};
+  questionsView.set({job}); render(html`<${Questions} />`, root); await settle();
+  assert.match(root.textContent, /1\. Which\?/); assert.match(root.textContent, /unclear/); assert.match(root.textContent, /options: x \/ y/); assert.match(root.textContent, /2\. More\?/);
+  const tas = root.querySelectorAll("textarea"); await type(tas[0], "x"); await type(tas[1], "later");
+  globalThis.fetch = async () => { throw new Error("down"); }; await click(button(root, "Save answers & resume")); await settle(); assert.equal(root.querySelector("#msg-T-1").textContent, "could not reach the board");
+  globalThis.fetch = async () => ({ok: false, text: async () => "job busy"}); await click(button(root, "Save answers & resume")); await settle();
+  assert.equal(root.querySelector("#msg-T-1").textContent, "job busy"); assert.match(root.querySelector("#msg-T-1").attrs.class, /err/); assert.equal(root.querySelectorAll("textarea")[0].value, "x");
+  const sent = [], later = []; window.closeModal = () => later.push("close"); window.refresh = () => later.push("refresh");
+  globalThis.fetch = async (url, init) => { sent.push([url, JSON.parse(init.body)]); return {ok: true}; };
+  await click(button(root, "Save answers & resume")); await settle();
+  assert.deepEqual(sent, [["/api/answers/T-1", {answers: {a: "x", 1: "later"}}]]); assert.deepEqual(later, ["close", "refresh"]);
+  questionsView.set({job: null}); await settle(); assert.equal(root.querySelector("#questions"), null);
+});
+
+await t("app: the window title is given the task's link (none for the project windows); a poll feeds the board and the header; a finished run is announced with the approval waiting", async () => {
+  globalThis.fetch = async () => ({ok: true, json: async () => ({jobs: [{ticket: "A-1", running: false, events: [{text: "fix ready"}]}, {ticket: "B-2", running: true, events: []}], decisions: [{ticket: "A-1", status: "pending"}],
+    task_url: "https://j.example/browse/{id}", lessons_pending: 2, refresh: {at: "x"}, profiles: {allowed: ["a"]}, todo_tickets: [], backlog_tickets: [], backlog_enabled: true})});
+  document.querySelectorAll = () => []; await app.actions.refresh(); delete document.querySelectorAll;
+  app.setModalTitle("ABC-1", " — spec"); assert.deepEqual([modal.get().ticket, modal.get().suffix, modal.get().url], ["ABC-1", " — spec", "https://j.example/browse/ABC-1"]);
+  app.setModalTitle(".project", "project chat"); assert.deepEqual([modal.get().ticket, modal.get().url], [".project", ""]);
+  assert.equal(boardState.get().jobs.length, 2); assert.equal(boardState.get().backlogEnabled, true); assert.equal(header.get().lessonsPending, 2);
+  const jobs = [{ticket: "A-1", running: false, events: [{text: "fix ready"}]}, {ticket: "B-2", running: true, events: []}, {ticket: "C-3", running: false, events: [{text: "check: nothing new"}]}];
+  assert.deepEqual(app.finishedNotices(new Set(["A-1", "B-2", "C-3"]), jobs, [{ticket: "A-1", status: "pending"}]), ["A-1: fix ready (approval waiting)"]);
+  assert.deepEqual(app.finishedNotices(new Set(["A-1"]), [{ticket: "A-1", running: false, events: []}], []), ["A-1: finished"]);
 });
 
 console.log(failures ? failures + " failed" : "all passed");

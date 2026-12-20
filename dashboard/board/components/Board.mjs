@@ -1,8 +1,9 @@
-// The columns. What they show comes from `boardState`, which legacy.js fills after each poll.
+// The columns. What they show comes from `boardState`, which app.mjs fills after each poll.
 import {html, useState, useEffect, createStore, useStore} from "/ui/lib.mjs";
 import {showError} from "/ui/components/Toasts.mjs";
 import {byColumn, DROP_PHASE} from "/board/cards.mjs";
 import {Card, TodoCard} from "/board/components/Card.mjs";
+import {Detail} from "/board/components/Detail.mjs";
 
 const FILTER_KEY = "factory.filter";
 function loadFilter() { try { return JSON.parse(localStorage.getItem(FILTER_KEY)) || {}; } catch (e) { return {}; } }
@@ -70,7 +71,7 @@ export function Board() {
     <${Column} id=${key} title=${title} jobs=${jobs[key] || []} todos=${key === "todo" ? st.todos : key === "backlog" ? st.backlog : []}
         over=${over === key} onOver=${setOver} onDrop=${doDrop}>
       ${(jobs[key] || []).map(j => html`<${Card} key=${j.ticket} job=${j} filter=${st.filter} decisions=${st.decisions} taskUrl=${st.taskUrl}
-          open=${st.open === j.ticket} onToggle=${toggle} detail=${j => window.detailHtml(j)} />`)}
+          open=${st.open === j.ticket} onToggle=${toggle} detail=${j => html`<${Detail} job=${j} decisions=${st.decisions} />`} />`)}
       ${key === "todo" ? st.todos.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} />`) : ""}
       ${key === "backlog" ? st.backlog.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} backlog=${true} />`) : ""}
     </${Column}>`)}`;
