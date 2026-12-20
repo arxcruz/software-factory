@@ -333,3 +333,10 @@ def no_real_clones(monkeypatch, request):
         return
     from factory.core import projects
     monkeypatch.setattr(projects, "clone_repos", lambda folder, say, repos=None: [])
+
+
+@pytest.fixture(autouse=True)
+def no_real_profiles(monkeypatch, tmp_path_factory):
+    """An in-process test that makes an agent profile must never write into the real ~/.config (a wrong
+    scripted answer once left one there). Tests that run the CLI get their own folder from `sandbox`."""
+    monkeypatch.setenv("FACTORY_PROFILES_DIR", str(tmp_path_factory.mktemp("profiles")))

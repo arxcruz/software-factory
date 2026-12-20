@@ -84,6 +84,8 @@ export function badgesOf(job, decisions) {
   if (pending) out.push({text: `${pending} approval${pending > 1 ? "s" : ""}?`, kind: "crit"});
   if (s.phase === "spec" && mine.some(d => d.action === "spec:approve" && d.status === "pending"))
     out.push({text: "spec approval?", kind: "crit"});
+  if (mine.some(d => d.action === "spec:approve" && d.status === "reviewing"))
+    out.push({text: "spec being reviewed", kind: ""});      // the reviewer agent has it: not yet waiting for you
   return out;
 }
 

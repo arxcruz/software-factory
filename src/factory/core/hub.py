@@ -54,8 +54,9 @@ def _board(folder, port):
 
 def _waiting(folder):
     """How many approvals in this project are waiting for the owner."""
+    from factory.core import decisions
     from factory.core.jsonio import read_jsonl
-    return sum(1 for d in read_jsonl(folder / "jobs" / ".decisions.json") if d.get("status") == "pending")
+    return sum(1 for d in read_jsonl(folder / "jobs" / ".decisions.json") if d.get("status") == "pending" and not decisions.is_reviewing(d))
 
 
 def rows():

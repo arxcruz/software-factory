@@ -645,6 +645,82 @@ def spec_decision(job):
                  and d.get("ticket") == job.name), None)
 
 
+SPEC_REVIEW_ROUNDS = 2
+SPEC_REVIEWER = "spec-review"
+
+
+def review_spec(cfg, job, requested, decision):
+    """The spec reviewer reads the new spec. Returns (approved, findings), or None when it could not decide
+    (the card then stays for the owner, with the reason)."""
+    name, env, adapter = prepare(cfg, job, requested)
+    parts = [pack.prompt(SPEC_REVIEWER, cfg), f"Job: {job.name}. Your working directory is its folder."]
+    rules = FACTORY_DIR / "project.md"
+    if rules.is_file():
+        parts.append("## Project rules\n\n" + rules.read_text())
+    parts.append("## Repositories\n\n" + "\n".join(f"- {r['name']}: {paths.repo_dir(r['name'])}" for r in cfg["repos"]))
+    parts.append("## Task\n\n" + (job / "ticket.md").read_text())
+    for title, path in (("The owner's answers", job / "answers.json"),
+                        ("Research notes", FACTORY_DIR / "research" / job.name / "research.md"),
+                        ("The spec to review", job / "spec.md")):
+        if path.is_file():
+            parts.append(f"## {title}\n\n" + path.read_text())
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    (job / "runs").mkdir(exist_ok=True)
+    dash("note", job.name, f"spec reviewer is reading the spec ({name})")
+    timeout = int((cfg.get("runner") or {}).get("timeout", 1800))
+    try:
+        result = run_agent(adapter, env, "\n\n".join(parts), job, job / "runs" / f"{stamp}-spec-review.jsonl",
+                           timeout, read_dirs=read_dirs(job))
+        match = FIX_BLOCK.search(result["text"])
+        verdict = json.loads(match.group(1))
+        approved = verdict["approved"] is True
+    except (RunnerError, AttributeError, KeyError, TypeError, ValueError) as e:
+        why = str(e) if isinstance(e, RunnerError) else "it gave no verdict block"
+        board.attach(decision, "review", f"The spec reviewer could not decide: {why}")
+        dash("note", job.name, f"the spec reviewer could not decide ({why[:120]}): the spec waits for you")
+        return None
+    findings = [str(f).strip() for f in verdict.get("findings", []) if str(f).strip()]
+    summary = str(verdict.get("summary") or "").strip()
+    if not approved and not findings:
+        findings = [summary or "the reviewer was not satisfied but gave no reason"]
+    return approved, findings, summary
+
+
+def write_and_review(cfg, job, requested, feedback=""):
+    """Write (or revise) the spec; with policy.spec_review = auto the reviewer then approves it for the owner or
+    sends it back, up to SPEC_REVIEW_ROUNDS times, after which the owner decides with its findings on the card.
+    Returns True when the reviewer approved."""
+    write_spec(cfg, job, requested, feedback)
+    if (cfg.get("policy") or {}).get("spec_review", "ask") != "auto":
+        return False
+    for round_ in range(1, SPEC_REVIEW_ROUNDS + 1):
+        decision = spec_decision(job) or {}
+        if decision.get("status") != "pending":      # questions were asked instead of a spec
+            return False
+        board.set_reviewing(decision["id"], True)       # the card shows "being reviewed", not an Approve button
+        try:
+            verdict = review_spec(cfg, job, requested, decision["id"])
+        finally:
+            board.set_reviewing(decision["id"], False)
+        if verdict is None:
+            return False
+        approved, findings, summary = verdict
+        if approved:
+            board.decide(decision["id"], "approved", "approved by the spec reviewer" + (f": {summary}" if summary else ""),
+                         by=SPEC_REVIEWER)
+            dash("note", job.name, "the spec reviewer approved the spec: building")
+            return True
+        text = "\n".join(f"- {f}" for f in findings)
+        if round_ == SPEC_REVIEW_ROUNDS:
+            board.attach(decision["id"], "review", f"The spec reviewer is not satisfied after {round_} rounds:\n{text}")
+            dash("note", job.name, "the spec reviewer is still not satisfied: the spec waits for you, with its findings")
+            return False
+        board.decide(decision["id"], "declined", "the spec reviewer asked for these changes:\n" + text, by=SPEC_REVIEWER)
+        dash("note", job.name, f"the spec reviewer sent the spec back (round {round_}): {len(findings)} finding(s)")
+        write_spec(cfg, job, requested, "The spec reviewer asked for these changes:\n" + text)
+    return False
+
+
 def write_spec(cfg, job, requested, feedback=""):
     """Run the spec agent: it either asks questions or returns a spec."""
     name, env, adapter = prepare(cfg, job, requested)
@@ -861,7 +937,8 @@ def start(ticket, job, requested):
         if decision.get("status") == "pending":
             dash("note", ticket, "waiting for your decision on the spec")
         else:
-            write_spec(cfg, job, requested, decision.get("note") or "Revise the spec.")
+            if write_and_review(cfg, job, requested, decision.get("note") or "Revise the spec."):
+                return start(ticket, job, requested)       # the reviewer approved: build
             run_actions(cfg, job, requested)
         return
 
@@ -877,7 +954,8 @@ def start(ticket, job, requested):
             write_json(job / "runner.json", memory)
             dash("note", job.name, "it is yours now; press start when you want it worked on")
             return
-    write_spec(cfg, job, requested)
+    if write_and_review(cfg, job, requested):
+        return start(ticket, job, requested)               # the reviewer approved: build
     for error in run_actions(cfg, job, requested):
         print(f"runner: {error}", file=sys.stderr)
 

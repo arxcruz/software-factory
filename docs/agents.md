@@ -23,6 +23,7 @@ With more than one allowed profile, the board's top bar shows the default and ea
 | `spec` | reads the task and writes the spec, or asks you questions | read | a report |
 | `research` | investigates a task before it is specced | read | a report |
 | `build` | builds the approved spec in the job's worktrees | edit files | a diff |
+| `spec-review` | reads a new spec and approves it for you or sends it back; only when [`spec_review`](approvals.md) is `auto` | read | a report |
 | `review` | a second agent's fresh-eyes review before anything is pushed | read | a report |
 | `fix` | changes an existing merge request on your instructions | edit files | a diff |
 | `triage` | explains new CI failures and reviewer comments, proposes what to do | read | proposals |

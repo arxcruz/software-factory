@@ -28,6 +28,7 @@ of a new project:
 
 | Key | What it covers | Default |
 |---|---|---|
+| `spec_review` | who approves a spec: you (`ask`), or a reviewer agent that reads it first (`auto`, see below) | `ask` |
 | `after_spec_approval` | start building as soon as you approve a spec | `auto` |
 | `auto_fix` | let the builder edit and check code locally | `ask` |
 | `push` | push a branch to your fork | `ask` |
@@ -43,6 +44,26 @@ of a new project:
 | `tracker_close` | close the task once every merge request is merged | `ask` |
 | `tracker_story_points` | set story points on the task | `ask` |
 | `sync_fork` | keep your forks up to date (`never` updates without pushing) | `auto` |
+
+## A reviewer that approves specs for you
+
+By default you read every spec and approve it. With `spec_review: auto` (off until you switch it on), the
+`spec-review` agent reads each new spec first: against the task, your answers and research notes, the project
+rules and the cloned repositories (it can only read). Then:
+
+- **It approves**: the approval is recorded as *approved by spec-review*, with its one-line summary, on the card and
+  in the job's decision history, and the build starts as it does after your own approval
+  (`after_spec_approval` still applies).
+- **It is not satisfied**: its findings go back to the spec agent as the requested changes (the decision is recorded
+  as declined by `spec-review`, which is not counted as one of your corrections when the factory learns from
+  declines). This happens up to twice. If the spec is still not good, it stays waiting for **you**, with the
+  reviewer's findings shown on the spec and on the approval card.
+- **It cannot decide** (the agent failed, timed out or gave no verdict): nothing is approved; the spec waits for you
+  with the reason.
+
+It uses the job's agent profile like the other steps, so it costs a run. Approving is a decision the factory
+otherwise reserves for you: this is the one place an agent's verdict becomes the decision, and only because you
+switched it on for the project.
 
 ## Asked even when the policy says `auto`
 
