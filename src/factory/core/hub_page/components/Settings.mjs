@@ -1,9 +1,9 @@
 import {html, useEffect, useRef, useState, api, problemText} from "/ui/lib.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Check, Choice, Field, Pills, Text} from "/ui/components/Field.mjs";
-import {POLICY_CHOICES, POLICY_HELP, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
+import {POLICY_CHOICES, POLICY_HELP, SANDBOXES, sandboxNote, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
 
-const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories"];
+const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox"];
 
 // text size and window size, remembered in the browser, like the board's windows
 const KEY = "factory.settings";
@@ -92,6 +92,7 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
     if (r.old && !await confirmModal(`Take "${r.name}" out of this project?\n\nIts clone and any job's worktrees stay on disk; the project just stops using it. A repository a job in progress uses cannot be removed.`, {yes: "Remove it", no: "Keep it"})) return;
     setValues(prev => ({...prev, repos: prev.repos.filter((_, n) => n !== i)}));
   };
+  const note = sandboxNote(values, data.agent, data.sandboxes);
   const text = (key, props) => html`<${Text} ...${props} value=${values[key]} onChange=${set(key)} />`;
   const panels = [
     html`<${Field} label="Tasks come from"><${Choice} options=${["local", "github", "gitlab", "jira"]} value=${values["tracker.type"]} onChange=${set("tracker.type")} /><//>
@@ -134,10 +135,16 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
         ${r.fork ? html`<${Text} placeholder="upstream URL: the original repository, where pull requests go" class="r-upstream" value=${r.upstream} onChange=${v => setRow(i, {upstream: v})} />` : null}
         <button type="button" class="r-remove" onClick=${() => removeRow(i)}>remove</button>
       </div>`)}</div>
-      <button type="button" id="s-add-repo" onClick=${addRow}>add a repository</button>`];
+      <button type="button" id="s-add-repo" onClick=${addRow}>add a repository</button>`,
+    html`<${Field} label="Run the repositories' checks in"><${Choice} id="s-sandbox" options=${SANDBOXES} value=${values["sandbox.kind"]} onChange=${set("sandbox.kind")} /><//>
+      <${Field} label="More Arapuca flags" help="for what the checks need beyond the worktree, e.g. -v /private/tmp (Swift), -v /path/to/.venv:ro, --allow-network-listeners (tests that start a server)" hidden=${!shown("sandbox.flags")}>${text("sandbox.flags", {id: "s-sandbox-flags", placeholder: "none"})}<//>
+      <${Field} label="Command" help="put in front of each check, which runs in the job's worktree" hidden=${!shown("sandbox.command")}>${text("sandbox.command", {id: "s-sandbox-command", placeholder: "box run --"})}<//>
+      <div class=${note.bad ? "err" : "note"} id="s-sandbox-note">${note.text}</div>
+      <${Field} label="Refuse to run the checks without a sandbox"><${Check} id="s-sandbox-required" checked=${values["sandbox.required"]} onChange=${set("sandbox.required")} /><//>`];
   const helps = {2: "Off: nothing starts unless you start it from the board. On: the factory looks for waiting tasks on its own and works on them, within the approvals below.",
     3: "What the factory may do without asking. ask = it waits for you on the board; auto = it just does it; never = it does not. Merging is always never.",
     5: "The code the project works on. A new repository is cloned when you save (a wrong address stops the save). Changing own repository / fork or the upstream updates the existing clone's remotes. Removing one keeps its clone and worktrees on disk. The name of an existing repository cannot be changed: remove it and add it again.",
+    6: "Each repository's checks run code an agent may have written. A sandbox keeps that code to the job's worktree, away from your logins, keys and other files. Arapuca works on macOS and Linux and is installed by you; sandbox-exec is macOS's own. Chosen per project.",
     4: "An agent profile says which agent works on the project's tasks (claude, opencode, codex or agy) and with which model. One is needed before any task can start. Profiles belong to this machine: every project can use them."};
   // a drag that starts inside the window (the resize corner, a text selection) and ends outside it is not a backdrop click
   const style = {"--mz": size.zoom};

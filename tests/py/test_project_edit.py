@@ -209,3 +209,65 @@ def test_happy_the_page_has_the_settings_panel(server):
     text = call(server, "/hub/components/Settings.mjs")[1]
     assert 'id="settings"' in text and "export function Settings" in text
     assert "openSettings" in call(server, "/hub/components/App.mjs")[1]
+
+
+# ---- the checks' sandbox, chosen in the settings -----------------------------------------
+
+def test_happy_a_sandbox_for_the_checks_is_added_and_the_rest_of_the_file_stays(cfg):
+    # The owner picks Arapuca in the Sandbox tab: an agent section appears with the launcher,
+    # and nothing else of the hand-written file moves.
+    before = cfg.read_text()
+    changed, _ = edit(cfg, agent={"checks_launcher": "bin/sandbox-arapuca -v /private/tmp", "sandbox_checks": ""})
+    after = cfg.read_text()
+    assert changed and yaml.safe_load(after)["agent"] == {"checks_launcher": "bin/sandbox-arapuca -v /private/tmp"}
+    assert after.startswith(before.rstrip("\n"))
+
+
+def test_happy_the_agents_own_launcher_and_unknown_keys_survive_a_checks_change(cfg):
+    # The agents' launcher is not in the form; changing the checks' sandbox must not drop it.
+    edit(cfg, agent={"launcher": "openshell run --", "note": "mine"})
+    edit(cfg, agent={"checks_launcher": "bin/sandbox-macos", "sandbox_checks": "required"})
+    assert yaml.safe_load(cfg.read_text())["agent"] == {"launcher": "openshell run --", "checks_launcher": "bin/sandbox-macos",
+                                                        "sandbox_checks": "required", "note": "mine"}
+
+
+def test_happy_choosing_no_sandbox_removes_the_section_it_made(cfg):
+    edit(cfg, agent={"checks_launcher": "bin/sandbox-macos"})
+    edit(cfg, agent={"checks_launcher": "", "sandbox_checks": ""})
+    assert "agent" not in yaml.safe_load(cfg.read_text())
+
+
+def test_error_a_broken_or_unknown_launcher_is_refused_and_nothing_is_written(cfg):
+    before = cfg.read_text()
+    with pytest.raises(pc.InvalidAnswers) as e:
+        edit(cfg, agent={"checks_launcher": "bin/sandbox-nothing", "launcher": "box 'run", "sandbox_checks": "maybe"})
+    said = " ".join(e.value.problems)
+    assert "the factory has no bin/sandbox-nothing" in said and "not a valid command line" in said
+    assert "sandbox_checks" in said
+    assert cfg.read_text() == before
+
+
+def test_happy_the_hub_says_which_sandboxes_this_machine_has(server, box, monkeypatch, tmp_path):
+    # The form warns when the chosen sandbox is missing, so the hub reports what it found.
+    fake = tmp_path / "arapuca"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("ARAPUCA_BIN", str(fake))
+    make(box)
+    s = call(server, "/api/projects/a/settings")[1]["settings"]
+    assert s["sandboxes"]["arapuca"] == str(fake) and isinstance(s["sandboxes"]["sandbox_exec"], bool)
+    assert s["agent"] == {}
+    monkeypatch.setenv("ARAPUCA_BIN", str(tmp_path / "missing"))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert call(server, "/api/projects/a/settings")[1]["settings"]["sandboxes"]["arapuca"] == ""
+
+
+def test_happy_the_hub_saves_the_sandbox_and_the_gate_reads_it(server, box, monkeypatch):
+    folder = make(box)
+    status, data = call(server, "/api/projects/a/settings", {"agent": {"checks_launcher": "bin/sandbox-arapuca", "sandbox_checks": ""}})
+    assert status == 200 and data["settings"]["agent"] == {"checks_launcher": "bin/sandbox-arapuca"}
+    from factory import config
+    from factory.core import launcher
+    monkeypatch.delenv("FACTORY_CHECKS_LAUNCHER", raising=False)
+    monkeypatch.setattr(config, "load", lambda *a, **k: yaml.safe_load((folder / "config.yaml").read_text()))
+    assert launcher.checks_command()[0].endswith("/bin/sandbox-arapuca")

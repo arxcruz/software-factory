@@ -99,7 +99,9 @@ project chosen:
   its own directory;
 - a **settings** button: a window over the page with one tab per section: *Tasks* (where they come
   from and which ones are waiting), *CI*, *Unattended work*, *Approvals* (what the factory may do
-  without asking, each with a line of help), *Agent accounts* and *Repositories*. Cancel, Escape or a click outside
+  without asking, each with a line of help), *Agent accounts*, *Repositories* and *Sandbox* (where the
+  repositories' checks run: no sandbox, Arapuca, macOS's sandbox-exec or a command of your own; see
+  [sandbox.md](sandbox.md)). Cancel, Escape or a click outside
   closes it. Only the fields that apply to the chosen tracker and CI are shown (Zuul's only for Zuul,
   a repository only for GitHub and GitLab). The same as `factory edit project` (below);
 - a **remove** button (and `factory remove project <name>`): takes the project out of the list. Its

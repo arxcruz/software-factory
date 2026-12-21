@@ -1,7 +1,7 @@
 // The settings logic of the hub page (src/factory/core/hub_page/settings.mjs), with no DOM: which fields apply,
 // and what a save sends. usage: node --import ./register.mjs settings.mjs
 import assert from "node:assert/strict";
-import {POLICY_CHOICES, applies, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile} from "/hub/settings.mjs";
+import {POLICY_CHOICES, applies, checksLauncherFor, sandboxNote, sandboxOf, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile} from "/hub/settings.mjs";
 
 let failed = 0;
 const t = (name, fn) => { try { fn(); console.log("ok   " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n" + (e.stack || e)); } };
@@ -122,6 +122,40 @@ t("profile models: only a changed one, of a profile that exists, trimmed; an unm
   assert.deepEqual(modelChanges(details, {work: ""}), [["work", ""]], "emptied: back to the agent's default");
   assert.equal(unmadeProfile({agent: "claude", name: "", model: ""}), false);
   assert.equal(unmadeProfile({agent: "claude", name: "", model: "m"}), true); assert.equal(unmadeProfile({agent: "claude", name: " n ", model: ""}), true);
+});
+
+// ---- the checks' sandbox ----
+t("a launcher in the file reads back as the choice it is, and goes back the same way", () => {
+  for (const text of ["", "bin/sandbox-macos", "bin/sandbox-arapuca", "bin/sandbox-arapuca -v /private/tmp --allow-network-listeners", "box run --"]) {
+    const s = sandboxOf(text);
+    assert.equal(checksLauncherFor(s.kind, s.flags, s.command), text, text);
+  }
+  assert.deepEqual(sandboxOf("bin/sandbox-arapuca -v /private/tmp"), {kind: "arapuca", flags: "-v /private/tmp", command: ""});
+  assert.equal(sandboxOf("bin/sandbox-arapucaX").kind, "own command", "a longer name is not Arapuca");
+});
+t("Arapuca's flags and the own command apply only to their choice", () => {
+  const v = initialValues(base());
+  assert.ok(!shown(v, "sandbox.flags") && !shown(v, "sandbox.command"));
+  assert.ok(shown({...v, "sandbox.kind": "arapuca"}, "sandbox.flags") && shown({...v, "sandbox.kind": "own command"}, "sandbox.command"));
+});
+t("untouched, the sandbox is not sent; chosen, it is", () => {
+  const data = {...base(), agent: {launcher: "openshell run --", checks_launcher: "bin/sandbox-macos"}};
+  assert.equal(changesFor(data, initialValues(data)).agent, undefined, "a hand-written agent section is left alone");
+  const v = {...initialValues(base()), "sandbox.kind": "arapuca", "sandbox.flags": " -v /private/tmp ", "sandbox.required": true};
+  assert.deepEqual(changesFor(base(), v).agent, {checks_launcher: "bin/sandbox-arapuca -v /private/tmp", sandbox_checks: "required"});
+  const off = {...initialValues(data), "sandbox.kind": ""};
+  assert.deepEqual(changesFor(data, off).agent, {checks_launcher: "", sandbox_checks: ""}, "none: the key is emptied, the agents' launcher is not sent");
+});
+t("the note says when Arapuca is missing, and that without a sandbox the checks run as you", () => {
+  const v = initialValues(base());
+  const missing = sandboxNote({...v, "sandbox.kind": "arapuca"}, {}, {arapuca: "", sandbox_exec: true});
+  assert.ok(missing.bad && missing.text.includes("not installed") && missing.text.includes("ARAPUCA_BIN"));
+  assert.ok(!sandboxNote({...v, "sandbox.kind": "arapuca"}, {}, {arapuca: "/usr/local/bin/arapuca"}).bad);
+  assert.ok(sandboxNote({...v, "sandbox.kind": "sandbox-exec"}, {}, {sandbox_exec: false}).bad);
+  const none = sandboxNote(v, {}, {});
+  assert.ok(none.bad && none.text.includes("as you"));
+  assert.ok(sandboxNote(v, {launcher: "box run --"}, {}).text.includes("agents' launcher"));
+  assert.ok(sandboxNote({...v, "sandbox.required": true}, {}, {}).text.includes("will not run"));
 });
 
 console.log(failed ? failed + " failed" : "all passed");

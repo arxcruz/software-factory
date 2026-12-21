@@ -109,8 +109,12 @@ passes). Checks often run `git` (linters, pre-commit), so mount the project at t
 macOS and Linux, and `bin/sandbox-macos`, for macOS projects (both below). No sandbox for agents is
 shipped or tested yet.
 
-Whether a project's checks run in a sandbox, and in which, is that project's choice: it is set per
-project in its `config.yaml`, and a project that sets no launcher runs its checks as before.
+Whether a project's checks run in a sandbox, and in which, is that project's choice: pick it in the
+project's settings, tab *Sandbox* (no sandbox, Arapuca with any extra flags, macOS's sandbox-exec,
+or a command of your own), which writes `agent.checks_launcher` and `agent.sandbox_checks` in its
+`config.yaml`; the tab says when the chosen sandbox is not on this machine. A project that sets no
+launcher runs its checks as before. The agents' own `agent.launcher` is not in the form: set it in
+the file.
 
 ## Arapuca: `bin/sandbox-arapuca`
 
