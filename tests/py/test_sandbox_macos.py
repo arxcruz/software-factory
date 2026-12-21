@@ -11,8 +11,20 @@ import pytest
 ENGINE = Path(__file__).resolve().parents[2]
 LAUNCHER = ENGINE / "bin" / "sandbox-macos"
 
-pytestmark = pytest.mark.skipif(sys.platform != "darwin" or not shutil.which("sandbox-exec"),
-                                reason="needs macOS and sandbox-exec")
+def _can_sandbox():
+    """True when sandbox-exec can start a sandbox here. It cannot inside another sandbox (the factory's
+    own checks run under Arapuca or bin/sandbox-macos), as macOS refuses to nest them."""
+    if sys.platform != "darwin" or not shutil.which("sandbox-exec"):
+        return False
+    try:
+        r = subprocess.run(["sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"],
+                           capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return r.returncode == 0
+
+
+pytestmark = pytest.mark.skipif(not _can_sandbox(), reason="needs macOS and sandbox-exec, outside any sandbox")
 
 
 def sandboxed(work, home, script):
