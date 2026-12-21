@@ -112,9 +112,11 @@ def test_happy_other_gate_errors_still_count_as_a_failed_check(tmp_path, monkeyp
 def test_happy_the_boards_progress_line_says_when_the_checks_are_not_sandboxed(monkeypatch):
     from factory.core import verify
     monkeypatch.delenv("FACTORY_AGENT_LAUNCHER", raising=False)
-    monkeypatch.setattr(runner.config, "load", lambda *a: {})
-    assert verify.unsandboxed_note() == " (not sandboxed: on this machine as you)"
+    monkeypatch.setattr(runner.config, "load", lambda *a: {"repos": [{"name": "app", "checks": ["make test"]},
+                                                                     {"name": "docs", "checks": []}]})
+    assert verify.unsandboxed_note("app") == " (not sandboxed: on this machine as you)"
+    assert verify.unsandboxed_note("docs") == "", "nothing runs, so there is nothing to warn about"
     monkeypatch.setenv("FACTORY_AGENT_LAUNCHER", "box --")
-    assert verify.unsandboxed_note() == ""
+    assert verify.unsandboxed_note("app") == ""
     monkeypatch.setenv("FACTORY_AGENT_LAUNCHER", "box 'oops")
-    assert verify.unsandboxed_note() == "", "a bad launcher is reported by the run itself, not here"
+    assert verify.unsandboxed_note("app") == "", "a bad launcher is reported by the run itself, not here"

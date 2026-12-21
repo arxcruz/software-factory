@@ -56,7 +56,7 @@ SPEC_REVIEW_ROUNDS_MAX = 5
 CIS = ("zuul", "github-actions", "gitlab-ci", "none")
 FLAGS = ("context-only", "never-merge")
 REPO_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-SECTIONS = ("project", "prefixes", "tracker", "ci", "factory_issues", "profiles", "runner", "scheduler")
+SECTIONS = ("project", "prefixes", "tracker", "ci", "factory_issues", "profiles", "agent", "runner", "scheduler")
 
 HEADER = """\
 # software-factory project config. Yours to edit; ignored by git.
@@ -285,7 +285,7 @@ def build_config(answers):
         "scheduler": _scheduler(problems, answers),
         "repos": _repos(problems, answers),
     }
-    for kept in ("runner", "factory_issues"):
+    for kept in ("agent", "runner", "factory_issues"):   # the sandbox launcher must survive a rewrite
         cfg[kept] = answers.get(kept)
     policy = _policy(problems, answers)
     if problems:

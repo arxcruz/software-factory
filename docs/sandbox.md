@@ -76,8 +76,13 @@ and does not fail the gate, as a skipped check would not have. Install what the 
 sandbox.
 
 If the launcher is not installed the run fails with `could not start <launcher>`; an unbalanced
-quote is refused before anything starts. For the checks the build then stops at once, with that
-reason (incident `checks-unrunnable`), instead of asking the builder to try again.
+quote is refused before anything starts. Before the first check the gate also has the launcher run
+`test -e .git` in the worktree: a launcher that starts but cannot run `bash` there (no sandbox set
+up, no bash inside, a different working folder) would otherwise make every check fail without
+naming the job's files, and the gate would pass having checked nothing. It fails instead with
+`the agent launcher (<launcher>) could not run a command in the job's worktree`. For the checks the
+build then stops at once, with that reason (incident `checks-unrunnable`), instead of asking the
+builder to try again.
 
 **Without a launcher** (the default) the agent starts directly, as before, and **the checks run on
 this machine as you**, with your logins, keys and home directory: tests a builder wrote run like
@@ -95,7 +100,8 @@ launcher is set. It is off by default so that existing projects keep working.
 
 What the launcher program must do is yours to decide (mounts, network, which environment it
 passes). Checks often run `git` (linters, pre-commit), so mount the project at the same path inside
-(see above). This repository does not ship one, and no sandbox has been run with it yet.
+(see above). `bin/setup.sh --configure` and `--import` keep the `agent:` section when they rewrite
+`config.yaml`. This repository does not ship one, and no sandbox has been run with it yet.
 
 ## Order of work
 

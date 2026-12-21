@@ -29,13 +29,16 @@ class ChecksUnrunnable(FactoryError):
     unsandboxed): a setup problem for the owner, not something another edit can fix."""
 
 
-def unsandboxed_note():
-    """' (not sandboxed: on this machine as you)' when the checks would run without a launcher,
-    for the board's progress line; '' otherwise (a bad launcher is reported by the run itself)."""
+def unsandboxed_note(repo):
+    """' (not sandboxed: on this machine as you)' when `repo` has checks and they would run
+    without a launcher, for the board's progress line; '' otherwise (a bad launcher is reported
+    by the run itself)."""
     try:
-        return "" if launcher.command() else " (not sandboxed: on this machine as you)"
+        if launcher.command() or not config.repo_field(repo, "checks", []):
+            return ""
     except FactoryError:
         return ""
+    return " (not sandboxed: on this machine as you)"
 
 
 def _changed(wt, base, *patterns):
@@ -101,6 +104,25 @@ def _lint(wt, base, files, say):
     return ok
 
 
+def _in_sandbox(wrapper, wt, command):
+    # the agent marker too: code a builder wrote must not pass for the owner
+    argv = [*wrapper, "env", "FACTORY_AGENT=1", "bash", "-c", command]
+    try:
+        return subprocess.run(argv, cwd=wt, capture_output=True, text=True)
+    except OSError as e:
+        raise ChecksUnrunnable(f"could not start {argv[0]} to run the checks: {e}")
+
+
+def _probe(wrapper, wt):
+    """A launcher that starts but cannot run bash in the worktree would make every check fail
+    without naming our files, so the gate would pass having checked nothing: refuse instead."""
+    p = _in_sandbox(wrapper, wt, "test -e .git")
+    if p.returncode != 0:
+        said = " ".join(ANSI.sub("", p.stdout + p.stderr).split())[-300:]
+        raise ChecksUnrunnable(f"the agent launcher ({wrapper[0]}) could not run a command in the job's "
+                               f"worktree (exit {p.returncode}){': ' + said if said else ''}")
+
+
 def _run_checks(wt, base, say):
     ok = True
     checks = config.repo_field(wt.name, "checks", [])
@@ -112,10 +134,11 @@ def _run_checks(wt, base, say):
     except FactoryError as e:
         raise ChecksUnrunnable(str(e))
     if wrapper:
+        _probe(wrapper, wt)
         say(f"  sandboxed: each check runs through the agent launcher ({wrapper[0]})")
     elif launcher.checks_must_be_sandboxed():
         raise ChecksUnrunnable("refusing to run the repository's checks: agent.sandbox_checks is "
-                           "'required' but no agent launcher is set (see docs/sandbox.md)")
+                               "'required' but no agent launcher is set (see docs/sandbox.md)")
     else:
         say("  NOT SANDBOXED: no agent launcher is set, so the checks run on this machine as you")
     changed = _changed(wt, base)
@@ -128,14 +151,10 @@ def _run_checks(wt, base, say):
             say(f"  SKIP (tool '{tool}' not installed on this machine): {command}")
             continue
         say(f"  running: {command}")
-        argv = ["bash", "-c", command]
         if wrapper:
-            # the agent marker too: code a builder wrote must not pass for the owner
-            argv = [*wrapper, "env", "FACTORY_AGENT=1", *argv]
-        try:
-            p = subprocess.run(argv, cwd=wt, capture_output=True, text=True)
-        except OSError as e:
-            raise ChecksUnrunnable(f"could not start {argv[0]} to run the checks: {e}")
+            p = _in_sandbox(wrapper, wt, command)
+        else:
+            p = subprocess.run(["bash", "-c", command], cwd=wt, capture_output=True, text=True)
         if p.returncode == 0:
             say(f"  pass: {command}")
             continue

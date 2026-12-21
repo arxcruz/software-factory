@@ -240,3 +240,17 @@ def test_happy_required_sandboxing_with_a_launcher_runs_the_checks(cli, sandbox,
     commit(wt, {"README.md": "x\n"})
     r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": str(box)})
     assert r.rc == 0 and "  pass: true" in r.out
+
+
+def test_error_a_launcher_that_starts_but_cannot_run_a_command_in_the_worktree_stops_the_gate(cli, sandbox, repos, tmp_path):
+    # e.g. a sandbox with no bash, or one that starts somewhere else: every check would fail without
+    # naming our files, and the gate would pass having checked nothing
+    box = tmp_path / "deadbox"
+    box.write_text("#!/usr/bin/env bash\necho 'no sandbox configured' >&2\nexit 3\n")
+    box.chmod(0o755)
+    wt = setup(sandbox, repos, config_extra=f', checks: ["touch {tmp_path}/ran"]')
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": str(box)})
+    assert r.rc == 1 and "GATE: PASS" not in r.out and "Traceback" not in r.err
+    assert "could not run a command in the job's worktree (exit 3): no sandbox configured" in r.err
+    assert not (tmp_path / "ran").exists()

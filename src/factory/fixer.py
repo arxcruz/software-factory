@@ -179,7 +179,7 @@ def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda st
             if risky:
                 raise FixError(f"the change edits {', '.join(risky)}, which the checks execute; "
                                "review it by hand", "risky-edit")
-            progress(f"running checks (attempt {attempt}/{ATTEMPTS}){verify.unsandboxed_note()}")
+            progress(f"running checks (attempt {attempt}/{ATTEMPTS}){verify.unsandboxed_note(repo)}")
             passed, output = gate(job, repo, gate_base)
             if passed:
                 return summary
