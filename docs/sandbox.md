@@ -2,7 +2,7 @@
 
 Partly built (issue #13): the launcher below exists; no sandbox is shipped or tested yet. This page is the design brief and says what the factory already
 guarantees and what still stands in the way. A sandbox such as NVIDIA OpenShell would hold the
-**agent process** only. The factory itself (the orchestrator) stays on the host.
+**agent process** and the **repository checks** the gate runs on an agent's work. The factory itself (the orchestrator) stays on the host.
 
 ## The split
 
@@ -10,6 +10,7 @@ guarantees and what still stands in the way. A sandbox such as NVIDIA OpenShell 
 |---|---|---|
 | The orchestrator: `factory`, the runner, the board, the hub | host | it holds the credentials (forge and tracker logins, Kerberos, profiles) and does everything that leaves the machine: push, merge request, comment, label, transition |
 | The agent: Claude Code or opencode, started by `runner.run_agent` | sandbox | it only reads, or edits files in a job's worktree, and **proposes**; it cannot push or post |
+| A repository's `checks:`, run by the gate (`factory verify`) in a job's worktree | sandbox | the agent has no shell, but the checks execute code it may have written (a test, `tests/run.sh`): that code is the agent's, not the owner's |
 
 The factory already works this way: an agent has no way to push, and each proposal is carried out
 under the `auto` / `ask` / `never` policy. `FACTORY_AGENT` is set in every agent's environment and
@@ -52,8 +53,9 @@ orchestrator needs the tracker, the forge hosts and the CI API of the project.
 
 ## The launcher
 
-Every agent is started in one place, `runner.run_agent`. Set a launcher and its command line goes in
-front of the agent's: `FACTORY_AGENT_LAUNCHER="box run --net off --"` in the environment, or in
+Every agent is started in one place, `runner.run_agent`, and every repository check in another, the
+gate (`core/verify.py`). Both read the launcher from `core/launcher.py`. Set one and its command line
+goes in front: `FACTORY_AGENT_LAUNCHER="box run --net off --"` in the environment, or in
 `config.yaml`:
 
 ```yaml
@@ -61,18 +63,44 @@ agent:
   launcher: box run --net off --
 ```
 
-The agent then runs as `box run --net off -- env FACTORY_AGENT=1 <agent command>`. The marker is
-set again inside because a sandbox may clean the environment it passes on. Without a launcher
-(the default) the agent starts directly, as before. If the launcher is not installed the run fails
-with `could not start <launcher>`; an unbalanced quote is refused before anything starts.
+The agent then runs as `box run --net off -- env FACTORY_AGENT=1 <agent command>`, and each check as
+`box run --net off -- env FACTORY_AGENT=1 bash -c '<check>'`, in the job's worktree in both cases.
+The marker is set again inside because a sandbox may clean the environment it passes on; for a check
+it means code an agent wrote cannot pass for the owner (`factory decide` refuses it). The gate says
+`sandboxed: each check runs through the agent launcher (box)` before the first check.
+
+With a launcher, a check is not skipped because its tool is missing on the host: what the host has
+says nothing about the sandbox, so the check is tried there. A tool missing inside fails with
+`command not found`, which names none of the job's files, so it shows as a `PRE-EXISTING FAILURE`
+and does not fail the gate, as a skipped check would not have. Install what the checks need in the
+sandbox.
+
+If the launcher is not installed the run fails with `could not start <launcher>`; an unbalanced
+quote is refused before anything starts. For the checks the build then stops at once, with that
+reason (incident `checks-unrunnable`), instead of asking the builder to try again.
+
+**Without a launcher** (the default) the agent starts directly, as before, and **the checks run on
+this machine as you**, with your logins, keys and home directory: tests a builder wrote run like
+anything you run. The gate's output says so (`NOT SANDBOXED: ...`, also in `factory verify`), and
+the board's progress line reads `running checks (attempt 1/3) (not sandboxed: on this machine as
+you)`. To refuse that instead, set
+
+```yaml
+agent:
+  sandbox_checks: required
+```
+
+and a job whose repository has checks stops with `refusing to run the repository's checks` until a
+launcher is set. It is off by default so that existing projects keep working.
 
 What the launcher program must do is yours to decide (mounts, network, which environment it
-passes). This repository does not ship one, and no sandbox has been run with it yet.
+passes). Checks often run `git` (linters, pre-commit), so mount the project at the same path inside
+(see above). This repository does not ship one, and no sandbox has been run with it yet.
 
 ## Order of work
 
 1. Decide: mount the project at the same path (nothing to repair), or at another path and run
    `git worktree repair` for each job's worktrees at start. `state.json` needs no change.
-2. ~~A launcher interface behind `run_agent`~~ (done, above).
+2. ~~A launcher interface behind `run_agent`~~, ~~and in front of the gate's checks~~ (done, above).
 3. A first sandboxed run of the build agent; check the approval guard still holds (the tests in
    `tests/py/test_project_guard.py` must pass unchanged).

@@ -1,7 +1,9 @@
 # config.yaml — SHAPE DOCUMENTATION ONLY.
 #
 # agent:
-#   launcher: ""   # a program that starts agents in a sandbox, e.g. "box run --" (docs/sandbox.md)
+#   launcher: ""   # a program that starts agents, and runs the repos' checks, in a sandbox,
+#                  # e.g. "box run --" (docs/sandbox.md). Unset: both run directly, as you.
+#   sandbox_checks: ""   # "required": refuse to run the checks when no launcher is set
 #
 # The real config.yaml is written by `factory create project` (or `factory setup` for a
 # single clone, or the form in `factory serve --hub`) and is yours to edit.

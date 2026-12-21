@@ -5,6 +5,10 @@ Always: every changed YAML file must parse, and when the repo has a
 in lines we did not touch are not ours). Then the repo's own `checks:` from
 config.yaml run in the worktree; a failing check only fails the gate when it
 names a file this change touched.
+
+With a sandbox launcher set (`agent.launcher`, see docs/sandbox.md), each check runs through it,
+like an agent does: a builder may have written the tests and scripts a check executes. Without
+one the checks run on this machine as the owner, and the gate says so.
 """
 import os
 import re
@@ -13,11 +17,25 @@ import subprocess
 import sys
 from pathlib import Path
 
-from factory.core import config, gitx, paths
+from factory.core import config, gitx, launcher, paths
 from factory.errors import FactoryError
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
+
+
+class ChecksUnrunnable(FactoryError):
+    """The checks could not be run at all (a bad or missing launcher, or a refusal to run them
+    unsandboxed): a setup problem for the owner, not something another edit can fix."""
+
+
+def unsandboxed_note():
+    """' (not sandboxed: on this machine as you)' when the checks would run without a launcher,
+    for the board's progress line; '' otherwise (a bad launcher is reported by the run itself)."""
+    try:
+        return "" if launcher.command() else " (not sandboxed: on this machine as you)"
+    except FactoryError:
+        return ""
 
 
 def _changed(wt, base, *patterns):
@@ -89,16 +107,35 @@ def _run_checks(wt, base, say):
     if not checks:
         return ok
     say("== repo-specific checks")
+    try:
+        wrapper = launcher.command()
+    except FactoryError as e:
+        raise ChecksUnrunnable(str(e))
+    if wrapper:
+        say(f"  sandboxed: each check runs through the agent launcher ({wrapper[0]})")
+    elif launcher.checks_must_be_sandboxed():
+        raise ChecksUnrunnable("refusing to run the repository's checks: agent.sandbox_checks is "
+                           "'required' but no agent launcher is set (see docs/sandbox.md)")
+    else:
+        say("  NOT SANDBOXED: no agent launcher is set, so the checks run on this machine as you")
     changed = _changed(wt, base)
     for command in checks:
         if not command.strip():
             continue
         tool = command.split()[0]
-        if not shutil.which(tool):
+        # The host's PATH says nothing about what is installed inside the sandbox.
+        if not wrapper and not shutil.which(tool):
             say(f"  SKIP (tool '{tool}' not installed on this machine): {command}")
             continue
         say(f"  running: {command}")
-        p = subprocess.run(["bash", "-c", command], cwd=wt, capture_output=True, text=True)
+        argv = ["bash", "-c", command]
+        if wrapper:
+            # the agent marker too: code a builder wrote must not pass for the owner
+            argv = [*wrapper, "env", "FACTORY_AGENT=1", *argv]
+        try:
+            p = subprocess.run(argv, cwd=wt, capture_output=True, text=True)
+        except OSError as e:
+            raise ChecksUnrunnable(f"could not start {argv[0]} to run the checks: {e}")
         if p.returncode == 0:
             say(f"  pass: {command}")
             continue

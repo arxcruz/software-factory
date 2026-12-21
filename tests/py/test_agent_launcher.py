@@ -82,3 +82,39 @@ def test_error_a_launcher_with_an_open_quote_is_refused_before_anything_starts(s
     with pytest.raises(runner.RunnerError, match="not a valid command line"):
         run(tmp_path)
     assert "cmd" not in started
+
+
+# The repository's checks go through the same launcher (see test_cmd_verify.py). When they cannot
+# run at all, the build stops at once: another attempt by the builder would change nothing.
+
+def test_error_checks_that_cannot_run_stop_the_build_instead_of_asking_the_builder_again(tmp_path, monkeypatch):
+    from factory import fixer
+    from factory.core import verify
+
+    def unrunnable(*a, **k):
+        raise verify.ChecksUnrunnable("could not start nosuchbox to run the checks: not found")
+    monkeypatch.setattr(fixer.verify, "run", unrunnable)
+    with pytest.raises(fixer.FixError, match="could not start nosuchbox") as e:
+        fixer.gate(tmp_path / "T-1", "app")
+    assert e.value.signal == "checks-unrunnable"
+
+
+def test_happy_other_gate_errors_still_count_as_a_failed_check(tmp_path, monkeypatch):
+    from factory import fixer
+    from factory.errors import FactoryError
+
+    def no_worktree(*a, **k):
+        raise FactoryError("no worktree for app (job T-1)")
+    monkeypatch.setattr(fixer.verify, "run", no_worktree)
+    assert fixer.gate(tmp_path / "T-1", "app") == (False, "no worktree for app (job T-1)\n")
+
+
+def test_happy_the_boards_progress_line_says_when_the_checks_are_not_sandboxed(monkeypatch):
+    from factory.core import verify
+    monkeypatch.delenv("FACTORY_AGENT_LAUNCHER", raising=False)
+    monkeypatch.setattr(runner.config, "load", lambda *a: {})
+    assert verify.unsandboxed_note() == " (not sandboxed: on this machine as you)"
+    monkeypatch.setenv("FACTORY_AGENT_LAUNCHER", "box --")
+    assert verify.unsandboxed_note() == ""
+    monkeypatch.setenv("FACTORY_AGENT_LAUNCHER", "box 'oops")
+    assert verify.unsandboxed_note() == "", "a bad launcher is reported by the run itself, not here"

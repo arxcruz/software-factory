@@ -46,7 +46,7 @@ from factory import profiles
 from factory import tracker
 from factory import useragents
 from factory.core import decisions as board
-from factory.core import download, drafts, paths, refresh, tasks
+from factory.core import download, drafts, launcher, paths, refresh, tasks
 from factory.core import refine as refinement
 from factory.core import state as jobstate
 from factory.errors import FactoryError, UsageError
@@ -1158,19 +1158,11 @@ def build_prompt(ticket, job, report, failures, comments):
 
 def agent_launcher():
     """The program that starts every agent inside a sandbox, as a list; empty (the default)
-    starts the agent directly. `FACTORY_AGENT_LAUNCHER` or `agent.launcher` in config.yaml, for
-    example `openshell run --`: the agent's own command line is appended to it."""
-    import shlex
-    text = os.environ.get("FACTORY_AGENT_LAUNCHER")
-    if not text:
-        try:
-            text = str((config.load().get("agent") or {}).get("launcher") or "")
-        except Exception:  # no config.yaml here (a test, a fresh engine): start the agent directly
-            text = ""
+    starts the agent directly. See factory.core.launcher (the gate's checks use it too)."""
     try:
-        return shlex.split(text)
-    except ValueError as e:
-        raise RunnerError(f"agent launcher is not a valid command line: {e}")
+        return launcher.command()
+    except FactoryError as e:
+        raise RunnerError(str(e))
 
 
 def run_agent(adapter, env, prompt, cwd, log, timeout, permissions="read_only", **options):
@@ -1178,10 +1170,10 @@ def run_agent(adapter, env, prompt, cwd, log, timeout, permissions="read_only", 
                               permissions=permissions, read_dirs=options.get("read_dirs", ()))
     env["FACTORY_AGENT"] = "1"  # `factory decide` refuses to run for an agent
     cmd = adapter.command(env, prompt, permissions=permissions, **options)
-    launcher = agent_launcher()
-    if launcher:
+    wrapper = agent_launcher()
+    if wrapper:
         # the marker is set again inside, in case the sandbox cleans the environment it passes on
-        cmd = [*launcher, "env", "FACTORY_AGENT=1", *cmd]
+        cmd = [*wrapper, "env", "FACTORY_AGENT=1", *cmd]
     # so the board shows what is being paid for
     job = next((p for p in Path(log).parents if (p / "state.json").is_file()), None)
     if job:
