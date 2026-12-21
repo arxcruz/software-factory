@@ -510,7 +510,7 @@ const mountSettings = async (root, opts = {}) => {
   const log = api({"/api/projects/demo/settings": body => body ? {data: {settings: SETTINGS, relabeled: opts.relabeled}} : {data: {settings: SETTINGS}},
     "/api/agents": () => ({data: AGENTS}), "/api/profiles": body => ({data: {...AGENTS, profiles: ["work", body.name || body.agent], made: body.name || body.agent}}), ...(opts.table || {})});
   const events = {closed: [], saved: []};
-  const view = () => html`<${Settings} name="demo" agents=${AGENTS} setAgents=${() => {}} onClose=${m => events.closed.push(m)} onSaved=${m => events.saved.push(m)} /><${ConfirmHost} />`;
+  const view = () => html`<${Settings} name="demo" agents=${opts.agents || AGENTS} setAgents=${() => {}} onClose=${m => events.closed.push(m)} onSaved=${m => events.saved.push(m)} /><${ConfirmHost} />`;
   render(view(), root); await settle();
   return {log, events};
 };
@@ -618,6 +618,44 @@ await t("settings: making a profile chooses it", async root => {
   const inputs = panel.querySelectorAll("input"); await type(inputs[1], "mine");
   await click(button(root, "make profile"));
   assert.equal(panel.querySelectorAll(".note").pop().textContent, "made mine and chose it; save to keep the choice");
+});
+await t("settings: the model of the profile the project uses is shown and saved to that profile, before the settings", async root => {
+  const agents = {...AGENTS, profiles: ["work", "oc"], details: {work: {agent: "claude", model: ""}, oc: {agent: "opencode", model: "a/b"}}};
+  const {log, events} = await mountSettings(root, {agents, table: {"/api/profiles/work/model": body => ({data: {...agents, details: {...agents.details, work: {agent: "claude", model: body.model}}}})}});
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  const field = root.querySelector("#s-profile-model");
+  assert.equal(field.value, ""); assert.equal(field.attrs.placeholder, "the agent's default");
+  assert.ok(root.querySelectorAll("label").some(l => l.textContent === "Model of work (claude)"));
+  assert.match(root.querySelector(".panel:not([hidden])").textContent, /changes every project that uses work/, "it says the profile is shared");
+  await type(field, " claude-sonnet-5-5 ");
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  const urls = log.filter(([, b]) => b).map(([u]) => u);
+  assert.deepEqual(urls, ["/api/profiles/work/model", "/api/projects/demo/settings"], "the model first, then the settings");
+  assert.deepEqual(log.find(([u]) => u === "/api/profiles/work/model")[1], {model: "claude-sonnet-5-5"});
+  assert.equal(events.saved.length, 1);
+});
+await t("settings: an unchanged model is not sent; a refused one stops the save and says why", async root => {
+  const agents = {...AGENTS, details: {work: {agent: "claude", model: "opus"}}};
+  let {log} = await mountSettings(root, {agents});
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  assert.ok(!log.some(([u]) => u.includes("/model")), "nothing changed: the profile is left alone");
+  ({log} = await mountSettings(root, {agents, table: {"/api/profiles/work/model": () => ({ok: false, data: {error: "an opencode profile needs a model, provider/model"}})}}));
+  await click(root.querySelectorAll("#s-tabs button")[4]); await type(root.querySelector("#s-profile-model"), "x");
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  assert.match(root.querySelector("#s-err").textContent, /needs a model/); assert.ok(!log.some(([u, b]) => u === "/api/projects/demo/settings" && b));
+});
+await t("settings: a profile that could not be made is said in red; a filled-in one never made is asked about on save", async root => {
+  const {log, events} = await mountSettings(root, {table: {"/api/profiles": () => ({ok: false, data: {error: "a profile named 'claude' already exists: give the new one another name"}})}});
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  const panel = root.querySelectorAll(".panel")[4], inputs = panel.querySelectorAll("input");
+  await type(inputs[inputs.length - 1], "claude-sonnet-5-5");
+  await click(button(root, "make profile"));
+  const msg = root.querySelector("#s-made-msg"); assert.equal(msg.attrs.class, "err"); assert.match(msg.textContent, /already exists: give the new one another name/);
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  assert.match(root.querySelector(".cm-text").textContent, /never made/);
+  await click(button(root, "Go back")); assert.equal(events.saved.length, 0); assert.ok(!log.some(([u, b]) => u === "/api/projects/demo/settings" && b));
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  await click(button(root, "Save without it")); assert.equal(events.saved.length, 1);
 });
 await t("settings: the Repositories tab edits the list: an existing name is fixed, fork shows the upstream, remove asks, add makes a row, and the list is saved", async root => {
   const data = {...SETTINGS, repos: [{name: "app", origin: "git@x:me/app.git", checks: ["make"], flags: []}]};

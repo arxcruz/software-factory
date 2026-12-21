@@ -60,6 +60,54 @@ def create(name, agent="claude", config_dir="", model=""):
     return target
 
 
+# the two lines of a profile the hub reads and changes; the rest (credentials, a config folder) is left alone
+SETTING = re.compile(r"^\s*(?:export\s+)?(FACTORY_AGENT_TYPE|FACTORY_MODEL)=(.*)$")
+
+
+def _path(name):
+    if not NAME.match(name or ""):
+        raise FactoryError("profile names are letters, digits, '_' and '-', starting with a letter or digit")
+    path = folder() / f"{name}.env"
+    if not path.is_file():
+        raise FactoryError(f"no profile named '{name}'", code=404)
+    return path
+
+
+def _value(raw):
+    try:
+        words = shlex.split(raw, comments=True)
+    except ValueError:
+        return raw.strip()
+    return words[0] if words else ""
+
+
+def details(name):
+    """{agent, model} of a profile, read from its file without running it. A model set some other way
+    (a value built by the shell) reads as it is written."""
+    found = {}
+    for line in _path(name).read_text().splitlines():
+        match = SETTING.match(line)
+        if match:
+            found[match.group(1)] = _value(match.group(2))
+    return {"agent": found.get("FACTORY_AGENT_TYPE", "claude"), "model": found.get("FACTORY_MODEL", "")}
+
+
+def set_model(name, model):
+    """Set the model a profile's runs use; "" takes it out (the agent's default). Only the model line
+    changes. Every project that uses the profile gets it."""
+    path = _path(name)
+    model = (model or "").strip()
+    if "\n" in model or "\r" in model:
+        raise FactoryError("a model is one line")
+    if details(name)["agent"] == "opencode" and "/" not in model:
+        raise FactoryError("an opencode profile needs a model, provider/model")
+    lines = [line for line in path.read_text().splitlines()
+             if not (SETTING.match(line) and SETTING.match(line).group(1) == "FACTORY_MODEL")]
+    if model:
+        lines.append(f"FACTORY_MODEL={shlex.quote(model)}")
+    _write(path, "\n".join(lines) + "\n")
+
+
 def import_current(name):
     """A profile from this clone's agent.env."""
     target = _target(name)

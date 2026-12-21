@@ -1,7 +1,7 @@
 import {html, useEffect, useRef, useState, api, problemText} from "/ui/lib.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Check, Choice, Field, Pills, Text} from "/ui/components/Field.mjs";
-import {POLICY_CHOICES, POLICY_HELP, applies, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
+import {POLICY_CHOICES, POLICY_HELP, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
 
 const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories"];
 
@@ -16,7 +16,8 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
   const [values, setValues] = useState({});
   const [tab, setTab] = useState(0);
   const [err, setErr] = useState("");
-  const [made, setMade] = useState({agent: "claude", name: "", model: "", msg: ""});
+  const [made, setMade] = useState({agent: "claude", name: "", model: "", msg: "", bad: false});
+  const [models, setModels] = useState({});     // a profile's model as typed here, by profile name
   const [size, setSize] = useState(() => { const p = savedPrefs(); return {zoom: p.zoom || 1, w: p.w || 0, h: p.h || 0}; });
   const card = useRef(null), pressed = useRef(false);
   const setZoom = step => setSize(prev => { const zoom = clampZoom(prev.zoom + step); remember({zoom}); return {...prev, zoom}; });
@@ -52,6 +53,10 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
   const save = async ev => {
     ev.preventDefault();
     try {
+      if (unmadeProfile(made) && !await confirmModal("\"Make a profile\" is filled in, but that profile was never made.\n\n"
+        + "Save without it? To make it, use the \"make profile\" button first.", {yes: "Save without it", no: "Go back"})) return;
+      for (const [profile, model] of modelChanges(agents.details, models))
+        setAgents(await api("/api/profiles/" + encodeURIComponent(profile) + "/model", {model}));
       const changes = changesFor(data, values);
       const ask = prefixQuestions(data, changes);
       if (ask) {
@@ -69,12 +74,15 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
       const r = await api("/api/profiles", {agent: made.agent, name: made.name, model: made.model});
       setAgents(r);
       set("profiles.default")(r.made);
-      setMade(m => ({...m, msg: "made " + r.made + " and chose it; save to keep the choice"}));
-    } catch (e) { setMade(m => ({...m, msg: problemText(e)})); }
+      setMade({agent: made.agent, name: "", model: "", msg: "made " + r.made + " and chose it; save to keep the choice", bad: false});
+    } catch (e) { setMade(m => ({...m, msg: problemText(e), bad: true})); }
   };
   const known = agents.profiles.slice();
   const chosen = values["profiles.default"];
   if (chosen && !known.includes(chosen)) known.push(chosen);
+  const chosenDetails = (agents.details || {})[chosen];
+  const chosenModel = chosen in models ? models[chosen] : chosenDetails?.model || "";
+  const sharedWith = "every project that uses " + chosen;
   const prefixLabel = values["prefixes.label"];
   const rows = values.repos || [];
   const setRow = (i, patch) => setValues(prev => ({...prev, repos: prev.repos.map((r, n) => n === i ? {...r, ...patch, ...(patch.fork === false ? {upstream: ""} : {})} : r)}));
@@ -106,12 +114,16 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
       <${Pills} options=${POLICY_CHOICES[k] || ["auto", "ask", "never"]} value=${values["policy." + k]} onChange=${set("policy." + k)} /><//>`)}`,
     html`<${Field} label="Profile this project uses" help=${known.length ? "the profiles found on this machine" : "none on this machine yet: make one below"}>
         <${Choice} options=${["", ...known]} value=${values["profiles.default"]} onChange=${set("profiles.default")} /><//>
+      ${chosenDetails ? html`<${Field} label=${"Model of " + chosen + " (" + chosenDetails.agent + ")"}
+          help=${(chosenDetails.agent === "opencode" ? "provider/model. " : "empty: the agent's default (for claude, the model in your Claude settings). ")
+            + "Saved to the profile, so it changes " + sharedWith + "."}>
+        <${Text} id="s-profile-model" placeholder="the agent's default" value=${chosenModel} onChange=${v => setModels(m => ({...m, [chosen]: v}))} /><//>` : null}
       <${Field} label="Other profiles that may be used" help="comma separated; the one above is always allowed">${text("profiles.allowed")}<//>
       <h3 style="margin:14px 0 0;font-size:14px">Make a profile</h3>
       <${Field} label="Agent"><${Choice} options=${agents.agents.map(a => a.name)} value=${made.agent} onChange=${v => setMade(m => ({...m, agent: v}))} /><//>
       <${Field} label="Profile name"><${Text} placeholder="same as the agent" value=${made.name} onChange=${v => setMade(m => ({...m, name: v}))} /><//>
       <${Field} label="Model" help="opencode needs provider/model; agy cannot be used yet"><${Text} placeholder="the agent's default" value=${made.model} onChange=${v => setMade(m => ({...m, model: v}))} /><//>
-      <button type="button" onClick=${makeProfile}>make profile</button><div class="note">${made.msg}</div>`,
+      <button type="button" onClick=${makeProfile}>make profile</button><div class=${made.bad ? "err" : "note"} id="s-made-msg">${made.msg}</div>`,
     html`<div id="s-repos">${rows.map((r, i) => html`<div class="repo" data-repo=${r.name}>
         <${Text} placeholder="name" class="r-name" disabled=${r.old} value=${r.name} onChange=${v => setRow(i, {name: v})} />
         <${Text} placeholder="clone URL (git@github.com:you/app.git)" class="r-origin" value=${r.origin} onChange=${v => setRow(i, {origin: v})} />
@@ -126,7 +138,7 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
   const helps = {2: "Off: nothing starts unless you start it from the board. On: the factory looks for waiting tasks on its own and works on them, within the approvals below.",
     3: "What the factory may do without asking. ask = it waits for you on the board; auto = it just does it; never = it does not. Merging is always never.",
     5: "The code the project works on. A new repository is cloned when you save (a wrong address stops the save). Changing own repository / fork or the upstream updates the existing clone's remotes. Removing one keeps its clone and worktrees on disk. The name of an existing repository cannot be changed: remove it and add it again.",
-    4: "An agent profile says which agent works on the project's tasks (claude, opencode, codex or agy) and with which model. One is needed before any task can start."};
+    4: "An agent profile says which agent works on the project's tasks (claude, opencode, codex or agy) and with which model. One is needed before any task can start. Profiles belong to this machine: every project can use them."};
   // a drag that starts inside the window (the resize corner, a text selection) and ends outside it is not a backdrop click
   const style = {"--mz": size.zoom};
   if (size.w) style["--modal-w"] = Math.min(size.w, innerWidth * 0.99) + "px";

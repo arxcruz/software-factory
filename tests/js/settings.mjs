@@ -1,7 +1,7 @@
 // The settings logic of the hub page (src/factory/core/hub_page/settings.mjs), with no DOM: which fields apply,
 // and what a save sends. usage: node --import ./register.mjs settings.mjs
 import assert from "node:assert/strict";
-import {POLICY_CHOICES, applies, blankRepoRow, changesFor, initialValues, prefixQuestions, repoAnswers} from "/hub/settings.mjs";
+import {POLICY_CHOICES, applies, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile} from "/hub/settings.mjs";
 
 let failed = 0;
 const t = (name, fn) => { try { fn(); console.log("ok   " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n" + (e.stack || e)); } };
@@ -112,6 +112,16 @@ t("repositories: unchecking fork drops the upstream, a blank branch is left out,
 });
 t("repositories: an older project with none starts empty", () => {
   assert.deepEqual(initialValues(base()).repos, []);
+});
+
+t("profile models: only a changed one, of a profile that exists, trimmed; an unmade profile is one with a name or a model", () => {
+  const details = {work: {agent: "claude", model: "opus"}, plain: {agent: "claude", model: ""}};
+  assert.deepEqual(modelChanges(details, {}), []);
+  assert.deepEqual(modelChanges(details, {work: " opus ", plain: ""}), [], "the same as the file");
+  assert.deepEqual(modelChanges(details, {work: " claude-sonnet-5-5 ", plain: "x", gone: "y"}), [["work", "claude-sonnet-5-5"], ["plain", "x"]]);
+  assert.deepEqual(modelChanges(details, {work: ""}), [["work", ""]], "emptied: back to the agent's default");
+  assert.equal(unmadeProfile({agent: "claude", name: "", model: ""}), false);
+  assert.equal(unmadeProfile({agent: "claude", name: "", model: "m"}), true); assert.equal(unmadeProfile({agent: "claude", name: " n ", model: ""}), true);
 });
 
 console.log(failed ? failed + " failed" : "all passed");

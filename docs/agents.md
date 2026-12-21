@@ -12,7 +12,8 @@ A *profile* names the program, the account and the model a run uses. Profiles li
 `~/.config/software-factory/profiles/`, outside any repository, and a project says which it may use
 (`profiles:` in [config.md](config.md#profiles)). One is needed before any task can start. The table of programs,
 and why `agy` is refused, is in [projects.md](projects.md#unattended-work-and-agent-accounts). Make one with the
-new-project form, the settings' *Agent accounts* tab, or `factory create profile`.
+new-project form, the settings' *Agent accounts* tab, or `factory create profile`. The same tab changes the model of
+the profile the project uses; the card's activity shows the model each run used (`model: ...`).
 
 With more than one allowed profile, the board's top bar shows the default and each job's window lets you pick.
 

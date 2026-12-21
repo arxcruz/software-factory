@@ -25,6 +25,7 @@ DEFAULT_PORT = 8760
 PAGE_DIR = Path(__file__).resolve().parent / "hub_page"
 STATIC = {"/ui/": page.UI_DIR, "/hub/": PAGE_DIR}   # what the page loads: shared parts and its own files
 SETTINGS_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/settings$")
+PROFILE_MODEL_PATH = re.compile(r"^/api/profiles/([A-Za-z0-9][A-Za-z0-9_-]*)/model$")
 NAME_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/(start|stop|remove)$")
 
 
@@ -203,8 +204,9 @@ def answers_of(form):
 
 def agent_info():
     """The agents a profile can use, and the profiles on this machine, for the pages' choices."""
+    names = agent_profiles.names()
     return {"agents": [{"name": n, "usable": bool(a().capabilities)} for n, a in agents.ADAPTERS.items()],
-            "profiles": agent_profiles.names()}
+            "profiles": names, "details": {n: agent_profiles.details(n) for n in names}}
 
 
 def make_profile(form):
@@ -214,8 +216,19 @@ def make_profile(form):
     agent = form.get("agent") if isinstance(form.get("agent"), str) else ""
     name = form["name"].strip() if isinstance(form.get("name"), str) and form["name"].strip() else agent
     model = form.get("model").strip() if isinstance(form.get("model"), str) else ""
+    if name in agent_profiles.names():
+        # the trap this was: an empty name is the agent's, and "claude" is usually taken already
+        raise FactoryError(f"a profile named '{name}' already exists: give the new one another name, "
+                           "or change the model of the one the project uses, above")
     agent_profiles.create(name, agent, "", model)
     return name
+
+
+def set_profile_model(name, form):
+    """Change a profile's model from {model}; "" goes back to the agent's default."""
+    if not isinstance(form, dict) or not isinstance(form.get("model", ""), str):
+        raise FactoryError("expected {model}")
+    agent_profiles.set_model(name, form.get("model", ""))
 
 
 def create_project(form):
@@ -302,6 +315,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/profiles":
                 made = make_profile(form)           # first: the list that follows includes it
                 return self._json(200, dict(agent_info(), ok=True, made=made))
+            match = PROFILE_MODEL_PATH.match(path)
+            if match:
+                set_profile_model(match.group(1), form)
+                return self._json(200, dict(agent_info(), ok=True))
             match = SETTINGS_PATH.match(path)
             if match:
                 return self._json(200, dict(save_settings(match.group(1), form), ok=True))
