@@ -73,7 +73,7 @@ Running in a sandbox (see [sandbox.md](sandbox.md#the-launcher)). Not in the hub
 | Key | Meaning |
 |---|---|
 | `launcher` | a program put in front of every agent **and every repository check**, for example `box run --net off --`; the command to run inside is appended. Unset (the default), both run directly on this machine as you. `FACTORY_AGENT_LAUNCHER` in the environment wins over it |
-| `checks_launcher` | the same, for the repository checks only; unset, they use `launcher`. `bin/sandbox-macos` is the factory's own, for macOS projects (see [sandbox.md](sandbox.md#macos-projects-binsandbox-macos)). `FACTORY_CHECKS_LAUNCHER` wins over it |
+| `checks_launcher` | the same, for the repository checks only; unset, they use `launcher`. The factory has two: `bin/sandbox-arapuca`, for [Arapuca](https://github.com/LeGambiArt/arapuca) on macOS and Linux, which you install yourself (see [sandbox.md](sandbox.md#arapuca-binsandbox-arapuca)), and `bin/sandbox-macos`, for macOS projects (see [sandbox.md](sandbox.md#macos-projects-binsandbox-macos)). `FACTORY_CHECKS_LAUNCHER` wins over it |
 | `sandbox_checks` | `required` refuses to run a repository's checks when no launcher is set: the job stops and says why. Unset (the default), they run on this machine as you |
 
 ## `runner`

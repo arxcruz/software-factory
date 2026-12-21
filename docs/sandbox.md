@@ -105,8 +105,54 @@ launcher is set. It is off by default so that existing projects keep working.
 What the launcher program must do is yours to decide (mounts, network, which environment it
 passes). Checks often run `git` (linters, pre-commit), so mount the project at the same path inside
 (see above). `bin/setup.sh --configure` and `--import` keep the `agent:` section when they rewrite
-`config.yaml`. The factory ships one launcher, for the checks of macOS projects (below); no
-sandbox for agents is shipped or tested yet.
+`config.yaml`. The factory has two launchers for the checks: `bin/sandbox-arapuca`, for Arapuca on
+macOS and Linux, and `bin/sandbox-macos`, for macOS projects (both below). No sandbox for agents is
+shipped or tested yet.
+
+Whether a project's checks run in a sandbox, and in which, is that project's choice: it is set per
+project in its `config.yaml`, and a project that sets no launcher runs its checks as before.
+
+## Arapuca: `bin/sandbox-arapuca`
+
+The factory supports [Arapuca](https://github.com/LeGambiArt/arapuca), a process sandbox for macOS
+(Seatbelt) and Linux (Landlock, seccomp, namespaces), but does not ship it: install it yourself from
+its [releases](https://github.com/LeGambiArt/arapuca/releases), put `arapuca` on the `PATH` or set
+`ARAPUCA_BIN` to its full path, and name the launcher:
+
+```yaml
+agent:
+  checks_launcher: bin/sandbox-arapuca
+```
+
+Without Arapuca the launcher says how to install it and exits 126, and the gate stops before any
+check runs: the checks never fall back to running unsandboxed.
+
+Inside, a check:
+- may write only in the job's worktree. `HOME` and `TMPDIR` are private temporary folders, so the
+  owner's logins, keys and personal files are not there to read;
+- can read the system and toolchain folders Arapuca allows, the clone's `.git` folder (read-only:
+  a job's worktree keeps its git data there), and on macOS Xcode's folders (read-only), which
+  `/usr/bin/git` and the Swift tools need. Nothing else of the disk, other repositories included;
+- has no network.
+
+What a project needs beyond that goes in the setting as Arapuca flags, after the launcher (two examples, one per project):
+
+```yaml
+agent:
+  # a Swift package: its linker writes in /private/tmp whatever TMPDIR says
+  checks_launcher: bin/sandbox-arapuca -v /private/tmp
+  # tests that start a server, with a virtualenv outside the worktree
+  checks_launcher: bin/sandbox-arapuca --allow-network-listeners -v /path/to/.venv:ro
+```
+
+On macOS `--allow-network-listeners` is not kept to `127.0.0.1` (a Seatbelt limit), so a test server
+can be reached from the network while it runs. A Swift package's check is `swift test
+--disable-sandbox`, as under `bin/sandbox-macos` (below). On macOS, Arapuca 0.2.9 lets a process
+signal only itself, so a suite that stops a server it started hangs; the fix is
+[LeGambiArt/arapuca#126](https://github.com/LeGambiArt/arapuca/pull/126).
+
+Tried on a Swift app (225 tests) and on the factory's own suites (pytest, `tests/run.sh`, the
+JavaScript tests).
 
 ## macOS projects: `bin/sandbox-macos`
 
