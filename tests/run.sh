@@ -20,7 +20,7 @@ get = lambda path: urllib.request.urlopen(base + path, timeout=10).read().decode
 html = get("/")
 html = html.replace('<link rel="stylesheet" href="/board/style.css">', "<style>\n" + get("/board/style.css") + "</style>")
 # the cards and columns are components now: their source follows as plain text, so "the board has this code" still reads
-for name in ("app.mjs", "busy.mjs", "main.mjs", "cards.mjs", "markdown.mjs", "components/Card.mjs", "components/Board.mjs", "components/Modal.mjs", "components/Spec.mjs", "components/Decisions.mjs", "components/Output.mjs", "components/Rca.mjs", "components/Lessons.mjs", "components/Agents.mjs", "components/Detail.mjs", "components/Questions.mjs"):
+for name in ("app.mjs", "busy.mjs", "main.mjs", "cards.mjs", "markdown.mjs", "components/Card.mjs", "components/Board.mjs", "components/Modal.mjs", "components/Spec.mjs", "components/Decisions.mjs", "components/Output.mjs", "components/Rca.mjs", "components/Lessons.mjs", "components/Agents.mjs", "components/Detail.mjs", "components/Questions.mjs", "components/NewIssue.mjs"):
     html += '<script type="text/plain" data-file="%s">\n%s</script>\n' % (name, get("/board/" + name))
 print(html)
 PY
@@ -551,7 +551,7 @@ t "dashboard serves the validation-incomplete flag and badge"
   sleep 2   # let the first refresh finish before reading
   curl -s "http://127.0.0.1:$PORT9/api/jobs" \
     | jq -e '.jobs[] | select(.ticket == "TEST-8") | .state.repos[] | select(.validation_incomplete == true)' >/dev/null \
-    && page_of $PORT9 | grep -q 'validation incomplete' \
+    && grep -q 'validation incomplete' <<<"$(page_of $PORT9)" \
     && ok || fail "flag missing from served JSON or page"
   { kill $SRV9 && wait $SRV9; } 2>/dev/null
 echo "== config.yaml: setup, import, prefixes"

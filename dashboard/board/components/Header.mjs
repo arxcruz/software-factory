@@ -68,6 +68,7 @@ export function Header() {
     <button id="refresh" disabled=${busy === "status"} title="Run bin/check.sh on jobs with submitted MRs" onClick=${refreshStatus}>${busy === "status" ? "refreshing…" : "refresh status"}</button>
     <span id="refresh-state" class="note">${refreshText(refresh)}</span>
     <button id="update-repos" disabled=${busy === "repos"} title="Fetch remotes, rebase main branches and job worktrees (factory sync)" onClick=${refreshRepos}>${busy === "repos" ? "refreshing repos…" : "refresh repos"}</button>
+    <button id="new-issue-btn" title="Open a new issue in the tracker: an agent checks it against the repositories and asks you a few questions first" onClick=${() => call("viewNewIssue")}>new issue</button>
     <button id="project-chat" title="Ask about the whole project: standup, factory problems" onClick=${() => window.viewOutput(".project")}>project chat</button>
     <button id="agents-btn" title="The agents the factory runs, and the ones your pack adds" onClick=${() => call("viewAgents")}>agents</button>
     <button id="lessons-btn" title="What the factory proposes to learn from its mistakes" onClick=${() => call("viewLessons")}>lessons<span id="lessons-n">${lessonsPending ? html` <span class="pill warn">${lessonsPending}</span>` : ""}</span></button>

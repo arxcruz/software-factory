@@ -5,7 +5,8 @@
 //   if (await confirmModal("Delete the report?")) ...       // anywhere
 //
 // confirmModal(text, {yes, no}) resolves true on yes, false on no, Escape or a click outside. The buttons are
-// "Cancel" and the first word of the question ("Start", "Delete", ...), red for Delete, Remove and Stop;
+// "Cancel" (outlined: see the button convention in ui.css) and the first word of the question ("Start",
+// "Delete", ...), red for Delete, Remove and Stop;
 // `yes` and `no` give them other words ("Rename them" / "Leave them"). Focus starts on the no button, so
 // Enter alone never does the thing asked about.
 import {html, useEffect, useRef, useState} from "/ui/lib.mjs";
@@ -40,7 +41,7 @@ export function ConfirmHost() {
     <div class="cm-card" role="dialog">
       <p class="cm-text">${ask.text}</p>
       <div class="cm-buttons">
-        <button type="button" ref=${no} onClick=${() => done(false)}>${ask.labels.no || "Cancel"}</button>
+        <button type="button" class="secondary" ref=${no} onClick=${() => done(false)}>${ask.labels.no || "Cancel"}</button>
         <button type="button" class=${danger ? "danger" : "go"} onClick=${() => done(true)}>${ask.labels.yes || word}</button>
       </div>
     </div></div>`;

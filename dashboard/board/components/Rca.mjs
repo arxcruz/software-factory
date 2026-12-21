@@ -65,5 +65,5 @@ export function Rca() {
   const {mode, report} = useStore(rcaView);
   if (mode === "builds") return html`<${Builds} />`;
   return html`<${Html} class="mdspec" html=${md(report)} />
-    ${mode === "build" ? html`<div class="dline"><button onClick=${() => window.viewBuildRcas()}>← back</button></div>` : null}`;
+    ${mode === "build" ? html`<div class="dline"><button class="secondary" onClick=${() => window.viewBuildRcas()}>← back</button></div>` : null}`;
 }

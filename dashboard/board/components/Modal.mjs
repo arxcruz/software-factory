@@ -8,9 +8,10 @@ import {Rca} from "/board/components/Rca.mjs";
 import {Lessons} from "/board/components/Lessons.mjs";
 import {Agents} from "/board/components/Agents.mjs";
 import {Questions} from "/board/components/Questions.mjs";
+import {NewIssue} from "/board/components/NewIssue.mjs";
 
 // the windows, by the name the board asks for
-export const VIEWS = {decisions: Decisions, spec: Spec, output: Output, rca: Rca, lessons: Lessons, agents: Agents, questions: Questions};
+export const VIEWS = {decisions: Decisions, spec: Spec, output: Output, rca: Rca, lessons: Lessons, agents: Agents, questions: Questions, newIssue: NewIssue};
 
 const KEY = "factory.modal";
 
@@ -20,8 +21,13 @@ const remember = patch => { try { localStorage.setItem(KEY, JSON.stringify({...s
 
 export const modal = createStore({open: false, view: null, ticket: "", suffix: "", url: "", zoom: 1, w: 0, h: 0});
 
-// what the board asks for: opening re-reads the remembered size, so another tab's choice is not lost
-export const show = patch => modal.set(patch.open ? {...savedPrefs(), ...patch} : patch);
+// what the board asks for: opening re-reads the remembered size, so another tab's choice is not lost.
+// `full: true` opens it over the whole window this time, without changing the size remembered for the others.
+export const fullSize = () => ({w: Math.floor(innerWidth * 0.98), h: Math.floor(innerHeight * 0.96)});
+export const show = patch => {
+  const {full, ...rest} = patch;
+  modal.set(rest.open ? {w: 0, h: 0, ...savedPrefs(), ...(full ? fullSize() : {}), ...rest} : rest);
+};
 
 export const clampZoom = z => Math.min(3, Math.max(0.6, Math.round(z * 10) / 10));
 

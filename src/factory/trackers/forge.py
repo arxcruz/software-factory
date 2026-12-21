@@ -124,6 +124,34 @@ class Forge(Backend):
         host, repo = self.repo(cfg)
         return f"https://{host}/{repo}/{self.web_issues}/{{n}}"
 
+    def new_issue_fields(self, cfg):
+        # neither has story points on a plain issue (GitLab's weight is a paid feature), nor issue types
+        return {"labels": True, "points": False, "types": [], "assign": True}
+
+    def known_labels(self, cfg):
+        # a label that does not exist yet is made when the issue is opened: these are only offered first
+        _, repo = self.repo(cfg)
+        try:
+            known = [l.get("name") for l in self.api(cfg, self.labels_path(repo)) or [] if isinstance(l, dict)]
+        except (TrackerError, ValueError, subprocess.SubprocessError):
+            return []
+        return [n for n in known if isinstance(n, str) and n][:100]
+
+    def create_issue(self, cfg, issue):
+        _, repo = self.repo(cfg)
+        made = self.api(cfg, self.new_issue_path(repo), "POST", self.new_issue_body(cfg, issue)) or {}
+        number = made.get("number") or made.get("iid")
+        if not number:
+            raise TrackerError(f"{self.tool} did not say which issue it opened")
+        ticket, warnings = f"issue-{number}", []
+        # a forge drops an assignee it does not accept without saying so: look, and assign again if needed
+        if issue["assign"] and not self.names_of(made):
+            try:
+                self.assign_to_me(cfg, ticket)
+            except TrackerError as e:
+                warnings.append(f"not assigned to you: {e}")
+        return {"ticket": ticket, "url": made.get("html_url") or made.get("web_url") or "", "warnings": warnings}
+
 
 @register
 class GitHub(Forge):
@@ -161,6 +189,19 @@ class GitHub(Forge):
 
     def remove_label(self, cfg, ticket, label):
         self.api(cfg, self.issue_path(cfg, ticket) + f"/labels/{quote(label, safe='')}", "DELETE")
+
+    def new_issue_path(self, repo):
+        return f"repos/{repo}/issues"
+
+    def labels_path(self, repo):
+        return f"repos/{repo}/labels?per_page=100"
+
+    def new_issue_body(self, cfg, issue):
+        fields = [("title", issue["title"]), ("body", issue["body"])]
+        fields += [("labels[]", label) for label in issue["labels"]]
+        if issue["assign"]:
+            fields.append(("assignees[]", self.me(cfg)))
+        return fields
 
 
 @register
@@ -203,6 +244,23 @@ class GitLab(Forge):
 
     def remove_label(self, cfg, ticket, label):
         self.api(cfg, self.issue_path(cfg, ticket), "PUT", [("remove_labels", label)])
+
+    def new_issue_path(self, repo):
+        return f"projects/{quote(repo, safe='')}/issues"
+
+    def labels_path(self, repo):
+        return f"projects/{quote(repo, safe='')}/labels?per_page=100"
+
+    def new_issue_body(self, cfg, issue):
+        fields = [("title", issue["title"]), ("description", issue["body"])]
+        if issue["labels"]:
+            fields.append(("labels", ",".join(issue["labels"])))
+        if issue["assign"]:
+            mine = (self.api(cfg, "user") or {}).get("id")
+            if not mine:
+                raise TrackerError("could not find your GitLab user id")
+            fields.append(("assignee_ids[]", mine))
+        return fields
 
 
 def _task_record(ticket, issue, people, body, comments, me):

@@ -46,7 +46,7 @@ from factory import profiles
 from factory import tracker
 from factory import useragents
 from factory.core import decisions as board
-from factory.core import download, paths, refresh, tasks
+from factory.core import download, drafts, paths, refresh, tasks
 from factory.core import refine as refinement
 from factory.core import state as jobstate
 from factory.errors import FactoryError, UsageError
@@ -312,7 +312,8 @@ def other_jobs(job):
 
 def read_dirs(job):
     """Folders a read-only agent may read besides its job: other jobs, repos."""
-    folders = [p.parent for p in JOBS_DIR.glob("*/state.json") if p.parent != job]
+    folders = [p.parent for p in JOBS_DIR.glob("*/state.json")
+               if p.parent != job and not p.parent.name.startswith(drafts.PREFIX)]
     clones = [paths.repos_dir()]
     try:
         clones += [paths.repo_dir(name) for name in cfg_repo_names()]
@@ -660,6 +661,7 @@ def review_spec(cfg, job, requested, decision):
     parts.append("## Task\n\n" + (job / "ticket.md").read_text())
     for title, path in (("The owner's answers", job / "answers.json"),
                         ("Research notes", FACTORY_DIR / "research" / job.name / "research.md"),
+                        ("Interview before the task was opened", FACTORY_DIR / "research" / job.name / "interview.md"),
                         ("The spec to review", job / "spec.md")):
         if path.is_file():
             parts.append(f"## {title}\n\n" + path.read_text())
@@ -743,6 +745,7 @@ def write_spec(cfg, job, requested, feedback=""):
     parts.append("## Task\n\n" + (job / "ticket.md").read_text())
     for title, path in (("The owner's answers", job / "answers.json"),
                         ("Research notes", FACTORY_DIR / "research" / job.name / "research.md"),
+                        ("Interview before the task was opened", FACTORY_DIR / "research" / job.name / "interview.md"),
                         ("Current spec", job / "spec.md" if feedback else job / "-")):
         if path.is_file():
             parts.append(f"## {title}\n\n" + path.read_text())
@@ -857,7 +860,7 @@ def handlers(cfg, job, requested):
         try:
             commits = builder.build(cfg, job, ctx, memory, lambda: write_json(memory_file, memory))
         except Exception as e:
-            job_phase(job, "needs-human", f"build stopped: {str(e)[:300]}")
+            job_phase(job, "needs-human", f"build stopped: {actions.headline(e)}")
             raise
         (job / "fixes").mkdir(exist_ok=True)
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
@@ -985,6 +988,9 @@ def research(ticket, job, requested):
     parts.append("## Repositories\n\n" + "\n".join(
         f"- {r['name']}: {paths.repo_dir(r['name'])}" for r in cfg["repos"]))
     parts.append("## Task\n\n" + (job / "ticket.md").read_text())
+    interview = FACTORY_DIR / "research" / ticket / "interview.md"
+    if interview.is_file():
+        parts.append("## Interview before the task was opened\n\n" + interview.read_text())
     parts.append(other_jobs(job))
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     (job / "runs").mkdir(exist_ok=True)
@@ -999,6 +1005,107 @@ def research(ticket, job, requested):
     target.mkdir(parents=True, exist_ok=True)
     (target / "research.md").write_text(FIX_BLOCK.sub("", result["text"]).strip() + "\n")
     dash("note", ticket, "research is ready")
+
+
+def known_tasks():
+    """The tasks the factory already knows of (jobs, waiting tasks, the Backlog), as lines, so the
+    interview agent can spot a request that is already a task."""
+    lines = []
+    for path in sorted(JOBS_DIR.glob("*/state.json")):
+        if path.parent.name.startswith("."):
+            continue
+        state = read_json(path, {})
+        lines.append(f"- {path.parent.name} (job, phase {state.get('phase')}): {state.get('summary') or ''}".rstrip(": "))
+    for name in (".todos.json", ".backlog.json"):
+        data = read_json(JOBS_DIR / name, {})
+        for t in (data.get("tickets") if isinstance(data, dict) else data) or []:
+            if isinstance(t, dict) and t.get("ticket"):
+                lines.append(f"- {t['ticket']} (open task): {t.get('summary', '')}")
+    return "## Tasks the factory knows of\n\n" + ("\n".join(dict.fromkeys(lines)) or "(none)")
+
+
+def interview(ticket, job, requested):
+    """Answer the owner's newest turn of a new-issue draft: questions, or a draft of the task."""
+    with paths.use_jobs_dir(JOBS_DIR):
+        return _interview(ticket, job, requested)
+
+
+def _interview(ticket, job, requested):
+    cfg = config.load()
+    try:
+        draft = drafts.load(ticket)
+    except drafts.DraftError as e:
+        raise RunnerError(str(e))
+    if not drafts.waiting_for_agent(draft):
+        return
+    try:
+        name, env, adapter = prepare(cfg, job, requested)
+        try:
+            fields = tracker.new_issue_fields(cfg)
+        except (tracker.TrackerError, subprocess.TimeoutExpired) as e:
+            raise RunnerError(f"cannot read the tracker: {e}")
+        message = drafts.owner_message(draft)
+        if drafts.rounds(draft) >= drafts.MAX_ROUNDS:
+            message += ("\n\nYou have asked enough: this time return the draft of the issue, "
+                        "with what is still open under Assumptions.")
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        (job / "runs").mkdir(exist_ok=True)
+        dash("note", ticket, f"interview agent is reading the repositories ({name})")
+        timeout = int((cfg.get("runner") or {}).get("timeout", 1800))
+
+        def full_prompt():
+            parts = [pack.prompt("interview", cfg),
+                     f"Draft {ticket}. Your working directory is its folder."]
+            rules = FACTORY_DIR / "project.md"
+            if rules.is_file():
+                parts.append("## Project rules\n\n" + rules.read_text())
+            parts.append("## Repositories\n\n" + "\n".join(
+                f"- {r['name']}" + (f" ({', '.join(r.get('flags') or [])})" if r.get("flags") else "")
+                + f": {paths.repo_dir(r['name'])}" for r in cfg.get("repos") or []))
+            parts.append("## The tracker the issue goes to\n\n```json\n" + json.dumps(fields) + "\n```")
+            parts.append(known_tasks())
+            earlier = draft["turns"][:-1]
+            if earlier:
+                parts.append("## The interview so far\n\n" + "\n\n".join(
+                    json.dumps({k: v for k, v in t.items() if k != "ts"}) for t in earlier))
+            return "\n\n".join(parts + [message])
+
+        def ask(prompt, resume):
+            return run_agent(adapter, env, prompt, job, job / "runs" / f"{stamp}-interview.jsonl",
+                             timeout, session=resume, read_dirs=read_dirs(job))
+
+        resumes = "resume" in adapter.capabilities
+        session = draft.get("session") if draft.get("profile") == name else None
+        try:
+            if session and resumes:
+                result = with_fetches(cfg, job, ask, message, session)
+            else:
+                result = with_fetches(cfg, job, ask, full_prompt(), resumes=resumes)
+        except RunnerError:
+            if not session:
+                raise
+            result = with_fetches(cfg, job, ask, full_prompt(), resumes=resumes)  # session gone
+        match = FIX_BLOCK.search(result["text"])
+        try:
+            verdict = json.loads(match.group(1))
+        except (AttributeError, ValueError):
+            verdict = {}
+        draft = drafts.load(ticket)
+        draft["session"], draft["profile"] = result.get("session"), name
+        try:
+            drafts.add_agent_turn(draft, FIX_BLOCK.sub("", result["text"]), verdict)
+        except drafts.DraftError as e:
+            raise RunnerError(str(e))
+        dash("note", ticket, "the draft of the issue is ready" if drafts.last_agent(draft).get("issue")
+             else "questions for you")
+    except (RunnerError, profiles.ProfileError, ValueError) as e:
+        try:
+            draft = drafts.load(ticket)
+            draft["error"] = str(e)[:500]
+            drafts.save(draft)
+        except drafts.DraftError:
+            pass
+        raise
 
 
 def activity_digest(days=3):
@@ -1475,6 +1582,8 @@ def execute(command, ticket=None, *, profile=None, job_name=None, key=None, url=
                 rca(ticket, job, profile, job_name, url)
             elif command == "chat":
                 chat(ticket, job, profile)
+            elif command == "interview":
+                interview(ticket, job, profile)
             elif command == "agent":
                 if not agent:
                     raise UsageError("agent needs an agent's name")
@@ -1499,7 +1608,7 @@ def main():
     """`python -m factory.runner`: the runner's own command line (the factory CLI
     is the normal way in)."""
     ap = argparse.ArgumentParser()
-    ap.add_argument("command", choices=["agent", "chat", "check", "curate", "execute", "jobs", "preflight", "rca",
+    ap.add_argument("command", choices=["agent", "chat", "check", "curate", "execute", "interview", "jobs", "preflight", "rca",
                                        "research", "retry", "standup", "start", "tasks"])
     ap.add_argument("ticket", nargs="?")
     ap.add_argument("--profile")

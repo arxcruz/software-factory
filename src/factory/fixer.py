@@ -22,6 +22,8 @@ ENGINE = Path(__file__).resolve().parents[2]
 EXECUTED_BY_CHECKS = ("tox.ini", "setup.py", "setup.cfg", "pyproject.toml", "noxfile.py",
                       "conftest.py", "Makefile", ".pre-commit-config.yaml")
 ATTEMPTS = 3
+# the builder's machine-readable answer (title, description): read by the builder module, never shown to the owner
+FACTORY_BLOCK = re.compile(r"```factory\s*\n.*?\n```", re.S)
 
 
 class FixError(Exception):
@@ -170,7 +172,7 @@ def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda st
             if not changed and empty_ok:
                 return summary
             if not changed:
-                raise FixError("the builder changed nothing. It said:\n\n" + summary.strip()[:3000], "no-edit")
+                raise FixError("the builder changed nothing. It said:\n\n" + FACTORY_BLOCK.sub("", summary).strip()[:3000], "no-edit")
             risky = [f for f in changed if Path(f).name in EXECUTED_BY_CHECKS]
             if risky:
                 raise FixError(f"the change edits {', '.join(risky)}, which the checks execute; "

@@ -1,12 +1,14 @@
 """Tracker access: jira, github issues, gitlab issues or local spec files.
 
-Reads a task and lists waiting ones; the only writes are a comment, a label
-and (jira) a status transition. Each tracker is a backend in `factory.trackers`;
-this module picks the one `tracker.type` names and is what the rest of the factory calls.
+Reads a task and lists waiting ones; the writes are a comment, a label, an assignee,
+(jira) a status transition and story points, and a new task the owner asked for on the
+board. Each tracker is a backend in `factory.trackers`; this module picks the one
+`tracker.type` names and is what the rest of the factory calls.
 
   tracker.py todos     # waiting tasks as JSON, for the board
 """
 import json
+import re
 import subprocess
 import sys
 
@@ -82,6 +84,56 @@ def assign_to_me(cfg, ticket):
 
 def set_points(cfg, ticket, points):
     return backend(cfg).set_points(cfg, ticket, points)
+
+
+def new_issue_fields(cfg):
+    """What a new task of this project's tracker can carry (see Backend.new_issue_fields),
+    plus the tracker's type and the labels it already has (`known_labels`, may be empty), for the
+    board's new-issue window and the interview agent."""
+    fields = backend(cfg).new_issue_fields(cfg)
+    return {"tracker": kind(cfg), **fields, "known_labels": backend(cfg).known_labels(cfg) if fields["labels"] else []}
+
+
+def create_issue(cfg, issue):
+    """Open a task in the project's tracker from the owner's final draft; returns
+    {ticket, url, warnings}. Anything the tracker cannot carry is left out, not refused."""
+    if not isinstance(issue, dict):
+        raise TrackerError("the issue must be an object")
+    title = " ".join(str(issue.get("title") or "").split())
+    body = str(issue.get("body") or "").strip()
+    if not title:
+        raise TrackerError("the issue needs a title")
+    if len(title) > 250:
+        raise TrackerError("the title is too long (250 characters at most)")
+    fields = {"tracker": kind(cfg), **backend(cfg).new_issue_fields(cfg)}
+    labels = issue.get("labels") or []
+    labels = [labels] if isinstance(labels, str) else labels
+    if not isinstance(labels, list):
+        raise TrackerError("labels must be a list")
+    labels = list(dict.fromkeys(l.strip() for l in labels if isinstance(l, str) and l.strip()))
+    if any(not re.fullmatch(r"[^,\s][^,]{0,99}", l) or (fields["tracker"] == "jira" and " " in l)
+           for l in labels):
+        raise TrackerError("a label is a short name without commas" + (" or spaces" if fields["tracker"] == "jira" else ""))
+    points = issue.get("points")
+    if points in ("", None) or not fields["points"]:
+        points = None
+    else:
+        try:
+            points = float(points)
+        except (TypeError, ValueError):
+            raise TrackerError("story points must be a number")
+        if points < 0 or points > 1000:
+            raise TrackerError("story points must be between 0 and 1000")
+    kind_ = str(issue.get("type") or "").strip()
+    if fields["types"]:
+        if kind_ and kind_ not in fields["types"]:
+            raise TrackerError(f"not an issue type of this project: {kind_} (one of {', '.join(fields['types'])})")
+        kind_ = kind_ or fields["types"][0]
+    else:
+        kind_ = ""
+    return backend(cfg).create_issue(cfg, {
+        "title": title, "body": body, "labels": labels if fields["labels"] else [],
+        "type": kind_, "points": points, "assign": bool(issue.get("assign")) and fields["assign"]})
 
 
 def url_template(cfg):

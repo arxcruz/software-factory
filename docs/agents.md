@@ -21,6 +21,7 @@ With more than one allowed profile, the board's top bar shows the default and ea
 | Role | Does | May | Produces |
 |---|---|---|---|
 | `spec` | reads the task and writes the spec, or asks you questions | read | a report |
+| `interview` | before a new issue is opened from the board: reads the repositories, says when the request does not fit, asks you a few questions and drafts the issue | read | questions, then a draft |
 | `research` | investigates a task before it is specced | read | a report |
 | `build` | builds the approved spec in the job's worktrees | edit files | a diff |
 | `spec-review` | reads a new spec and approves it for you or sends it back; only when [`spec_review`](approvals.md) is `auto` | read | a report |

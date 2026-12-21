@@ -93,13 +93,24 @@ def test_a_browser_that_cannot_open_is_a_warning_not_a_failure(quiet, monkeypatc
     assert warned == ["(could not open the browser — 45678 is up though)"]
 
 
-def test_ensure_gives_up_when_the_board_never_answers(quiet, monkeypatch):
+@pytest.mark.parametrize("stubborn", [False, True])
+def test_ensure_gives_up_when_the_board_never_answers_and_stops_what_it_started(quiet, monkeypatch, stubborn):
+    done = []
+
     class Proc:
         pid = 1
+        terminate = lambda self: done.append("terminate")
+        kill = lambda self: done.append("kill")
+
+        def wait(self, timeout):
+            if stubborn:
+                raise serve.subprocess.TimeoutExpired("server", timeout)
     monkeypatch.setattr(serve.subprocess, "Popen", lambda *a, **k: Proc())
     monkeypatch.setattr(serve, "port_up", lambda p, timeout=1: False)
     with pytest.raises(FactoryError, match="dashboard failed to start — see .*server-45678.log"):
         serve.ensure(lambda s: None, lambda s: None)
+    assert done == (["terminate", "kill"] if stubborn else ["terminate"])
+    assert not serve._files(45678)[1].exists()                  # no pid file left for a board that is not there
 
 
 def test_open_browser_uses_the_configured_command_or_the_default(monkeypatch, tmp_path):
