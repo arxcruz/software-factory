@@ -192,6 +192,21 @@ class Backend:
         """Link to a task; {id} is the job name, {n} the issue number. Empty: none."""
         return ""
 
+    # --- opening a new task (the board's "new issue" interview) ---------------------------
+    def new_issue_fields(self, cfg):
+        """What a new task of this tracker can carry besides a title and a body:
+        {labels: bool, points: bool, types: [issue type names], assign: bool}."""
+        return {"labels": False, "points": False, "types": [], "assign": False}
+
+    def known_labels(self, cfg):
+        """The labels the tracker already has, offered first when a new task is drafted; [] when unknown."""
+        return []
+
+    def create_issue(self, cfg, issue):
+        """Open a task. `issue` is {title, body, labels, type, points, assign}, checked by
+        `tracker.create_issue`. Returns {ticket, url, warnings}."""
+        raise TrackerError(f"{self.name} tasks cannot be opened from here")
+
 
 REGISTRY = {}
 

@@ -35,6 +35,20 @@ _simple("apply", "execute", "Carry out the actions the owner has approved.")
 _simple("preflight", "preflight", "Check that a run could start (profile and agent).")
 
 
+def _draft_arguments(parser):
+    parser.add_argument("draft", help="the draft's name, e.g. .draft-20260101T000000000Z (the board makes it)")
+    _profile(parser)
+
+
+@command("interview", "Interview the owner about a new issue: questions, then a draft of it.",
+         arguments=_draft_arguments)
+def interview(args):
+    from factory.core import drafts
+    if not drafts.valid(args.draft):
+        raise UsageError(f"not a draft: {args.draft}")
+    return _execute("interview", args.draft, profile=args.profile)
+
+
 def _rca_arguments(parser):
     parser.add_argument("ticket", nargs="?", help="the job's ticket (omit with --url)")
     parser.add_argument("--job", help="name of the failed CI job (with a ticket)")

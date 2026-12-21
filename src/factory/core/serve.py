@@ -94,6 +94,13 @@ def ensure(say, warn, hub=False):
                     warn(f"(could not open the browser — {p} is up though)")
             return
         time.sleep(0.5)
+    # said to have failed, so it must not come up later behind the owner's back
+    proc.terminate()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    pidfile.unlink(missing_ok=True)
     raise FactoryError(f"{name} failed to start — see {log}")
 
 

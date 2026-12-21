@@ -25,6 +25,7 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 | `factory get` | Print one value from config.yaml (a list prints one item per line). | `bin/cfg.sh get` |
 | `factory import profile` | A profile made from this clone's agent.env. | `bin/profile.sh import` |
 | `factory init pack` | A private local pack of agents and lessons. | `bin/pack.sh init` |
+| `factory interview` | Interview the owner about a new issue: questions, then a draft of it. | new |
 | `factory list agents` | Every agent, where it comes from, what is wrong with it. | `bin/pack.sh agents` |
 | `factory list decisions` | Every request and its verdict, as JSON. | `bin/dash.sh decisions` |
 | `factory list jobs` | One line per job: ticket, phase, summary, merge requests. | `bin/run.sh jobs` |

@@ -48,6 +48,19 @@ def _store(job):
         save()
 
 
+def headline(text, limit=200):
+    """A reason in one short line, for the board's activity and a job's history: the first line, with the line
+    after it when the first is only a lead-in ("It said:"), markdown marks taken off, cut at `limit`. The whole
+    text is kept where it is read in full (the action's error, in the chat window)."""
+    lines = [ln.strip().replace("**", "").replace("`", "").lstrip("#").strip() for ln in str(text).splitlines()]
+    lines = [ln for ln in lines if ln]
+    used = 2 if len(lines) > 1 and lines[0].endswith(":") else 1
+    one = " ".join(lines[:used])
+    if len(one) > limit:
+        return one[:limit - 1].rstrip() + "…"
+    return one + (" …" if len(lines) > used else "")
+
+
 def _note(ticket, text):
     try:
         board.note(ticket, text)
@@ -208,7 +221,7 @@ def execute(cfg, job, handlers=None):
             errors.append(str(e))
             with _store(job) as (data, _):
                 data[key]["error"] = str(e)[:3000]
-            _note(job.name, f"could not run {key}: {e}")
+            _note(job.name, f"could not run {key}: {headline(e)}")
         with _store(job) as (data, _):
             data[key]["status"] = status
 

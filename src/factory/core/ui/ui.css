@@ -3,5 +3,22 @@
 .cm-card { background:var(--card, var(--surface, #fff)); color:var(--ink, var(--fg, inherit)); border:1px solid var(--line, #888); border-radius:10px; padding:18px 20px; max-width:460px; width:100%; box-shadow:0 8px 30px rgba(0,0,0,.35); }
 .cm-text { white-space:pre-wrap; overflow-wrap:anywhere; margin:0 0 16px; }
 .cm-buttons { display:flex; justify-content:flex-end; gap:8px; }
-.cm-buttons button.danger { background:#b42318; border-color:#b42318; color:#fff; }
-.cm-buttons button.go { background:var(--acc, #2557d6); border-color:var(--acc, #2557d6); color:#fff; }
+/* Buttons, on every page: `primary` (or `go`) is the thing the window is for, solid; `secondary` is any other
+   way (no, cancel, back, preview), outlined, so it never reads as the main action; `danger` deletes or stops. */
+button.secondary { background:transparent; color:var(--ink, var(--fg, inherit)); border:1px solid var(--line, #888); font-weight:400; }
+button.danger, .cm-buttons button.danger { background:#b42318; border:1px solid #b42318; color:#fff; }
+.cm-buttons button.go { background:var(--acc, var(--accent, #2557d6)); border:1px solid var(--acc, var(--accent, #2557d6)); color:var(--bg, #fff); }
+.button-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.button-row button { margin:0; }
+/* Pills: a short choice shown whole, the chosen one filled */
+.pills { display:inline-flex; flex-wrap:wrap; gap:6px; }
+.pills button { margin:0; padding:4px 14px; border-radius:99px; border:1px solid var(--line, #888); background:transparent; color:var(--ink, var(--fg, inherit)); font-weight:400; }
+.pills button:hover { border-color:var(--acc, var(--accent, #2557d6)); }
+.pills button.on { background:var(--acc, var(--accent, #2557d6)); border-color:var(--acc, var(--accent, #2557d6)); color:var(--bg, #fff); font-weight:600; }
+/* an approval says what it lets through: auto green (it just does it), ask amber (it waits for you), never red */
+.pills button.on[data-value="auto"] { background:var(--ok, var(--good, #1a7f4b)); border-color:var(--ok, var(--good, #1a7f4b)); }
+.pills button.on[data-value="ask"] { background:var(--warn, #9a6700); border-color:var(--warn, #9a6700); }
+.pills button.on[data-value="never"] { background:var(--bad, var(--crit, #b42318)); border-color:var(--bad, var(--crit, #b42318)); }
+.pills button[data-value="auto"]:hover { border-color:var(--ok, var(--good, #1a7f4b)); }
+.pills button[data-value="ask"]:hover { border-color:var(--warn, #9a6700); }
+.pills button[data-value="never"]:hover { border-color:var(--bad, var(--crit, #b42318)); }

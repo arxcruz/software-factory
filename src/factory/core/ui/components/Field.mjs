@@ -12,6 +12,14 @@ export function Choice({options, value, onChange, id}) {
     ${options.map(o => html`<option value=${o} selected=${o === value}>${o || "(none)"}</option>`)}</select>`;
 }
 
+// the same choice as a row of pills, one button each, for a few short options seen at a glance;
+// type="button" so a click inside a form never submits it
+export function Pills({options, value, onChange, id}) {
+  return html`<div class="pills" id=${id} role="radiogroup">
+    ${options.map(o => html`<button type="button" role="radio" aria-checked=${o === value ? "true" : "false"}
+      class=${o === value ? "on" : ""} data-value=${o} onClick=${() => onChange(o)}>${o || "(none)"}</button>`)}</div>`;
+}
+
 // a text input that reports its value
 export function Text({value, onChange, ...rest}) {
   return html`<input ...${rest} value=${value} onInput=${ev => onChange(ev.target.value)} />`;

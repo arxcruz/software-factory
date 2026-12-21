@@ -1,5 +1,6 @@
 """Local spec files: tasks/<name>.md, one file per task."""
 import os
+import re
 from pathlib import Path
 
 from factory import config
@@ -64,3 +65,16 @@ class Local(Backend):
 
     def remove_label(self, cfg, ticket, label):
         self._log(cfg, ticket, f"label removed: {label}")
+
+    def new_issue_fields(self, cfg):
+        return {"labels": False, "points": False, "types": [], "assign": False}
+
+    def create_issue(self, cfg, issue):
+        folder = _tasks_dir(cfg)
+        folder.mkdir(parents=True, exist_ok=True)
+        slug = re.sub(r"[^a-z0-9]+", "-", issue["title"].lower()).strip("-")[:50].strip("-") or "task"
+        name, n = slug, 2
+        while (folder / f"{name}.md").exists():
+            name, n = f"{slug}-{n}", n + 1
+        (folder / f"{name}.md").write_text(f"# {issue['title']}\n\n{issue['body']}\n")
+        return {"ticket": name, "url": "", "warnings": []}

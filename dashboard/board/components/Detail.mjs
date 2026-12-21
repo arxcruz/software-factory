@@ -1,6 +1,7 @@
 // What an open card shows: its merge requests and CI, the RCA reports, the spec, the last step, decisions waiting.
 // The buttons call the board's actions by name (window.*), the same way the card's own buttons do.
 import {html} from "/ui/lib.mjs";
+import {headline} from "/board/cards.mjs";
 
 const stop = fn => e => { e.stopPropagation(); fn(); };
 
@@ -26,8 +27,9 @@ export function Detail({job: j, decisions = []}) {
       ${rcaReports.length ? html`<button onClick=${stop(() => window.viewRca(j.ticket))}>view RCA report</button> ` : null}
       <button onClick=${stop(() => window.cleanRca(j.ticket))}>delete logs</button>` : null}
     ${j.has_spec ? html`<button onClick=${stop(() => window.viewSpec(j.ticket))}>view spec</button> ` : null}
-    ${last?.note ? html`<div class="dline" style="color:var(--muted)">${last.note}</div>` : null}
-    ${ev ? html`<div class="dline" style="margin-top:6px"><b>activity</b></div><div class="ev"><span class="ts">${ev.ts || ""}</span> ${ev.text || ""}</div>` : null}
+    ${last?.note ? html`<div class="dline" style="color:var(--muted)">${headline(last.note, 200)}</div>` : null}
+    ${ev ? html`<div class="dline" style="margin-top:6px"><b>activity</b></div><div class="ev"><span class="ts">${ev.ts || ""}</span> ${headline(ev.text, 200)}</div>
+      <button onClick=${stop(() => window.viewActivity(j.ticket))}>see activity</button>` : null}
     ${dec.length ? html`<div class="dline" style="margin-top:6px"><button onClick=${stop(() => window.viewDecisions(j.ticket))}>see decisions (${dec.length})</button>
       ${pend ? html` <span class="pill warn">${pend} waiting for you</span>` : null}</div>` : null}
     ${j.findings || j.reviews?.length ? html`<div class="dline" style="color:var(--muted)">${j.findings ? "findings.md " : ""}${j.reviews?.join(" ") || ""}</div>` : null}

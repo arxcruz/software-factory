@@ -1,9 +1,15 @@
-import {html, useEffect, useState, api, problemText} from "/ui/lib.mjs";
+import {html, useEffect, useRef, useState, api, problemText} from "/ui/lib.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
-import {Check, Choice, Field, Text} from "/ui/components/Field.mjs";
+import {Check, Choice, Field, Pills, Text} from "/ui/components/Field.mjs";
 import {POLICY_CHOICES, POLICY_HELP, applies, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
 
 const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories"];
+
+// text size and window size, remembered in the browser, like the board's windows
+const KEY = "factory.settings";
+export const savedPrefs = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } };
+const remember = patch => { try { localStorage.setItem(KEY, JSON.stringify({...savedPrefs(), ...patch})); } catch (e) { /* private mode: not remembered */ } };
+export const clampZoom = z => Math.min(3, Math.max(0.6, Math.round(z * 10) / 10));
 
 export function Settings({name, agents, setAgents, onClose, onSaved}) {
   const [data, setData] = useState(null);
@@ -11,6 +17,14 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
   const [tab, setTab] = useState(0);
   const [err, setErr] = useState("");
   const [made, setMade] = useState({agent: "claude", name: "", model: "", msg: ""});
+  const [size, setSize] = useState(() => { const p = savedPrefs(); return {zoom: p.zoom || 1, w: p.w || 0, h: p.h || 0}; });
+  const card = useRef(null), pressed = useRef(false);
+  const setZoom = step => setSize(prev => { const zoom = clampZoom(prev.zoom + step); remember({zoom}); return {...prev, zoom}; });
+  const toggleWide = () => {
+    const wide = card.current.offsetWidth < innerWidth * 0.9;
+    const next = {w: wide ? Math.floor(innerWidth * 0.96) : 0, h: wide ? Math.floor(innerHeight * 0.9) : 0};
+    remember(next); setSize(prev => ({...prev, ...next}));
+  };
   useEffect(() => {
     let live = true;
     (async () => {
@@ -23,7 +37,11 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
     return () => { live = false; };
   }, [name]);
   useEffect(() => {
-    const onKey = ev => { if (ev.key === "Escape" && !ev.defaultPrevented) onClose(); };
+    const onKey = ev => {
+      if (ev.key === "Escape" && !ev.defaultPrevented) onClose();
+      else if ((ev.ctrlKey || ev.metaKey) && (ev.key === "=" || ev.key === "+")) { ev.preventDefault(); setZoom(0.1); }
+      else if ((ev.ctrlKey || ev.metaKey) && ev.key === "-") { ev.preventDefault(); setZoom(-0.1); }
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
@@ -85,7 +103,7 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
     html`<${Field} label="Work on waiting tasks by itself"><${Check} checked=${values["scheduler.enabled"]} onChange=${set("scheduler.enabled")} /><//>
       <${Field} label="Look every (minutes)" hidden=${!shown("scheduler.interval_minutes")}>${text("scheduler.interval_minutes", {type: "number", min: "1"})}<//>`,
     html`${Object.keys(data.policy).map(k => html`<${Field} label=${k.replace(/_/g, " ")} help=${POLICY_HELP[k] || ""} hidden=${k === "spec_review_rounds" && values["policy.spec_review"] !== "auto"}>
-      <${Choice} options=${POLICY_CHOICES[k] || ["auto", "ask", "never"]} value=${values["policy." + k]} onChange=${set("policy." + k)} /><//>`)}`,
+      <${Pills} options=${POLICY_CHOICES[k] || ["auto", "ask", "never"]} value=${values["policy." + k]} onChange=${set("policy." + k)} /><//>`)}`,
     html`<${Field} label="Profile this project uses" help=${known.length ? "the profiles found on this machine" : "none on this machine yet: make one below"}>
         <${Choice} options=${["", ...known]} value=${values["profiles.default"]} onChange=${set("profiles.default")} /><//>
       <${Field} label="Other profiles that may be used" help="comma separated; the one above is always allowed">${text("profiles.allowed")}<//>
@@ -109,14 +127,28 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
     3: "What the factory may do without asking. ask = it waits for you on the board; auto = it just does it; never = it does not. Merging is always never.",
     5: "The code the project works on. A new repository is cloned when you save (a wrong address stops the save). Changing own repository / fork or the upstream updates the existing clone's remotes. Removing one keeps its clone and worktrees on disk. The name of an existing repository cannot be changed: remove it and add it again.",
     4: "An agent profile says which agent works on the project's tasks (claude, opencode, codex or agy) and with which model. One is needed before any task can start."};
-  return html`<div id="overlay" class="overlay" onClick=${ev => { if (ev.target === ev.currentTarget) onClose(); }}>
-    <form id="settings" autocomplete="off" onSubmit=${save}>
-      <h2 id="s-title" style="margin:0 0 4px;font-size:16px">Settings of ${name}</h2>
+  // a drag that starts inside the window (the resize corner, a text selection) and ends outside it is not a backdrop click
+  const style = {"--mz": size.zoom};
+  if (size.w) style["--modal-w"] = Math.min(size.w, innerWidth * 0.99) + "px";
+  if (size.h) style["--modal-h"] = Math.min(size.h, innerHeight * 0.96) + "px";
+  return html`<div id="overlay" class="overlay" onMouseDown=${ev => { pressed.current = ev.target === ev.currentTarget; }}
+      onClick=${ev => { if (ev.target === ev.currentTarget && pressed.current) onClose(); }}>
+    <form id="settings" class="sized" autocomplete="off" onSubmit=${save} ref=${card} style=${style}
+        onMouseUp=${ev => { if (ev.target === ev.currentTarget) { const w = ev.currentTarget.offsetWidth, h = ev.currentTarget.offsetHeight; remember({w, h}); setSize(prev => ({...prev, w, h})); } }}>
+      <div class="s-head">
+        <h2 id="s-title">Settings of ${name}</h2>
+        <span class="s-tools">
+          <button type="button" title="smaller text" aria-label="smaller text" onClick=${() => setZoom(-0.1)}>A−</button>
+          <span class="zl" id="s-zl">${Math.round(size.zoom * 100)}%</span>
+          <button type="button" title="larger text" aria-label="larger text" onClick=${() => setZoom(0.1)}>A+</button>
+          <button type="button" title="toggle wide / default width" aria-label="toggle wide" onClick=${toggleWide}>↔</button>
+        </span>
+      </div>
       <div class="note">Only these sections are changed; everything else in config.yaml, comments included, stays as it is. A backup is kept.</div>
       <div class="tabs" id="s-tabs" role="tablist">${TABS.map((t, i) => html`<button type="button" role="tab" class=${i === tab ? "on" : ""} onClick=${() => setTab(i)}>${t}</button>`)}</div>
       <div id="s-fields">${panels.map((panel, i) => html`<div class="panel" role="tabpanel" hidden=${i !== tab}>
         ${helps[i] ? html`<div class="note">${helps[i]}</div>` : null}<div class="gbody">${panel}</div></div>`)}</div>
       <div class="err" id="s-err">${err}</div>
-      <p><button type="submit" class="primary">save</button> <button type="button" id="s-cancel" onClick=${() => onClose()}>cancel</button></p>
+      <p><button type="submit" class="primary">save</button> <button type="button" class="secondary" id="s-cancel" onClick=${() => onClose()}>cancel</button></p>
     </form></div>`;
 }

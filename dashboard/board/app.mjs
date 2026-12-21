@@ -3,6 +3,7 @@
 // toasts and the notifications live in the components (main.mjs)
 import {flash, showError, notify, askNotifications} from "/ui/components/Toasts.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
+import {headline} from "/board/cards.mjs";
 import {show} from "/board/components/Modal.mjs";
 import {header} from "/board/components/Header.mjs";
 import {boardState} from "/board/components/Board.mjs";
@@ -13,6 +14,7 @@ import {rcaView} from "/board/components/Rca.mjs";
 import {loadLessons} from "/board/components/Lessons.mjs";
 import {loadAgents} from "/board/components/Agents.mjs";
 import {questionsView} from "/board/components/Questions.mjs";
+import {newIssueView, loadDrafts, loadDraft} from "/board/components/NewIssue.mjs";
 let COLS = [];   // [key, title, phase] of each column, from the server
 let JOBS_BY_TICKET = {};
 let DECISIONS = [];
@@ -79,6 +81,15 @@ async function viewAgents(update) {
   }
 }
 
+// The new-issue window (components/NewIssue.mjs): the form and the drafts, or one draft's interview
+async function viewNewIssue(id) {
+  OUTPUT_OPEN = null; DEC_OPEN = null; LESSONS_OPEN = false; AGENTS_OPEN = false;
+  newIssueView.set({id: id || "", d: null});
+  if (!await (id ? loadDraft(id) : loadDrafts())) return;
+  setModalTitle(".project", "new issue");
+  show({open: true, view: "newIssue", full: true});   // always over the whole window
+}
+
 async function decide(id, verdict, note) {
   const body = {decision: verdict};
   if (note) body.note = note;
@@ -113,6 +124,7 @@ async function viewOutput(ticket, update) {
   if (!await loadOutput(ticket)) return;
   if (update && OUTPUT_OPEN !== ticket) return;   // closed while loading
   if (!update) {
+    outputView.set({activity: 0});            // a window opened by hand starts with its activity folded
     setModalTitle(ticket, ticket === ".project" ? "project chat" : "");
     showModal("output");
   }
@@ -123,6 +135,12 @@ async function viewOutput(ticket, update) {
 async function readDiff(ticket) {
   if (OUTPUT_OPEN !== ticket) await viewOutput(ticket);
   outputView.set({diff: Date.now()});
+}
+
+// "see activity" on a card: the job's window with its whole activity log open
+async function viewActivity(ticket) {
+  if (OUTPUT_OPEN !== ticket) await viewOutput(ticket);
+  outputView.set({activity: Date.now()});
 }
 
 async function startTodo(ticket) {
@@ -236,12 +254,13 @@ function render(jobs) {
 let RUNNING = new Set(), lastPoll = 0, OUTPUT_OPEN = null;
 
 const lastStep = j => (j.events || []).slice(-1)[0] || {};
+// a notice is one short line: a builder that stopped explains itself at length, and that is read in the chat window
 // Jobs that were running at the last poll and are not any more.
 export function finishedNotices(before, jobs, decisions) {
   const quiet = j => (lastStep(j).text || "").startsWith("check: nothing new");
   return jobs.filter(j => before.has(j.ticket) && !j.running && !quiet(j)).map(j => {
     const waiting = decisions.some(d => d.ticket === j.ticket && d.status === "pending");
-    return `${j.ticket}: ${lastStep(j).text || "finished"}` + (waiting ? " (approval waiting)" : "");
+    return `${j.ticket}: ${headline(lastStep(j).text) || "finished"}` + (waiting ? " (approval waiting)" : "");
   });
 }
 const typing = () => [...document.querySelectorAll("#board textarea")].some(
@@ -283,5 +302,5 @@ export function start() {
   setInterval(tick, 1000);
 }
 // what the components call by name (window.*), and what the tests replace
-export const actions = {decide, refresh, closeModal, openModal, viewDecisions, viewSpec, viewOutput, readDiff, viewLessons, viewAgents,
-  viewRca, viewBuildRcas, viewBuildRca, cleanRca, requestRca, requestCheck, requestCheckAll, startTodo, researchTask, startWork, setProfile, follow};
+export const actions = {decide, refresh, closeModal, openModal, viewDecisions, viewSpec, viewOutput, readDiff, viewActivity, viewLessons, viewAgents,
+  viewRca, viewBuildRcas, viewBuildRca, cleanRca, requestRca, requestCheck, requestCheckAll, startTodo, researchTask, startWork, setProfile, follow, viewNewIssue};

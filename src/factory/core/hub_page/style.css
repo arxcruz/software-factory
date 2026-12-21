@@ -25,3 +25,15 @@ input, select { font:inherit; width:100%; padding:6px 8px; border:1px solid var(
 .tabs button.on { border-bottom-color:var(--acc); font-weight:600; }
 .panel { min-height:220px; max-height:52vh; overflow:auto; padding:0 2px 8px; }
 .err { color:var(--bad); margin:10px 0 0; white-space:pre-wrap; } .note { color:var(--mute); font-size:13px; }
+/* the settings window: resizable from its corner, its text scaled by --mz (A− / A+), wide with ↔; remembered */
+.overlay form.sized { --mz:1; max-width:none; width:var(--modal-w, min(900px, 94vw)); height:var(--modal-h, auto);
+  min-width:360px; min-height:300px; max-height:90vh; resize:both; overflow:hidden; display:flex; flex-direction:column; font-size:calc(15px * var(--mz)); }
+.sized label, .sized .note { font-size:calc(13px * var(--mz)); }
+.sized #s-fields { flex:1 1 auto; min-height:0; overflow:auto; }
+.sized .panel { max-height:none; overflow:visible; }
+.sized > p { flex:none; margin:12px 0 0; }
+.s-head { display:flex; align-items:center; gap:10px; margin:0 0 4px; }
+.s-head h2 { margin:0; font-size:calc(16px * var(--mz)); flex:1; min-width:0; overflow-wrap:anywhere; }
+.s-tools { display:flex; gap:4px; align-items:center; font-size:15px; }
+.s-tools button { padding:3px 9px; }
+.s-tools .zl { font-size:12px; color:var(--mute); min-width:40px; text-align:center; font-variant-numeric:tabular-nums; }

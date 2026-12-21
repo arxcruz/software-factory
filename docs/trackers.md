@@ -27,6 +27,9 @@ except the places that explain a tracker to the owner (the hub form's fields, th
 | `assign_to_me(cfg, id)` | make the owner the only assignee. GitHub: `PATCH repos/<repo>/issues/<n>` with `assignees`; GitLab: `PUT projects/<repo>/issues/<iid>` with `assignee_ids`; Jira: `PUT /rest/api/2/issue/<key>/assignee` (accountId on Cloud, name on Server/DC); local: nothing to change |
 | `set_points` | story points; refused unless the tracker has them |
 | `url_template(cfg)` | link to a task (`{id}` the job name, `{n}` the issue number); empty for none |
+| `new_issue_fields(cfg)` | what a new task can carry besides a title and a body: `{labels, points, types, assign}` (see [opening a task](#opening-a-task-from-the-board)) |
+| `known_labels(cfg)` | the labels the tracker already has, offered first in a new task; `[]` when unknown (the base class) |
+| `create_issue(cfg, issue)` | open a task from the owner's draft; returns `{ticket, url, warnings}`. The base class refuses |
 
 ## Which tasks wait for you
 
@@ -100,6 +103,26 @@ On the board and in the settings:
 - **A task someone else holds always asks**, whatever the policy (even `auto`): "*issue-7 is assigned to Ana, not to you.
   Take it? This assigns it to you directly.*" Say no and nothing is changed. (`tracker_assign: never` assigns nothing and
   does not ask: the job stops saying so.)
+
+## Opening a task from the board
+
+The board's **new issue** button opens a task in the project's tracker after an interview (see
+[board.md](board.md#a-new-issue)). Only the owner's click on **Open the issue** writes to the tracker; no
+policy applies, because that click is the decision. What each tracker takes:
+
+| Type | Opens | Labels | Type | Story points | Assign to me |
+|---|---|---|---|---|---|
+| `github` | `POST repos/<repo>/issues` | yes | no | no (issues have none) | yes |
+| `gitlab` | `POST projects/<repo>/issues` | yes | no | no (weight is a paid feature) | yes |
+| `jira` | `POST /rest/api/2/issue` in `tracker.project` | yes (no spaces) | the project's issue types (sub-tasks left out) | when the project has a story points field | yes |
+| `local` | a new `<dir>/<title-slug>.md` file | no | no | no | always yours |
+
+The labels the tracker already has are offered first: a forge's repository labels, Jira's site labels (the first
+hundred). A forge makes a label that does not exist yet. A forge that drops the assignee without saying so (no
+right to assign) gets it set again after the issue is opened; if that fails too, the board says so.
+
+Jira sets the points and the assignee after the issue exists, since many create screens do not offer them;
+if either fails, the issue stays opened and the board says what was not set.
 
 ## Adding a tracker
 

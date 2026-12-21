@@ -55,6 +55,18 @@ export const taskLink = (template, ticket) => template
   : "#";
 
 export const lastStep = job => (job.events || []).slice(-1)[0] || {};
+
+// a step or a reason in one short line, for a toast, a card or a progress line: its first line with the markdown
+// marks taken off, cut at `max`. The whole text stays where it is read in full (the chat window).
+export function headline(text, max = 140) {
+  const plain = l => l.replace(/\*\*|__|`/g, "").replace(/^#+\s*/, "").trim();
+  const lines = String(text ?? "").split("\n").map(plain).filter(Boolean);
+  // "... It said:" is only a lead-in: what was said comes with it
+  const used = lines.length > 1 && lines[0].endsWith(":") ? 2 : 1;
+  const one = lines.slice(0, used).join(" ");
+  if (one.length > max) return one.slice(0, max - 1).trimEnd() + "…";
+  return one + (lines.length > used ? " …" : "");
+}
 export function elapsed(ts, now) {
   const s = Math.max(0, Math.floor((now - Date.parse(ts)) / 1000)) || 0;
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
@@ -72,7 +84,7 @@ export function badgesOf(job, decisions) {
   for (const r of (s.repos || [])) {
     if (["ci-failed", "checks-failed"].includes(r.status)) out.push({text: (s.repos.length > 1 ? `CI failed: ${r.name}` : "CI failed"), kind: "crit"});
     else if (r.mr?.web_url || r.mr?.url) out.push({text: `MR ${r.name}`, kind: ""});
-    else out.push({text: r.name, kind: ""});
+    // a repository with nothing to say is not a label: the card's line under the summary already names it
     if (r.validation_incomplete) out.push({text: "validation incomplete", kind: "crit"});   // green, but non-voting jobs failed
   }
   if (job.questions?.length && s.phase === "needs-refinement") out.push({text: `${job.questions.length} questions`, kind: ""});

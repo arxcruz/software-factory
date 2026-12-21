@@ -55,3 +55,7 @@ def test_happy_the_browser_stays_closed_when_asked(cli, sandbox, board):
 def test_error_a_board_that_does_not_come_up_in_time(cli, sandbox, board):
     r = cli.process("serve", "--background", env={"FACTORY_SERVE_TRIES": "0"})
     assert r.rc == 1 and "dashboard failed to start — see" in r.err and f"server-{board}.log" in r.err
+    assert not (sandbox.root / "engine" / "dashboard" / f"server-{board}.pid").exists()
+    time.sleep(1.5)                                    # long enough for a board left running to come up
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", board), timeout=1).close()

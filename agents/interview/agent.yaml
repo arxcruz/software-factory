@@ -1,0 +1,6 @@
+name: interview
+description: "Interviews the owner about a new issue on the board, reading the repositories, and drafts it."
+trigger: {hook: engine}
+inputs: [chat]
+permissions: read_only
+output: proposal

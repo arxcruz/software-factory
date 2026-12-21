@@ -124,6 +124,34 @@ def _points_field(cfg):
         return None
 
 
+DEFAULT_TYPES = ["Story", "Task", "Bug"]
+
+
+def _issue_types(cfg):
+    """The issue types a new task of the project can have (no sub-tasks), the usual first:
+    Jira 9 and Cloud list them per project, older servers in the old createmeta."""
+    project = (cfg.get("tracker") or {}).get("project") or ""
+    names = []
+    try:
+        found = _get(cfg, f"/rest/api/2/issue/createmeta/{project}/issuetypes")
+        names = [t.get("name") for t in found.get("values") or found.get("issueTypes") or []
+                 if isinstance(t, dict) and not t.get("subtask")]
+    except (TrackerError, ValueError):
+        pass
+    if not names:
+        try:
+            found = _get(cfg, f"/rest/api/2/issue/createmeta?projectKeys={project}")
+            for p in found.get("projects") or []:
+                names += [t.get("name") for t in p.get("issuetypes") or [] if not t.get("subtask")]
+        except (TrackerError, ValueError):
+            pass
+    names = [n for n in dict.fromkeys(names) if n]
+    if not names:
+        return list(DEFAULT_TYPES)
+    usual = [n for n in DEFAULT_TYPES if n in names]
+    return usual + [n for n in names if n not in usual]
+
+
 def _read_env(path):
     """JIRA_URL, JIRA_USERNAME and JIRA_PASSWORD from an env-style file."""
     script = (f"source {shlex.quote(str(path))} >&2; "
@@ -264,3 +292,45 @@ class Jira(Backend):
 
     def url_template(self, cfg):
         return _credentials(cfg)[0].rstrip("/") + "/browse/{id}"
+
+    def new_issue_fields(self, cfg):
+        return {"labels": True, "points": bool(_points_field(cfg)), "types": _issue_types(cfg), "assign": True}
+
+    def known_labels(self, cfg):
+        # Jira's labels are shared by every project of the site: the first page of them
+        try:
+            found = _get(cfg, "/rest/api/2/label?maxResults=100")
+        except (TrackerError, ValueError):
+            return []
+        return [n for n in (found.get("values") or []) if isinstance(n, str) and n][:100] if isinstance(found, dict) else []
+
+    def create_issue(self, cfg, issue):
+        project = (cfg.get("tracker") or {}).get("project") or ""
+        if not project:
+            raise TrackerError("set tracker.project in config.yaml")
+        fields = {"project": {"key": project}, "summary": issue["title"], "description": issue["body"]}
+        if issue["type"]:
+            fields["issuetype"] = {"name": issue["type"]}
+        if issue["labels"]:
+            fields["labels"] = issue["labels"]
+        try:
+            made = json.loads(_call(cfg, "POST", "/rest/api/2/issue", {"fields": fields}) or b"{}")
+        except ValueError:
+            made = {}
+        ticket = made.get("key")
+        if not ticket:
+            raise TrackerError("Jira did not say which issue it opened")
+        # points and the assignee are set after: many create screens do not offer them,
+        # and the issue exists either way, so a failure there is a warning, not an error
+        warnings = []
+        if issue["points"] is not None:
+            try:
+                self.set_points(cfg, ticket, issue["points"])
+            except TrackerError as e:
+                warnings.append(f"story points not set: {e}")
+        if issue["assign"]:
+            try:
+                self.assign_to_me(cfg, ticket)
+            except (TrackerError, KeyError) as e:
+                warnings.append(f"not assigned to you: {e}")
+        return {"ticket": ticket, "url": self.url_template(cfg).replace("{id}", ticket), "warnings": warnings}

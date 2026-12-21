@@ -10,6 +10,7 @@ machine. For the vocabulary see [concepts.md](concepts.md).
 |---|---|
 | **refresh status** | Looks at every job with an open merge request (state, CI, new comments) and at the waiting tasks, and says what it checked. |
 | **refresh repos** | Brings the repository clones up to date (a fork's default branch is rebased on upstream). |
+| **new issue** | Open a new task in the project's tracker after a short interview (see [below](#a-new-issue)). |
 | **project chat** | Ask about the whole project: a standup, factory problems. |
 | **agents** | The agents the factory runs and the ones your own pack adds. |
 | **lessons** | What the factory proposes to learn from its mistakes; you approve or reject each. A number shows how many wait. |
@@ -49,6 +50,34 @@ decision, never done on its own), and its reports and root-cause analyses. The j
 **stop following** drops one the job no longer needs, without touching it on the forge, and **follow again** takes
 it back.
 
+## A new issue
+
+**new issue** opens a window over the whole board where you describe what you want. The `interview` agent reads the repositories and
+the tasks the factory already knows of, then:
+
+1. says so when the request does not fit: it is already done, it is already a task, or the code it is about is
+   not there. You decide how to go on.
+2. asks a few questions, at most three rounds. Where the answer is a choice it offers options (pick one, or
+   several when it says so) and a box for your own words; otherwise you type the answer. Leave a question empty
+   and the agent decides it and lists it under *Assumptions*. **Write the issue now** skips the remaining
+   questions.
+3. drafts the issue: title, description (context, what to change, acceptance criteria, out of scope,
+   assumptions) and whatever the tracker takes: labels, the issue type and story points on Jira. It is shown as
+   it will read; **Edit**, beside the title, changes the title and description, or **ask the agent for changes**. The agent always
+   suggests a few labels, the tracker's own first; remove them with ×, or add one of the tracker's labels with a
+   click or a new one by typing it.
+
+**Open the issue** creates it in the tracker the project is set up with (GitHub, GitLab, Jira or a local task file;
+see [trackers.md](trackers.md#opening-a-task-from-the-board)) and, when ticked, assigns it to you so it shows in
+To do. Nothing reaches the tracker before that click, and it asks first. The new task is on the board at once:
+in To do when it is yours, else in the Backlog when the project has one. A tracker can take a while to list a new
+issue (GitHub's list of issues assigned to you can lag), so for ten minutes a refresh keeps it there until the
+tracker lists it. When the tracker drops the assignee, the board assigns it again, and says so if that fails. The
+window then takes the issue's title, with a link to it. The interview is kept with the task
+(`research/<ticket>/interview.md`), so its research and spec start from your answers instead of asking again. **Start work on it** then starts the job.
+
+Drafts are kept: close the window and the draft is in the list when you open it again.
+
 ## Messages and notifications
 
 Short messages appear in the corner and go away by themselves; an error stays until you close it. The board asks
@@ -59,3 +88,15 @@ in the background.
 
 The browser keeps the page's files. Restart the board, then reload the page without the cache (Cmd or
 Ctrl + Shift + R).
+
+## Buttons
+
+The board and the hub use three kinds of button, so what a button does is clear before reading it:
+
+| Kind | Looks | For |
+|---|---|---|
+| main | solid, in the accent colour | the thing the window is for: **Open the issue**, **Send answers**, **Yes** |
+| other | outlined | any other way: **No**, **Edit**, **← drafts**, **Ask the agent for changes** |
+| danger | red | what deletes or stops: **Delete**, **Remove**, **Stop** |
+
+In the new-issue window the buttons sit in a bar across its bottom: the main one first, the way back at the right.

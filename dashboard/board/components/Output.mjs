@@ -7,8 +7,9 @@ import {confirmModal} from "/ui/components/Confirm.mjs";
 import {boardState} from "/board/components/Board.mjs";
 import {Html} from "/board/components/Html.mjs";
 import {aboutHtml, md} from "/board/markdown.mjs";
+import {headline} from "/board/cards.mjs";
 
-export const outputView = createStore({ticket: "", d: null, diff: 0});
+export const outputView = createStore({ticket: "", d: null, diff: 0, activity: 0});
 
 // true when the output was loaded (a refusal is shown as a toast)
 export async function loadOutput(ticket) {
@@ -52,8 +53,8 @@ function Asks({ticket, d, board}) {
       ${s.kind} ${s.value}${s.description ? ` — ${s.description}` : ""}${" "}
       ${s.retryable ? html`<button onClick=${() => retry(s.key)}>retry</button> ` : null}
       <button title="Forget this step; it will not be proposed again" onClick=${() => dismiss(s.key)}>remove</button>
-      ${s.error ? html`<details class="about" open><summary>why it stopped</summary><pre class="code" style="margin:4px 0">${s.error}</pre></details>` : null}</div>`)}
-    ${busy.map(j => html`<div class="progress" key=${"busy-" + j.ticket}><span class="spin"></span><span><b>${j.ticket}</b> ${((j.events || []).slice(-1)[0] || {}).text || "running"}</span></div>`)}
+      ${s.error ? html`<details class="about" open><summary>why it stopped</summary><${Html} class="mdspec" html=${md(s.error)} /></details>` : null}</div>`)}
+    ${busy.map(j => html`<div class="progress" key=${"busy-" + j.ticket}><span class="spin"></span><span><b>${j.ticket}</b> ${headline(((j.events || []).slice(-1)[0] || {}).text) || "running"}</span></div>`)}
     ${board.decisions.filter(x => x.status === "pending").map(x => {
       const kind = kindOfAsk(x.action), about = aboutHtml(x);
       return html`<div class="ask" key=${x.id}><span class=${"badge " + (kind.startsWith("PUSH") ? "crit" : "")}>${kind}</span>
@@ -63,8 +64,15 @@ function Asks({ticket, d, board}) {
     })}</div>`;
 }
 
+// one line of the activity log: a long step (a builder that stopped says why at length) unfolds to all of it
+function Step({at, text}) {
+  const line = headline(text, 200);
+  if (line === text.trim()) return html`<div class="ev"><span class="ts">${at}</span> ${text}</div>`;
+  return html`<details class="ev step"><summary><span class="ts">${at}</span> ${line}</summary><${Html} class="mdspec" html=${md(text)} /></details>`;
+}
+
 export function Output() {
-  const {ticket, d, diff} = useStore(outputView);
+  const {ticket, d, diff, activity} = useStore(outputView);
   const board = useStore(boardState);
   const [text, setText] = useState("");
   const reports = useRef(null);
@@ -78,6 +86,13 @@ export function Output() {
     target.open = true;
     target.scrollIntoView({block: "start"});
   }, [diff]);
+  // "see activity" on a card: open the whole activity log and scroll to it
+  useEffect(() => {
+    const log = activity && reports.current && reports.current.querySelector("details.activity");
+    if (!log) return;
+    log.open = true;
+    log.scrollIntoView({block: "start"});
+  }, [activity, !!d]);
   if (!d) return null;
   const p = d.profiles || {allowed: []};
   const send = async () => {
@@ -103,8 +118,7 @@ export function Output() {
     <div id="out-reports" ref=${reports}>
       ${d.entries.slice().reverse().map((e, i) => html`<details class="out" key=${e.ts + e.title} open=${!d.chat.length && i === d.entries.length - 1}>
         <summary>${e.title} · ${when(e.ts)} UTC</summary><${Html} class="mdspec" html=${md(e.text)} /></details>`)}
-      ${d.activity.length ? html`<details class="out"><summary>activity</summary>${d.activity.map(a =>
-        html`<div class="ev"><span class="ts">${when(a.ts)}</span> ${a.text}</div>`)}</details>` : null}
+      ${d.activity.length ? html`<details class="out activity"><summary>activity</summary>${d.activity.map(a => html`<${Step} at=${when(a.ts)} text=${a.text || ""} />`)}</details>` : null}
     </div>
     <div id="out-chat">${d.chat.map(m => html`<div class=${"chat " + m.role}><div class="who">${m.role === "user" ? "you" : m.role} · ${when(m.ts)}</div>
       <${Html} class="mdspec" html=${md(m.text)} /></div>`)}</div>

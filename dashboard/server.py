@@ -32,6 +32,14 @@ is done by the headless runner (`factory`), started in the background.
   POST /api/refresh              `factory refresh` on jobs with merge requests, and the
                                  waiting tasks (also on a timer)
   POST /api/update-repos         factory sync
+  GET  /api/issue-drafts         the new-issue drafts, and what a new task of the tracker can carry
+  GET  /api/issue-draft/<id>     one draft: the interview so far, whether the agent is working
+  POST /api/issue-draft          a new issue: {request}; the interview agent starts
+  POST /api/issue-draft/<id>/answer   {answers} | {feedback} | {write_now}; the agent answers
+  POST /api/issue-draft/<id>/retry    run the agent again after it failed
+  POST /api/issue-draft/<id>/create   open the task: {issue: {title, body, labels, type, points}, assign}
+  POST /api/issue-draft/<id>/start    create the opened task's job and start it
+  POST /api/issue-draft/<id>/delete   throw the draft away
 
 Binds 127.0.0.1 only. Run: factory/bin/serve.sh
 """
@@ -73,6 +81,7 @@ from factory import incidents  # noqa: E402
 from factory import lessons  # noqa: E402
 from factory import pack  # noqa: E402
 from factory.core import decisions as board  # noqa: E402
+from factory.core import drafts  # noqa: E402
 from factory.core import localonly  # noqa: E402
 from factory.core import refine as refinement  # noqa: E402
 from factory.core import download  # noqa: E402
@@ -614,7 +623,7 @@ def _run_checks():
     # background). Failure is logged, never fatal — the stale cache stays.
     waiting = None
     try:
-        found = task_cache.todos()
+        found = _keep_just_opened("todos", task_cache.todos())
         task_cache.save(found, TODOS_CACHE)
         waiting = len(found)
     except FactoryError as e:
@@ -634,7 +643,7 @@ def _refresh_backlog(taken, errors):
         BACKLOG_CACHE.unlink(missing_ok=True)
         return
     try:
-        task_cache.save(task_cache.backlog(taken), BACKLOG_CACHE)
+        task_cache.save(_keep_just_opened("backlog", task_cache.backlog(taken), taken), BACKLOG_CACHE)
     except Exception as e:                      # FactoryError, or a tracker that answers nonsense
         print(f"backlog refresh failed: {e}", file=sys.stderr)
         errors.append(f"backlog: {e}")
@@ -664,6 +673,123 @@ def _write_json(path, data):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2) + "\n")
     tmp.replace(path)
+
+
+_FIELDS = {"at": 0, "value": None}
+STALLED_AFTER = 20      # seconds without a run before a draft's agent counts as not started
+
+
+def issue_fields():
+    """What a new task of the project's tracker can carry (cached: Jira asks the server)."""
+    if _FIELDS["value"] is None or time.time() - _FIELDS["at"] > 600:
+        try:
+            _FIELDS["value"] = tracker.new_issue_fields(task_settings())
+        except (tracker.TrackerError, subprocess.SubprocessError, OSError) as e:
+            return {"tracker": tracker.kind(task_settings()), "labels": False, "points": False, "types": [],
+                    "assign": False, "error": str(e)[:300]}
+        _FIELDS["at"] = time.time()
+    return _FIELDS["value"]
+
+
+def draft_view(draft_id):
+    """A draft as the new-issue window shows it."""
+    draft = drafts.load(draft_id)
+    job = JOBS_DIR / draft_id
+    running = runner_active(job)
+    waiting = drafts.waiting_for_agent(draft)
+    # the agent is started right after the owner's turn: only call it stalled once it has had time to start
+    since = (draft.get("turns") or [{}])[-1].get("ts") or ""
+    try:
+        quiet = (datetime.now(timezone.utc) - datetime.strptime(since, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc)).total_seconds()
+    except ValueError:
+        quiet = 0
+    return {k: v for k, v in draft.items() if k != "session"} | {
+        "running": running, "activity": live_activity(job) if running else [], "waiting": waiting,
+        "stalled": waiting and not running and not draft.get("error") and quiet > STALLED_AFTER}
+
+
+def _refresh_soon():
+    """Read the waiting tasks again in the background, so a task just opened shows in To do."""
+    def run():
+        if check_lock.acquire(blocking=False):
+            try:
+                run_checks(by="timer")
+            finally:
+                check_lock.release()
+    threading.Thread(target=run, daemon=True).start()
+
+
+def open_issue(draft_id, payload):
+    """Open the task in the tracker from the owner's final draft; the interview becomes its research notes."""
+    draft = drafts.load(draft_id)
+    if draft.get("created_issue"):
+        raise drafts.DraftError("this issue is already opened")
+    if runner_active(JOBS_DIR / draft_id) or drafts.waiting_for_agent(draft):
+        raise drafts.DraftError("the agent is still working on this draft")
+    issue = payload.get("issue")
+    if not isinstance(issue, dict):
+        raise drafts.DraftError("missing issue")
+    cfg = task_settings()
+    made = tracker.create_issue(cfg, dict(issue, assign=payload.get("assign") is True))
+    draft["created_issue"] = {"ticket": made["ticket"], "url": made.get("url", ""), "at": drafts.now(),
+                              "title": " ".join(str(issue.get("title")).split())}
+    drafts.save(draft)
+    warnings = list(made.get("warnings") or [])
+    if tracker.valid_id(cfg, made["ticket"]):
+        try:
+            notes = RESEARCH_DIR / made["ticket"] / "interview.md"   # not research.md: the research agent rewrites that
+            notes.parent.mkdir(parents=True, exist_ok=True)
+            if not notes.exists():
+                notes.write_text(drafts.research_notes(draft))
+        except OSError as e:
+            warnings.append(f"the interview was not kept as research notes: {e}")
+    _list_at_once(cfg, made["ticket"], draft["created_issue"]["title"],
+                  mine=payload.get("assign") is True and not any("not assigned" in w for w in warnings))
+    _refresh_soon()
+    return dict(draft["created_issue"], warnings=warnings)
+
+
+# Tasks the board opened lately: {ticket: (list, record, when)}. A tracker's filtered lists can take a while to
+# show a new issue (GitHub's "assigned to me" list did not, the minute it was opened), so a refresh keeps them
+# in their list until the tracker returns them or JUST_OPENED_FOR seconds pass.
+JUST_OPENED = {}
+JUST_OPENED_FOR = 600
+
+
+def _keep_just_opened(where, found, taken=()):
+    """`found` as the tracker gave it, plus the tasks opened here lately that it does not list yet."""
+    now, listed = time.time(), {t.get("ticket") for t in found if isinstance(t, dict)}
+    kept = []
+    for ticket, (list_, record, at) in list(JUST_OPENED.items()):
+        if ticket in listed or now - at > JUST_OPENED_FOR:
+            if list_ == where:
+                JUST_OPENED.pop(ticket, None)          # the tracker has it now, or it is too old to keep guessing
+            continue
+        if list_ == where and ticket not in taken:
+            kept.append(record)
+    return kept + list(found)
+
+
+def _list_at_once(cfg, ticket, title, mine):
+    """Put a task just opened on the board now: in To do when it is the owner's (assigned, or a local task),
+    else in the Backlog when the project has one. The next refresh reads the tracker as usual."""
+    kind = tracker.kind(cfg)
+    mine = mine or kind == "local"
+    section = cfg.get("tracker") or {}
+    record = {"ticket": ticket, "summary": title, "project": section.get("repo") or section.get("project") or kind,
+              "status": "open", "matched": "assigned" if mine else "backlog", "assignee": "", "mine": mine}
+    if mine:
+        path, where = TODOS_CACHE, "todos"
+    elif tracker.backlog_enabled(cfg):
+        path, where = BACKLOG_CACHE, "backlog"
+    else:
+        return
+    JUST_OPENED[ticket] = (where, record, time.time())
+    listed = _read_json(path, [])
+    listed = listed if isinstance(listed, list) else []
+    if not any(isinstance(t, dict) and t.get("ticket") == ticket for t in listed):
+        task_cache.save([record] + listed, path)
 
 
 def create_job(ticket):
@@ -873,6 +999,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, job_output(ticket))
             except OSError as e:
                 return self._json(500, f"could not read output: {e}")
+        elif self.path == "/api/issue-drafts":
+            self._json(200, {"drafts": drafts.listing(), "fields": issue_fields()})
+        elif self.path.startswith("/api/issue-draft/"):
+            try:
+                self._json(200, dict(draft_view(self.path.rsplit("/", 1)[-1]), fields=issue_fields()))
+            except drafts.DraftError as e:
+                self._json(404, str(e))
         elif self.path.split("?", 1)[0].startswith("/api/spec/"):
             # serve the job's spec (plain text; the client
             # renders it escaped).
@@ -1190,6 +1323,48 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._json(500, f"clean failed: {e}")
             return self._json(200, {"ok": True})
+        if self.path == "/api/issue-draft":
+            try:
+                draft = drafts.create(payload.get("request"))
+            except drafts.DraftError as e:
+                return self._json(400, str(e))
+            error = start_runner(draft["id"], "interview")
+            if error:
+                draft["error"] = error
+                drafts.save(draft)
+            return self._json(200, {"id": draft["id"], "error": error or ""})
+        m = re.fullmatch(r"/api/issue-draft/([^/]+)/(answer|retry|create|start|delete)", self.path)
+        if m:
+            draft_id, act = m.groups()
+            if not drafts.valid(draft_id) or not (JOBS_DIR / draft_id / "draft.json").is_file():
+                return self._json(404, "no such draft")
+            if act != "start" and runner_active(JOBS_DIR / draft_id):
+                return self._json(409, "the agent is still working on this draft")
+            try:
+                if act == "answer":
+                    turn = {k: payload[k] for k in ("answers", "feedback", "write_now") if k in payload}
+                    drafts.add_owner_turn(drafts.load(draft_id), turn)
+                elif act == "retry" and not drafts.waiting_for_agent(drafts.load(draft_id)):
+                    return self._json(409, "nothing for the agent to answer")
+                elif act == "create":
+                    return self._json(200, open_issue(draft_id, payload))
+                elif act == "delete":
+                    drafts.remove(draft_id)
+                    return self._json(200, {"ok": True})
+                elif act == "start":
+                    made = drafts.load(draft_id).get("created_issue") or {}
+                    ticket = made.get("ticket") or ""
+                    if not tracker.valid_id(task_settings(), ticket):
+                        return self._json(409, "this draft has not been opened as a task yet")
+                    create_job(ticket)
+                    error = start_runner(ticket, "start")
+                    return self._json(409, error) if error else self._json(200, {"ok": True, "ticket": ticket})
+            except drafts.DraftError as e:
+                return self._json(400, str(e))
+            except (tracker.TrackerError, subprocess.SubprocessError) as e:
+                return self._json(502, f"the tracker refused: {e}")
+            error = start_runner(draft_id, "interview")
+            return self._json(409, error) if error else self._json(200, {"ok": True})
         if self.path == "/api/refresh":
             if not check_lock.acquire(blocking=False):
                 return self._json(202, {"ok": True, "status": "already running"})
@@ -1215,6 +1390,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    drafts.jobs_dir = lambda: JOBS_DIR   # new-issue drafts live in this board's jobs/
     url = f"http://127.0.0.1:{PORT}/"
     print(f"software-factory board: {url} (Ctrl-C to stop)")
     threading.Thread(target=_refresh_timer, daemon=True).start()

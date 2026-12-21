@@ -69,6 +69,6 @@ export function NewProject({agents, onCreated, onCancel}) {
     <p class="note">Off by default: nothing starts unless you start it from the board. You can change it later in the project's settings.</p>
     <p class="note">Everything that leaves your machine stays on "ask": you approve it on the project's board.</p>
     <div class="err" id="form-err">${err}</div>
-    <p><button class="primary" type="submit" id="create" disabled=${busy}>create project</button> <button type="button" id="cancel" onClick=${onCancel}>cancel</button></p>
+    <p><button class="primary" type="submit" id="create" disabled=${busy}>create project</button> <button type="button" class="secondary" id="cancel" onClick=${onCancel}>cancel</button></p>
   </form>`;
 }
