@@ -29,12 +29,21 @@ class ChecksUnrunnable(FactoryError):
     unsandboxed): a setup problem for the owner, not something another edit can fix."""
 
 
+def _names_ours(changed):
+    """A test of whether a line of check output names one of `changed`: by its path, or by its bare
+    file name with a line number (`Foo.swift:5`), as Swift Testing and others print it. A bare name
+    alone is not enough: `README.md` turns up everywhere."""
+    bare = {Path(f).name for f in changed}
+    at = re.compile(r"(?:^|[\s/(\[\"'])(" + "|".join(re.escape(b) for b in sorted(bare)) + r"):\d") if bare else None
+    return lambda ln: any(f in ln for f in changed) or bool(at and at.search(ln))
+
+
 def unsandboxed_note(repo):
     """' (not sandboxed: on this machine as you)' when `repo` has checks and they would run
     without a launcher, for the board's progress line; '' otherwise (a bad launcher is reported
     by the run itself)."""
     try:
-        if launcher.command() or not config.repo_field(repo, "checks", []):
+        if launcher.checks_command() or not config.repo_field(repo, "checks", []):
             return ""
     except FactoryError:
         return ""
@@ -119,7 +128,7 @@ def _probe(wrapper, wt):
     p = _in_sandbox(wrapper, wt, "test -e .git")
     if p.returncode != 0:
         said = " ".join(ANSI.sub("", p.stdout + p.stderr).split())[-300:]
-        raise ChecksUnrunnable(f"the agent launcher ({wrapper[0]}) could not run a command in the job's "
+        raise ChecksUnrunnable(f"the checks launcher ({wrapper[0]}) could not run a command in the job's "
                                f"worktree (exit {p.returncode}){': ' + said if said else ''}")
 
 
@@ -130,18 +139,18 @@ def _run_checks(wt, base, say):
         return ok
     say("== repo-specific checks")
     try:
-        wrapper = launcher.command()
+        wrapper = launcher.checks_command()
     except FactoryError as e:
         raise ChecksUnrunnable(str(e))
     if wrapper:
         _probe(wrapper, wt)
-        say(f"  sandboxed: each check runs through the agent launcher ({wrapper[0]})")
+        say(f"  sandboxed: each check runs through the launcher ({wrapper[0]})")
     elif launcher.checks_must_be_sandboxed():
         raise ChecksUnrunnable("refusing to run the repository's checks: agent.sandbox_checks is "
-                               "'required' but no agent launcher is set (see docs/sandbox.md)")
+                               "'required' but no launcher is set (see docs/sandbox.md)")
     else:
-        say("  NOT SANDBOXED: no agent launcher is set, so the checks run on this machine as you")
-    changed = _changed(wt, base)
+        say("  NOT SANDBOXED: no launcher is set, so the checks run on this machine as you")
+    names_ours = _names_ours(_changed(wt, base))
     for command in checks:
         if not command.strip():
             continue
@@ -162,9 +171,10 @@ def _run_checks(wt, base, say):
         # (and colour codes) before deciding whose failure this is.
         log = [ln for ln in ANSI.sub("", p.stdout + p.stderr).splitlines()
                if not re.match(r"^\s*(DEBUG|INFO)\s", ln)]
-        if any(f in ln for f in changed for ln in log):
+        ours = [ln for ln in log if names_ours(ln)]
+        if ours:
             say(f"  CHECK FAIL (findings in our changed files): {command}")
-            ours = [ln for ln in log if any(f in ln for f in changed)][:30] or log[-30:]
+            ours = ours[:30]
             for ln in ours:
                 say(f"    {ln}")
             ok = False

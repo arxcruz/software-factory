@@ -120,3 +120,25 @@ def test_happy_the_boards_progress_line_says_when_the_checks_are_not_sandboxed(m
     assert verify.unsandboxed_note("app") == ""
     monkeypatch.setenv("FACTORY_AGENT_LAUNCHER", "box 'oops")
     assert verify.unsandboxed_note("app") == "", "a bad launcher is reported by the run itself, not here"
+
+
+
+def test_happy_the_agent_keeps_its_own_launcher_when_the_checks_have_another(started, tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.config, "load", lambda *a: {"agent": {"checks_launcher": "bin/sandbox-macos"}})
+    run(tmp_path)
+    assert started["cmd"] == ["agent-bin", "--prompt", "hello"], "sandbox-exec allows no network: not for the agent"
+
+
+def test_happy_a_relative_launcher_is_one_the_factory_ships(monkeypatch):
+    from factory.core import launcher, paths
+    monkeypatch.setattr(runner.config, "load", lambda *a: {"agent": {"checks_launcher": "bin/sandbox-macos"}})
+    monkeypatch.delenv("FACTORY_CHECKS_LAUNCHER", raising=False)
+    assert launcher.checks_command() == [str(paths.ENGINE / "bin" / "sandbox-macos")]
+    assert (paths.ENGINE / "bin" / "sandbox-macos").is_file()
+
+
+def test_happy_without_a_checks_launcher_the_checks_use_the_agents(monkeypatch):
+    from factory.core import launcher
+    monkeypatch.delenv("FACTORY_CHECKS_LAUNCHER", raising=False)
+    monkeypatch.setenv("FACTORY_AGENT_LAUNCHER", "box --")
+    assert launcher.checks_command() == ["box", "--"]

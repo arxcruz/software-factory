@@ -3,6 +3,8 @@
 # agent:
 #   launcher: ""   # a program that starts agents, and runs the repos' checks, in a sandbox,
 #                  # e.g. "box run --" (docs/sandbox.md). Unset: both run directly, as you.
+#   checks_launcher: ""   # the checks only, if not the agents' launcher; macOS projects:
+#                         # "bin/sandbox-macos" (sandbox-exec, no network; docs/sandbox.md)
 #   sandbox_checks: ""   # "required": refuse to run the checks when no launcher is set
 #
 # The real config.yaml is written by `factory create project` (or `factory setup` for a

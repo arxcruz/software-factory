@@ -67,7 +67,11 @@ The agent then runs as `box run --net off -- env FACTORY_AGENT=1 <agent command>
 `box run --net off -- env FACTORY_AGENT=1 bash -c '<check>'`, in the job's worktree in both cases.
 The marker is set again inside because a sandbox may clean the environment it passes on; for a check
 it means code an agent wrote cannot pass for the owner (`factory decide` refuses it). The gate says
-`sandboxed: each check runs through the agent launcher (box)` before the first check.
+`sandboxed: each check runs through the launcher (box)` before the first check.
+
+The checks can have a launcher of their own, `agent.checks_launcher` (or
+`FACTORY_CHECKS_LAUNCHER`); without one they use `agent.launcher`. A launcher written as a relative
+path (`bin/sandbox-macos`) is one the factory ships, found in the factory's own folder.
 
 With a launcher, a check is not skipped because its tool is missing on the host: what the host has
 says nothing about the sandbox, so the check is tried there. A tool missing inside fails with
@@ -80,7 +84,7 @@ quote is refused before anything starts. Before the first check the gate also ha
 `test -e .git` in the worktree: a launcher that starts but cannot run `bash` there (no sandbox set
 up, no bash inside, a different working folder) would otherwise make every check fail without
 naming the job's files, and the gate would pass having checked nothing. It fails instead with
-`the agent launcher (<launcher>) could not run a command in the job's worktree`. For the checks the
+`the checks launcher (<launcher>) could not run a command in the job's worktree`. For the checks the
 build then stops at once, with that reason (incident `checks-unrunnable`), instead of asking the
 builder to try again.
 
@@ -101,12 +105,50 @@ launcher is set. It is off by default so that existing projects keep working.
 What the launcher program must do is yours to decide (mounts, network, which environment it
 passes). Checks often run `git` (linters, pre-commit), so mount the project at the same path inside
 (see above). `bin/setup.sh --configure` and `--import` keep the `agent:` section when they rewrite
-`config.yaml`. This repository does not ship one, and no sandbox has been run with it yet.
+`config.yaml`. The factory ships one launcher, for the checks of macOS projects (below); no
+sandbox for agents is shipped or tested yet.
+
+## macOS projects: `bin/sandbox-macos`
+
+A project that only builds on a Mac (Swift, Xcode) cannot use a Linux sandbox such as OpenShell.
+For its checks the factory ships `bin/sandbox-macos`, which runs each check under macOS's own
+`sandbox-exec` with the profile `sandbox/macos-checks.sb`:
+
+```yaml
+agent:
+  checks_launcher: bin/sandbox-macos
+repos:
+  - name: app
+    checks: ["swift test --disable-sandbox"]
+```
+
+Inside, a check:
+- may write only in the job's worktree, the temporary folders and the Swift/Xcode build caches
+  (`~/Library/Caches/org.swift.swiftpm`, `~/Library/org.swift.swiftpm`, Xcode's DerivedData);
+- cannot read the home folder's logins, keys and personal files (`~/.ssh`, `~/.config`, `~/.aws`,
+  `~/.claude`, the keychains, `~/Library/Application Support`, Mail, Messages, cookies, shell
+  history, Documents, Desktop, Downloads, Pictures; see the profile for the whole list). The rest of
+  the disk can be read: the toolchain, the SDKs and the code are all over it;
+- has no network, not even to this machine (local Unix sockets only). Dependencies must already be
+  fetched (`swift package resolve` outside, once) or be vendored.
+
+It is for the checks only, not for `agent.launcher`: an agent needs the network to reach its model.
+
+SwiftPM puts its own manifest step in a sandbox, and macOS refuses a sandbox inside a sandbox, so
+a Swift package's check is `swift test --disable-sandbox`; only SwiftPM's inner sandbox is turned
+off. `git` writes into the clone's `.git` folder, outside the worktree, so a check that commits or
+changes the index fails; reading (`git diff`, `git status`) works. `xcodebuild` and running a built
+app under it have not been tried yet.
+
+`sandbox-exec` is marked deprecated by Apple but ships with every macOS and is still what most tools
+use to sandbox a command on a Mac; Apple offers nothing else for a command (App Sandbox is for signed
+apps; Apple's `container` runs Linux).
 
 ## Order of work
 
 1. Decide: mount the project at the same path (nothing to repair), or at another path and run
    `git worktree repair` for each job's worktrees at start. `state.json` needs no change.
-2. ~~A launcher interface behind `run_agent`~~, ~~and in front of the gate's checks~~ (done, above).
+2. ~~A launcher interface behind `run_agent`~~, ~~and in front of the gate's checks~~, ~~a macOS
+   sandbox for the checks~~ (done, above).
 3. A first sandboxed run of the build agent; check the approval guard still holds (the tests in
    `tests/py/test_project_guard.py` must pass unchanged).

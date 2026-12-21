@@ -73,6 +73,7 @@ Running in a sandbox (see [sandbox.md](sandbox.md#the-launcher)). Not in the hub
 | Key | Meaning |
 |---|---|
 | `launcher` | a program put in front of every agent **and every repository check**, for example `box run --net off --`; the command to run inside is appended. Unset (the default), both run directly on this machine as you. `FACTORY_AGENT_LAUNCHER` in the environment wins over it |
+| `checks_launcher` | the same, for the repository checks only; unset, they use `launcher`. `bin/sandbox-macos` is the factory's own, for macOS projects (see [sandbox.md](sandbox.md#macos-projects-binsandbox-macos)). `FACTORY_CHECKS_LAUNCHER` wins over it |
 | `sandbox_checks` | `required` refuses to run a repository's checks when no launcher is set: the job stops and says why. Unset (the default), they run on this machine as you |
 
 ## `runner`
@@ -103,7 +104,7 @@ The repositories of the project, one entry each:
 | `upstream` | a fork only, and required for one: the original repository, where pull requests go. Leave it out for your own repository |
 | `forge`, `host` | `github` or `gitlab`, and its host |
 | `default_branch` | the branch to base work on (default `main`) |
-| `checks` | commands run in the job's worktree before anything is pushed. An agent may have edited the code they run (tests, scripts), so with an `agent.launcher` set they run inside it; without one they run on this machine **as you**, and the gate's output says `NOT SANDBOXED` |
+| `checks` | commands run in the job's worktree before anything is pushed. An agent may have edited the code they run (tests, scripts), so with an `agent.checks_launcher` or `agent.launcher` set they run inside it; without one they run on this machine **as you**, and the gate's output says `NOT SANDBOXED` |
 | `flags` | `context-only` (read, never changed) and/or `never-merge` |
 | `path` | where the clone lives, if not `repos/<name>` |
 
