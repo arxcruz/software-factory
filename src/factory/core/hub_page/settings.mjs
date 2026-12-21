@@ -117,3 +117,12 @@ export function prefixQuestions(data, changes) {
     rename: [`Rename the existing "${was}:" labels to "${now}:" on this project's tasks?\n\nIt writes to the tracker, on every task the factory has a job for and on the waiting ones. Leave them to rename by hand, or later.`,
       {yes: "Rename them", no: "Leave them"}]};
 }
+
+// the profile models the owner changed: [[profile, model]] for each one that now differs from its file.
+// A profile is the machine's, not the project's: it is saved to the profile, apart from the settings.
+export function modelChanges(details, edits) {
+  return Object.entries(edits || {}).filter(([n, m]) => (details || {})[n] && m.trim() !== (details[n].model || "")).map(([n, m]) => [n, m.trim()]);
+}
+
+// what "Make a profile" holds that was never made: a save would drop it without a word
+export const unmadeProfile = made => !!((made.name || "").trim() || (made.model || "").trim());

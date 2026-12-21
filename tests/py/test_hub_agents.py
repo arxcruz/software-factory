@@ -90,3 +90,49 @@ def test_happy_the_page_offers_the_agents_and_the_profile_maker():
 def test_error_the_cli_and_the_page_use_the_same_agent_list():
     with pytest.raises(FactoryError, match="unknown agent"):
         agent_profiles.create("x", "gemini")
+
+
+# ---- a profile's model, changed from Settings (it was only set when the profile was made) ----
+
+def test_happy_the_agent_list_says_each_profiles_agent_and_model(server, box):
+    call(server, "/api/profiles", {"agent": "claude", "name": "work", "model": "opus"})
+    call(server, "/api/profiles", {"agent": "claude", "name": "plain"})
+    details = call(server, "/api/agents")[1]["details"]
+    assert details == {"plain": {"agent": "claude", "model": ""}, "work": {"agent": "claude", "model": "opus"}}
+
+
+def test_happy_a_profiles_model_is_changed_and_only_that_line(server, box):
+    call(server, "/api/profiles", {"agent": "claude", "name": "work", "model": "opus"})
+    path = agent_profiles.folder() / "work.env"
+    path.write_text(path.read_text() + "export CLAUDE_CONFIG_DIR=/somewhere\nexport FACTORY_MODEL=old\n")
+    status, data = call(server, "/api/profiles/work/model", {"model": "claude-sonnet-5-5"})
+    assert status == 200 and data["details"]["work"]["model"] == "claude-sonnet-5-5"
+    text = profile_text(box, "work")
+    assert text.count("FACTORY_MODEL") == 1 and "FACTORY_MODEL=claude-sonnet-5-5" in text
+    assert "export CLAUDE_CONFIG_DIR=/somewhere" in text and "FACTORY_AGENT_TYPE=claude" in text
+    assert oct(path.stat().st_mode & 0o777) == "0o600", "a profile can hold credentials: it stays private"
+
+
+def test_happy_an_empty_model_goes_back_to_the_agents_default(server, box):
+    call(server, "/api/profiles", {"agent": "claude", "name": "work", "model": "opus"})
+    assert call(server, "/api/profiles/work/model", {"model": ""})[0] == 200
+    assert "FACTORY_MODEL" not in profile_text(box, "work")
+    assert agent_profiles.details("work") == {"agent": "claude", "model": ""}
+
+
+@pytest.mark.parametrize("name,body,status,message", [
+    ("nobody", {"model": "x"}, 404, "no profile named 'nobody'"),
+    ("oc", {"model": "just-a-model"}, 400, "needs a model, provider/model"),
+    ("oc", {"model": "a\nFACTORY_AGENT_TYPE=codex"}, 400, "one line"),
+    ("oc", {"model": 5}, 400, "expected {model}")])
+def test_error_a_model_change_that_cannot_be_is_refused(server, box, name, body, status, message):
+    call(server, "/api/profiles", {"agent": "opencode", "name": "oc", "model": "anthropic/claude-opus"})
+    got, data = call(server, f"/api/profiles/{name}/model", body)
+    assert got == status and message in data["error"]
+    assert "FACTORY_MODEL=anthropic/claude-opus" in profile_text(box, "oc"), "a refused change leaves the file as it was"
+
+
+def test_error_making_a_profile_whose_name_is_taken_says_what_to_do_instead(server, box):
+    call(server, "/api/profiles", {"agent": "claude"})
+    status, data = call(server, "/api/profiles", {"agent": "claude", "model": "claude-sonnet-5-5"})
+    assert status == 400 and "another name" in data["error"] and "change the model" in data["error"]
