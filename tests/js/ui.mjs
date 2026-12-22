@@ -144,7 +144,7 @@ await t("output: reports newest first (the oldest open when there is no chat), t
   const sums = root.querySelectorAll("#out-reports details").map(x => x.querySelector("summary").textContent);
   assert.deepEqual(sums, ["fix app · 2026-03-02 11:00 UTC", "spec · 2026-03-01 10:00 UTC", "activity"]);
   const open = root.querySelectorAll("#out-reports details").map(x => x.attrs.open !== undefined); assert.deepEqual(open, [false, true, false]);
-  assert.equal(root.querySelector("#out-live .progress").textContent, "ran checks"); assert.equal(root.querySelectorAll("#out-live .live div").length, 12);
+  assert.equal(root.querySelector("#out-live .progress").textContent, "ran checks"); assert.equal(root.querySelectorAll("#out-live .live div").length, 15);
   assert.equal(root.querySelector("#out-context").textContent, "context ≈ 150k tokens — consider a new conversation");
   assert.match(root.querySelector("#out-profile").textContent, /agent profile for this ticket:.*a \(default\).*b/);
   outputView.set({d: {...d, chat: [{role: "user", ts: "2026-03-02T12:00:00", text: "hi"}, {role: "agent", ts: "2026-03-02T12:01:00", text: "**yes**"}], running: false, context: 0, profiles: {allowed: ["a"]}}}); await settle();

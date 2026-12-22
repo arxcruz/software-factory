@@ -71,11 +71,21 @@ function Step({at, text}) {
   return html`<details class="ev step"><summary><span class="ts">${at}</span> ${line}</summary><${Html} class="mdspec" html=${md(text)} /></details>`;
 }
 
+// what the agent is doing right now: it takes the free room of the window and follows the newest line,
+// until you scroll up to read
+function Live({step, lines}) {
+  const log = useRef(null), x = log.current;
+  const atEnd = !x || x.scrollHeight - x.scrollTop - x.clientHeight < 30;      // measured before the new lines are drawn
+  useEffect(() => { if (atEnd) log.current.scrollTop = log.current.scrollHeight; }, [lines]);
+  return html`<div class="progress"><span class="spin"></span><span>${step || "running"}</span></div>
+    <div class="live" ref=${log}>${lines.map(l => html`<div>${l}</div>`)}</div>`;
+}
+
 export function Output() {
   const {ticket, d, diff, activity} = useStore(outputView);
   const board = useStore(boardState);
   const [text, setText] = useState("");
-  const reports = useRef(null);
+  const reports = useRef(null), body = useRef(null), seen = useRef(null);
   // "read the diff": open the newest fix report and scroll to it (the newest is the last one)
   useEffect(() => {
     if (!diff || !reports.current) return;
@@ -93,6 +103,14 @@ export function Output() {
     log.open = true;
     log.scrollIntoView({block: "start"});
   }, [activity, !!d]);
+  // a message you just sent is scrolled into view (the box you typed it in stays at the bottom of the window)
+  const chat = d ? d.chat : null;
+  useEffect(() => {
+    if (!chat) return;
+    const before = seen.current;
+    seen.current = chat.length;
+    if (before !== null && chat.slice(before).some(m => m.role === "user")) body.current.scrollTop = body.current.scrollHeight;
+  }, [chat && chat.length]);
   if (!d) return null;
   const p = d.profiles || {allowed: []};
   const send = async () => {
@@ -112,7 +130,7 @@ export function Output() {
     window.viewOutput(ticket, true);
   };
   const step = d.activity[0] || {};
-  return html`<div>
+  return html`<div class="out-win"><div class="out-body" ref=${body}>
     <div id="out-profile">${p.allowed.length > 1 ? html`<div class="dline">agent profile for this ticket: <select onChange=${e => window.setProfile(ticket, e.target.value)}>
       ${p.allowed.map(n => html`<option value=${n} selected=${n === p.chosen}>${n}${n === p.default ? " (default)" : ""}</option>`)}</select></div>` : null}</div>
     <div id="out-reports" ref=${reports}>
@@ -122,13 +140,13 @@ export function Output() {
     </div>
     <div id="out-chat">${d.chat.map(m => html`<div class=${"chat " + m.role}><div class="who">${m.role === "user" ? "you" : m.role} · ${when(m.ts)}</div>
       <${Html} class="mdspec" html=${md(m.text)} /></div>`)}</div>
-    <div id="out-live">${d.running ? html`<div class="progress"><span class="spin"></span><span>${step.text || "running"}</span></div>
-      <div class="live">${d.live.slice(-12).map(l => html`<div>${l}</div>`)}</div>` : null}</div>
+    <div id="out-live">${d.running ? html`<${Live} step=${step.text} lines=${d.live} />` : null}</div>
     <${Asks} ticket=${ticket} d=${d} board=${board} />
+    </div><div class="out-foot">
     <textarea id="out-text" rows="3" placeholder="message the agent (⌘/Ctrl+Enter to send)" value=${text}
       onInput=${e => setText(e.target.value)} onKeyDown=${e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); }}></textarea>
     <button onClick=${send}>send</button>${" "}
     <button title="Forget this conversation, so old context is not sent again" onClick=${clear}>new conversation</button>${" "}
     <span id="out-context">${d.context ? html`<span class=${"badge " + (d.context > 100000 ? "crit" : "")}>context ≈ ${Math.round(d.context / 1000)}k tokens${d.context > 100000 ? " — consider a new conversation" : ""}</span>` : null}</span>
-  </div>`;
+  </div></div>`;
 }

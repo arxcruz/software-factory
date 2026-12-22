@@ -217,6 +217,15 @@ button.busy::before { content: ""; display: inline-block; width: 9px; height: 9p
 .ev { font-size: calc(12px * var(--mz, 1)); color: var(--muted); overflow-wrap: anywhere;
   margin: 2px 0; }
 .ev .ts { font-family: var(--mono); font-size: calc(10.5px * var(--mz, 1)); }
+/* a job's window: reports, conversation and the agent's log scroll; the message box stays at the bottom */
+#modal-view:has(> .out-win) { display: flex; flex-direction: column; overflow: hidden; }
+.out-win { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.out-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.out-body > * { flex: none; }
+.out-body > #out-live:has(.live) { flex: 1 1 0; min-height: calc(180px * var(--mz, 1)); display: flex; flex-direction: column; }
+#out-live > .live { flex: 1 1 0; min-height: 0; max-height: none; }   /* the agent at work: its log takes the rest of the window */
+.out-foot { flex: none; border-top: 1px solid var(--line); }
+.out-foot #out-text { max-height: 40vh; }
 /* the new-issue window: the step fills the window and scrolls, its buttons sit in a bar across the bottom */
 #modal-view:has(> .ni) { display: flex; flex-direction: column; overflow: hidden; }
 .ni { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
