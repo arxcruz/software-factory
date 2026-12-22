@@ -123,7 +123,8 @@ def _config_file(name):
 
 
 def settings(name):
-    return project_config.current(_config_file(name))
+    # the sandboxes found on this machine, so the form can say when the chosen one is missing
+    return dict(project_config.current(_config_file(name)), sandboxes=project_config.sandbox_tools())
 
 
 def save_settings(name, form):

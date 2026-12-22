@@ -516,7 +516,7 @@ const mountSettings = async (root, opts = {}) => {
 };
 await t("settings: the tabs show only the fields that apply, and switching the tracker changes them", async root => {
   await mountSettings(root);
-  assert.deepEqual(texts(root, "#s-tabs button"), ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories"]);
+  assert.deepEqual(texts(root, "#s-tabs button"), ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox"]);
   const visible = () => texts(root, ".panel:not([hidden]) label").filter(Boolean);
   const panels = root.querySelectorAll(".panel"); assert.equal(panels[0].attrs.hidden, undefined); assert.equal(panels[1].attrs.hidden, "");
   assert.ok(visible().includes("Repository with the issues") === false || true);
@@ -534,6 +534,22 @@ await t("settings: the tabs show only the fields that apply, and switching the t
   assert.deepEqual(texts(root, ".panel:not([hidden]) label"), ["push", "tracker label", "new task"]);
   assert.deepEqual(texts(root, ".panel:not([hidden]) .pills")[2].match(/show|start/g), ["show", "start"]);
   assert.equal(root.querySelectorAll(".panel")[3].querySelector("select"), null, "approvals are pills, not a select");
+});
+await t("settings: the Sandbox tab chooses Arapuca with its flags, warns when it is missing, and a save sends it", async root => {
+  const {log} = await mountSettings(root, {table: {"/api/projects/demo/settings": body => body ? {data: {settings: SETTINGS}}
+    : {data: {settings: {...SETTINGS, sandboxes: {arapuca: "", sandbox_exec: true}}}}}});
+  await click(root.querySelectorAll("#s-tabs button")[6]);
+  const panel = root.querySelectorAll(".panel")[6]; assert.equal(panel.attrs.hidden, undefined);
+  assert.ok(root.querySelector("#s-sandbox-note").textContent.includes("as you"), "no sandbox: the owner is told the checks run as them");
+  const flagsField = () => root.querySelector("#s-sandbox-flags").parentNode;
+  assert.equal(flagsField().attrs.hidden, "");
+  await pick(root.querySelector("#s-sandbox"), "arapuca");
+  assert.equal(flagsField().attrs.hidden, undefined);
+  assert.ok(root.querySelector("#s-sandbox-note").textContent.includes("not installed"));
+  const flags = root.querySelector("#s-sandbox-flags"); flags.value = "-v /private/tmp"; flags.dispatchEvent(new Event("input", {bubbles: true})); await settle();
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  const post = log.find(([u, b]) => u === "/api/projects/demo/settings" && b);
+  assert.deepEqual(post[1].agent, {checks_launcher: "bin/sandbox-arapuca -v /private/tmp", sandbox_checks: ""});
 });
 await t("settings: a save sends the sections, then closes; the escape key and cancel close it", async root => {
   const {log, events} = await mountSettings(root);

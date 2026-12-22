@@ -225,6 +225,7 @@ button.busy::before { content: ""; display: inline-block; width: 9px; height: 9p
 #modal-view:has(> .ni) { display: flex; flex-direction: column; overflow: hidden; }
 .ni { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .ni-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 2px 12px; }
+.ni-body > .live { flex: 1 1 auto; min-height: 120px; max-height: none; }   /* the agent at work: its log takes the rest of the window */
 .ni-actions { flex: none; border-top: 1px solid var(--line); padding-top: 12px; }
 .ni-actions .grow, .button-row .grow { flex: 1; }
 .ni-actions .note { color: var(--muted); font-size: calc(12px * var(--mz, 1)); }

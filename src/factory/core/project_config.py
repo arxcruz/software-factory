@@ -18,8 +18,11 @@ Answers (every key optional; what is missing gets the wizard's default):
                fork: yes = a fork (upstream, the original repository, is then required and the
                pull requests go there); no = your own repository (no upstream, the pull requests
                stay in it). Left out: a fork if an upstream is given.
+    agent      {launcher, checks_launcher, sandbox_checks: required}: the sandboxes (docs/sandbox.md);
+               not asked for a new project, editable in its settings
     runner, factory_issues   kept as they are (not asked)
 """
+import os
 import re
 import shutil
 import time
@@ -56,7 +59,7 @@ SPEC_REVIEW_ROUNDS_MAX = 5
 CIS = ("zuul", "github-actions", "gitlab-ci", "none")
 FLAGS = ("context-only", "never-merge")
 REPO_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-SECTIONS = ("project", "prefixes", "tracker", "ci", "factory_issues", "profiles", "runner", "scheduler")
+SECTIONS = ("project", "prefixes", "tracker", "ci", "factory_issues", "profiles", "agent", "runner", "scheduler")
 
 HEADER = """\
 # software-factory project config. Yours to edit; ignored by git.
@@ -202,6 +205,51 @@ def _flag(problems, label, value, default):
     return default
 
 
+AGENT_KEYS = ("launcher", "checks_launcher", "sandbox_checks")
+ENGINE = Path(__file__).resolve().parents[3]
+
+
+def _command_line(problems, label, text):
+    """A launcher as typed: a valid command line whose program, when it is one of the factory's
+    own (a relative path such as bin/sandbox-arapuca), exists."""
+    import shlex
+    try:
+        words = shlex.split(text)
+    except ValueError as e:
+        problems.append(f"{label}: not a valid command line: {e}")
+        return
+    if words and "/" in words[0] and not words[0].startswith("/") and not (ENGINE / words[0]).is_file():
+        problems.append(f"{label}: the factory has no {words[0]}")
+
+
+def _agent(problems, answers):
+    """The sandbox settings. An empty value removes its key; keys the form does not know stay."""
+    a = answers.get("agent") or {}
+    out = {}
+    for key in ("launcher", "checks_launcher"):
+        text = _text(a.get(key))
+        if text:
+            _command_line(problems, f"agent.{key}", text)
+            out[key] = text
+    required = _text(a.get("sandbox_checks"))
+    if required:
+        if required != "required":
+            problems.append(f"agent.sandbox_checks: {required!r} is not \"required\" (or empty)")
+        out["sandbox_checks"] = required
+    out.update({k: v for k, v in a.items() if k not in AGENT_KEYS})
+    return out or None
+
+
+def sandbox_tools():
+    """What this machine has for running checks in a sandbox: Arapuca's path ("" when it is not
+    installed: the factory does not ship it) and whether macOS's sandbox-exec is there."""
+    import sys
+    arapuca = os.environ.get("ARAPUCA_BIN") or shutil.which("arapuca") or ""
+    if arapuca and not os.access(arapuca, os.X_OK):
+        arapuca = ""
+    return {"arapuca": arapuca, "sandbox_exec": sys.platform == "darwin" and bool(shutil.which("sandbox-exec"))}
+
+
 def _scheduler(problems, answers):
     sch = answers.get("scheduler") or {}
     # unattended work is opt-in, as in the interview
@@ -285,7 +333,7 @@ def build_config(answers):
         "scheduler": _scheduler(problems, answers),
         "repos": _repos(problems, answers),
     }
-    for kept in ("runner", "factory_issues"):
+    for kept in ("agent", "runner", "factory_issues"):   # the sandbox launcher must survive a rewrite
         cfg[kept] = answers.get(kept)
     policy = _policy(problems, answers)
     if problems:
@@ -320,7 +368,7 @@ def write(path, data, say=print):
 # are. Only the text of the sections being changed is replaced, then the result is read back and
 # checked before anything is written.
 
-EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci", "prefixes", "repos")
+EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci", "prefixes", "repos", "agent")
 
 
 def _load(path):
@@ -345,6 +393,7 @@ def current(path):
     return {"scheduler": scheduler, "policy": policy, "profiles": data.get("profiles") or {},
             "prefixes": {"label": prefixes["label"], "branch": prefixes["branch"]},
             "tracker": data.get("tracker") or {"type": "local"}, "ci": data.get("ci") or {"type": "none"},
+            "agent": data.get("agent") if isinstance(data.get("agent"), dict) else {},
             "repos": [dict(r, fork=bool(r.get("upstream"))) for r in data.get("repos") or [] if isinstance(r, dict)]}
 
 
@@ -406,7 +455,7 @@ def edit(path, changes, say=print):
         if key == "profiles":               # the profiles section is set as a whole; {} switches it off
             answers = dict(change)
         builders = {"scheduler": _scheduler, "policy": _policy, "profiles": _profiles,
-                    "tracker": _tracker, "ci": _ci, "prefixes": _edited_prefixes}
+                    "tracker": _tracker, "ci": _ci, "prefixes": _edited_prefixes, "agent": _agent}
         wanted[key] = builders[key](problems, {key: answers})
     if problems:
         raise InvalidAnswers(problems)

@@ -188,7 +188,7 @@ def interview(path, name=None, port=None):
                 "default_branch": branch, "checks": checks, "flags": flags}
         repos = [r for r in repos if r["name"] != name] + [repo]
     answers["repos"] = repos
-    for kept in ("runner", "factory_issues"):
+    for kept in ("agent", "runner", "factory_issues"):
         answers[kept] = cfg.get(kept)
     return answers
 

@@ -1,6 +1,7 @@
 """The board's start and stop logic, without starting a real board."""
 import os
 import subprocess
+import sys
 
 import pytest
 
@@ -184,6 +185,35 @@ def test_a_pid_is_ours_only_when_it_runs_the_board():
     assert serve._is_ours(os.getpid()) is False  # a live process, but not server.py
     assert serve._is_ours("not-a-pid") is False
     assert serve._is_ours(999999999) is False
+
+
+def test_happy_a_process_command_line_is_read_without_ps(monkeypatch):
+    # macOS's ps is setuid and a sandbox will not start it, so the board's command line
+    # must come from the kernel: with ps gone from PATH a child's words still come back whole.
+    monkeypatch.setenv("PATH", "/nonexistent")
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "two words"])
+    try:
+        assert serve._command_line(child.pid)[-3:] == ["-c", "import time; time.sleep(30)", "two words"]
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_edge_the_command_line_of_a_process_that_is_gone_is_empty():
+    child = subprocess.Popen([sys.executable, "-c", "pass"])
+    child.wait()  # reaped, so its pid names nothing
+    assert serve._command_line(child.pid) == []
+
+
+def test_happy_a_pid_running_the_board_script_is_ours(tmp_path):
+    script = tmp_path / "server.py"
+    script.write_text("import time\ntime.sleep(30)\n")
+    child = subprocess.Popen([sys.executable, str(script), "--no-open"])
+    try:
+        assert serve._is_ours(child.pid) is True
+    finally:
+        child.kill()
+        child.wait()
 
 
 def test_listeners_ask_lsof_and_cope_without_it(monkeypatch):

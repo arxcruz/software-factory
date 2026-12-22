@@ -46,6 +46,10 @@ export JOBS_DIR="$SBX/jobs"; mkdir -p "$JOBS_DIR"
 # ...or their agent profiles: the suite must never start a real agent.
 export FACTORY_PROFILES_DIR="$SBX/profiles"
 export FACTORY_AGENT_ENV="$SBX/no-agent.env"
+# The suite plays the owner of its own fake factory, so `dash.sh decide` must work here. When the
+# gate runs this suite as a check it sets FACTORY_AGENT=1, the mark of an agent; that mark is meant
+# for the real factory, not for this temporary one, so it is dropped.
+unset FACTORY_AGENT
 export FACTORY_ENGINE_CONFIG="$SBX/no-engine-config.yaml"
 # Never read the developer's real config.yaml: the suite has its own.
 export FACTORY_CONFIG="$SBX/config.yaml"

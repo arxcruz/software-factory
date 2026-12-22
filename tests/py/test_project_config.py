@@ -79,6 +79,15 @@ def test_happy_runner_and_old_factory_issues_are_kept():
     assert data["runner"] == {"timeout": 60} and data["factory_issues"] == {"repo": "a/b"}
 
 
+def test_happy_the_sandbox_settings_survive_a_rewrite():
+    # `bin/setup.sh --configure` and `--import` write the whole file again: losing `agent:` would
+    # quietly run agents and checks outside the sandbox
+    agent = {"launcher": "box run --", "sandbox_checks": "required"}
+    assert pc.build_config({"project": {"name": "x"}, "agent": agent})["agent"] == agent
+    cfg = __import__("factory.config", fromlist=["normalize"]).normalize({"project": {"name": "x"}, "agent": agent})
+    assert pc.ordered(cfg, {})["agent"] == agent
+
+
 def test_happy_a_repo_with_its_own_path_keeps_it():
     data = pc.build_config({"project": {"name": "x"}, "repos": [{"name": "app", "path": "/abs/app"}]})
     assert data["repos"][0]["path"] == "/abs/app"

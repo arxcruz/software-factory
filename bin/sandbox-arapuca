@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# A checks launcher that runs the command it is given inside Arapuca
+# (https://github.com/LeGambiArt/arapuca), a process sandbox for macOS and Linux. The factory
+# does not ship Arapuca: install it yourself, then point the factory at it. See docs/sandbox.md.
+#
+#   agent:
+#     checks_launcher: bin/sandbox-arapuca [arapuca flags...]
+#
+# The current folder (the job's worktree) is the only place a check may write. HOME and TMPDIR
+# are private temporary folders, the network is off, and the rest of the disk is unreadable
+# except the system and toolchain folders Arapuca allows. The repository's git folder, when it
+# lives outside the worktree (as a job's worktree's does), is readable. On macOS Xcode's folders
+# are readable too: /usr/bin/git and the Swift tools find themselves through them.
+#
+# Any Arapuca flags given before the command are passed on, for instance:
+#   -v /path/to/.venv:ro          a virtualenv outside the worktree
+#   -v /private/tmp               Swift's linker writes in /tmp whatever TMPDIR says
+#   --allow-network-listeners     tests that start a server (on macOS not kept to 127.0.0.1)
+#
+# Arapuca is the program in $ARAPUCA_BIN, or `arapuca` on the PATH.
+set -euo pipefail
+
+bin="${ARAPUCA_BIN:-$(command -v arapuca || true)}"
+if [[ -z "$bin" || ! -x "$bin" ]]; then
+  echo "sandbox-arapuca: Arapuca is not installed${ARAPUCA_BIN:+ at $ARAPUCA_BIN}." >&2
+  echo "  Install it from https://github.com/LeGambiArt/arapuca/releases, then put it on the PATH" >&2
+  echo "  or set ARAPUCA_BIN to its full path." >&2
+  exit 126
+fi
+
+flags=()
+while [[ $# -gt 0 && "$1" == -* ]]; do
+  case "$1" in
+    --) shift; break ;;
+    -v|--cwd|--env|--timeout|--memory|--cpus|--pids|--task-id|--allow-host|--proxy-socket|--seccomp|--unix-socket-deny-root|--allow-xpc)
+      [[ $# -ge 2 ]] || { echo "sandbox-arapuca: $1 needs a value" >&2; exit 2; }
+      flags+=("$1" "$2"); shift 2 ;;
+    *) flags+=("$1"); shift ;;
+  esac
+done
+if [[ $# -eq 0 ]]; then
+  echo "sandbox-arapuca: no command to run" >&2
+  exit 2
+fi
+
+wt="$(pwd -P)"
+mounts=(-v "$wt")
+common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [[ -n "$common" && -d "$common" && "$common/" != "$wt/"* ]]; then
+  mounts+=(-v "$common:ro")
+fi
+if [[ "$(uname -s)" == Darwin ]]; then
+  for p in /Applications /Library/Developer /Library/Apple \
+           /Library/Preferences/com.apple.dt.Xcode.plist /private/var/db/xcode_select_link; do
+    [[ -e "$p" ]] && mounts+=(-v "$p:ro")
+  done
+fi
+
+exec "$bin" run "${mounts[@]}" --cwd "$wt" ${flags[@]+"${flags[@]}"} -- "$@"

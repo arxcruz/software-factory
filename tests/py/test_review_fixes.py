@@ -145,9 +145,7 @@ def test_happy_projects_created_at_once_are_all_registered(home):
     ("python /x/github.py", False), ("python /x/sub.py", False), ("vim notes-about-server.py.txt", False),
     ("python -m http.server", False)])
 def test_security_only_our_scripts_count_as_our_processes(monkeypatch, command, ours):
-    class Out:
-        stdout = command
-    monkeypatch.setattr(serve.subprocess, "run", lambda *a, **k: Out())
+    monkeypatch.setattr(serve, "_command_line", lambda pid: command.split())
     assert serve._is_ours(os.getpid()) is ours
 
 

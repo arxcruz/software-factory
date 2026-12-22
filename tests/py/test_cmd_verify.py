@@ -1,4 +1,6 @@
 """factory verify: checks on a job's changes before review."""
+from pathlib import Path
+
 import pytest
 from conftest import CONFIG, git
 
@@ -152,3 +154,149 @@ def test_parity_with_the_script(cli, sandbox, repos):
     a, b = cli.legacy("verify", "T-1", "app"), cli.python("verify", "T-1", "app")
     assert (a.rc, a.out.splitlines()[-1]) == (b.rc, b.out.splitlines()[-1])
     assert "parse ok: zuul.d/base.yaml" in a.out and "parse ok: zuul.d/base.yaml" in b.out
+
+
+# ---- the checks run inside the sandbox launcher, like the agents ----------------------------
+
+def recording_launcher(tmp_path):
+    """A stand-in sandbox: it writes down how it was called and from where, drops its own
+    options (up to `--`, when there is one), then runs the rest."""
+    box = tmp_path / "box"
+    box.write_text('#!/usr/bin/env bash\nprintf "%s\\n" "$PWD" "$@" > "$(dirname "$0")/called"\n'
+                   'case " $* " in *" -- "*) while [ "$1" != -- ]; do shift; done; shift;; esac\nexec "$@"\n')
+    box.chmod(0o755)
+    return box
+
+
+def test_happy_with_a_launcher_each_check_runs_through_it_in_the_worktree(cli, sandbox, repos, tmp_path):
+    box = recording_launcher(tmp_path)
+    wt = setup(sandbox, repos, config_extra=', checks: ["true --quietly"]')
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": f"{box} --net off --"})
+    assert r.rc == 0 and "  pass: true --quietly" in r.out
+    assert f"  sandboxed: each check runs through the launcher ({box})" in r.out
+    # the launcher's own arguments first, then the agent marker, then the check as bash runs it
+    called = (tmp_path / "called").read_text().splitlines()
+    assert Path(called[0]).resolve() == wt.resolve()
+    assert called[1:] == ["--net", "off", "--", "env", "FACTORY_AGENT=1", "bash", "-c", "true --quietly"]
+
+
+def test_happy_with_a_launcher_a_failing_check_is_still_judged_by_its_output(cli, sandbox, repos, tmp_path):
+    box = recording_launcher(tmp_path)
+    wt = setup(sandbox, repos, config_extra=', checks: ["echo mine.txt:1 broken; exit 1"]')
+    commit(wt, {"mine.txt": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": str(box)})
+    assert r.rc == 1 and "CHECK FAIL (findings in our changed files)" in r.out and "mine.txt:1 broken" in r.out
+
+
+def test_edge_with_a_launcher_a_tool_missing_on_the_host_is_not_skipped(cli, sandbox, repos, tmp_path):
+    # what is installed on this machine says nothing about the sandbox: the check is tried there
+    box = recording_launcher(tmp_path)
+    wt = setup(sandbox, repos, config_extra=', checks: ["no-such-tool-xyz --go"]')
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": str(box)})
+    assert "SKIP" not in r.out and "  running: no-such-tool-xyz --go" in r.out
+    assert (tmp_path / "called").read_text().splitlines()[-1] == "no-such-tool-xyz --go"
+
+
+def test_happy_without_a_launcher_checks_run_directly_and_the_gate_says_so(cli, sandbox, repos, tmp_path):
+    seen = tmp_path / "seen"
+    wt = setup(sandbox, repos, config_extra=f', checks: ["printenv FACTORY_AGENT > {seen} || true"]')
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": ""})
+    assert r.rc == 0 and "  NOT SANDBOXED: no launcher is set, so the checks run on this machine as you" in r.out
+    assert seen.read_text() == ""   # nothing put in front, nothing added to the environment
+
+
+def test_error_a_launcher_that_is_not_installed_says_which_and_runs_nothing(cli, sandbox, repos, tmp_path):
+    wt = setup(sandbox, repos, config_extra=f', checks: ["touch {tmp_path}/ran"]')
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": "nosuchbox-xyz --"})
+    assert r.rc == 1 and "could not start nosuchbox-xyz to run the checks" in r.err
+    assert "Traceback" not in r.err and not (tmp_path / "ran").exists()
+
+
+def test_error_a_launcher_with_an_open_quote_is_refused_before_any_check_runs(cli, sandbox, repos, tmp_path):
+    wt = setup(sandbox, repos, config_extra=f', checks: ["touch {tmp_path}/ran"]')
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": "box 'oops"})
+    assert r.rc == 1 and "agent launcher is not a valid command line" in r.err
+    assert not (tmp_path / "ran").exists()
+
+
+def test_error_required_sandboxing_without_a_launcher_refuses_to_run_the_checks(cli, sandbox, repos, tmp_path):
+    wt = setup(sandbox, repos, config_extra=f', checks: ["touch {tmp_path}/ran"]')
+    sandbox.write_config("agent:\n  sandbox_checks: required\n" + Path(sandbox.env["FACTORY_CONFIG"]).read_text())
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": ""})
+    assert r.rc == 1 and "agent.sandbox_checks is 'required' but no launcher is set" in r.err
+    assert not (tmp_path / "ran").exists()
+
+
+def test_happy_required_sandboxing_with_a_launcher_runs_the_checks(cli, sandbox, repos, tmp_path):
+    box = recording_launcher(tmp_path)
+    wt = setup(sandbox, repos, config_extra=', checks: ["true"]')
+    sandbox.write_config("agent:\n  sandbox_checks: required\n" + Path(sandbox.env["FACTORY_CONFIG"]).read_text())
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": str(box)})
+    assert r.rc == 0 and "  pass: true" in r.out
+
+
+def test_error_a_launcher_that_starts_but_cannot_run_a_command_in_the_worktree_stops_the_gate(cli, sandbox, repos, tmp_path):
+    # e.g. a sandbox with no bash, or one that starts somewhere else: every check would fail without
+    # naming our files, and the gate would pass having checked nothing
+    box = tmp_path / "deadbox"
+    box.write_text("#!/usr/bin/env bash\necho 'no sandbox configured' >&2\nexit 3\n")
+    box.chmod(0o755)
+    wt = setup(sandbox, repos, config_extra=f', checks: ["touch {tmp_path}/ran"]')
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": str(box)})
+    assert r.rc == 1 and "GATE: PASS" not in r.out and "Traceback" not in r.err
+    assert "could not run a command in the job's worktree (exit 3): no sandbox configured" in r.err
+    assert not (tmp_path / "ran").exists()
+
+
+# ---- whose failure: Swift Testing names a file without its folder -------------------------
+
+def test_error_a_failure_at_our_file_name_and_line_fails_even_without_its_folder(cli, sandbox, repos, tmp_path):
+    check = tmp_path / "swifty"
+    check.write_text("#!/usr/bin/env bash\n"
+                     "echo '✘ Test writesHome() recorded an issue at AgentTests.swift:5:2: Caught error'\nexit 1\n")
+    check.chmod(0o755)
+    wt = setup(sandbox, repos, config_extra=f', checks: ["{check}"]')
+    commit(wt, {"Tests/CoreTests/AgentTests.swift": "x\n"})
+    r = cli.python("verify", "T-1", "app")
+    assert r.rc == 1 and "CHECK FAIL (findings in our changed files)" in r.out
+    assert "recorded an issue at AgentTests.swift:5:2" in r.out
+
+
+def test_edge_our_bare_file_name_without_a_line_number_is_not_enough(cli, sandbox, repos, tmp_path):
+    # a common name turns up in all sorts of output; only `name:line` points at a finding
+    check = tmp_path / "chatty"
+    check.write_text("#!/usr/bin/env bash\necho 'see README.md for help'\necho 'OtherREADME.md:3 broken'\nexit 1\n")
+    check.chmod(0o755)
+    wt = setup(sandbox, repos, config_extra=f', checks: ["{check}"]')
+    commit(wt, {"docs/README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app")
+    assert r.rc == 0 and "PRE-EXISTING FAILURE" in r.out
+
+
+# ---- a launcher for the checks alone ---------------------------------------------------------
+
+def test_happy_the_checks_can_have_a_launcher_of_their_own(cli, sandbox, repos, tmp_path):
+    box = recording_launcher(tmp_path)
+    wt = setup(sandbox, repos, config_extra=', checks: ["true"]')
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": "nosuchbox-xyz --",
+                                                "FACTORY_CHECKS_LAUNCHER": str(box)})
+    assert r.rc == 0 and f"  sandboxed: each check runs through the launcher ({box})" in r.out
+
+
+def test_happy_the_checks_launcher_can_come_from_the_project_config(cli, sandbox, repos, tmp_path):
+    box = recording_launcher(tmp_path)
+    wt = setup(sandbox, repos, config_extra=', checks: ["true"]')
+    sandbox.write_config(f"agent:\n  checks_launcher: {box} --\n" + Path(sandbox.env["FACTORY_CONFIG"]).read_text())
+    commit(wt, {"README.md": "x\n"})
+    r = cli.python("verify", "T-1", "app")
+    assert r.rc == 0 and "  pass: true" in r.out
+    assert (tmp_path / "called").read_text().splitlines()[1:3] == ["--", "env"]

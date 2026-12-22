@@ -43,6 +43,39 @@ export function repoAnswers(rows) {
   });
 }
 
+// the checks' sandbox: agent.checks_launcher as a choice, plus Arapuca's extra flags or an own command
+export const SANDBOXES = ["", "arapuca", "sandbox-exec", "own command"];
+const ARAPUCA = "bin/sandbox-arapuca", MACOS = "bin/sandbox-macos";
+export function sandboxOf(text) {
+  const t = (text || "").trim();
+  if (!t) return {kind: "", flags: "", command: ""};
+  if (t === MACOS) return {kind: "sandbox-exec", flags: "", command: ""};
+  if (t === ARAPUCA || t.startsWith(ARAPUCA + " ")) return {kind: "arapuca", flags: t.slice(ARAPUCA.length).trim(), command: ""};
+  return {kind: "own command", flags: "", command: t};
+}
+export function checksLauncherFor(kind, flags, command) {
+  if (kind === "arapuca") return (ARAPUCA + " " + (flags || "").trim()).trim();
+  if (kind === "sandbox-exec") return MACOS;
+  if (kind === "own command") return (command || "").trim();
+  return "";
+}
+
+// what the Sandbox tab says under the choice: where the checks will really run, and what is missing.
+// `tools` is what the server found on this machine ({arapuca: path or "", sandbox_exec: bool}).
+export function sandboxNote(values, agent, tools) {
+  const kind = values["sandbox.kind"], t = tools || {};
+  if (kind === "arapuca") return t.arapuca ? {text: "Arapuca found at " + t.arapuca + "."}
+    : {bad: true, text: "Arapuca is not installed on this machine. The factory does not ship it: install it from "
+      + "https://github.com/LeGambiArt/arapuca/releases and put it on the PATH, or set ARAPUCA_BIN to its full path. "
+      + "Until then the checks do not run at all."};
+  if (kind === "sandbox-exec") return t.sandbox_exec ? {text: "macOS's sandbox-exec: no network, the home folder's logins and keys unreadable."}
+    : {bad: true, text: "sandbox-exec is macOS's own; this machine does not have it, so the checks do not run."};
+  if (kind === "own command") return {text: "The command each check is run through, in the job's worktree."};
+  if ((agent || {}).launcher) return {text: "No sandbox of their own: the checks use the agents' launcher (" + agent.launcher + ")."};
+  if (values["sandbox.required"]) return {bad: true, text: "No sandbox, and one is required: the checks will not run."};
+  return {bad: true, text: "No sandbox: the checks run on this machine as you. An agent may have written the code they run."};
+}
+
 // every field's starting value, keyed "section.name"
 export function initialValues(data) {
   const todo = data.tracker.todo || {}, backlog = data.tracker.backlog || {}, prefixes = data.prefixes || DEFAULT_PREFIXES, profiles = data.profiles || {};
@@ -57,6 +90,9 @@ export function initialValues(data) {
     "scheduler.enabled": !!data.scheduler.enabled, "scheduler.interval_minutes": String(data.scheduler.interval_minutes),
     "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).join(", "),
     repos: repoRows(data.repos)};
+  const agent = data.agent || {}, sandbox = sandboxOf(agent.checks_launcher);
+  values["sandbox.kind"] = sandbox.kind; values["sandbox.flags"] = sandbox.flags; values["sandbox.command"] = sandbox.command;
+  values["sandbox.required"] = agent.sandbox_checks === "required";
   for (const [k, v] of Object.entries(data.policy)) values["policy." + k] = typeof v === "number" ? String(v) : v;
   return values;
 }
@@ -68,7 +104,8 @@ export function applies(values) {
     "tracker.repo": forge, "tracker.project": tracker === "jira", "tracker.todo.assigned": tracker !== "local",
     "tracker.todo.labels": tracker !== "local", "tracker.todo.query": tracker === "jira",
     "tracker.backlog.enabled": tracker !== "local", "tracker.backlog.labels": tracker !== "local", "tracker.backlog.limit": tracker !== "local",
-    "ci.api": zuul, "ci.tenant": zuul, "scheduler.interval_minutes": values["scheduler.enabled"]};
+    "ci.api": zuul, "ci.tenant": zuul, "scheduler.interval_minutes": values["scheduler.enabled"],
+    "sandbox.flags": values["sandbox.kind"] === "arapuca", "sandbox.command": values["sandbox.kind"] === "own command"};
 }
 
 // the sections a save sends: only what applies, and the prefixes only when they changed
@@ -102,6 +139,12 @@ export function changesFor(data, values) {
       if (limit) changes.tracker.backlog.limit = limit;
     }
   }
+  // the sandbox: sent only when it changed, so a file whose agent section was written by hand is not rewritten
+  const agent = data.agent || {};
+  const launcher = checksLauncherFor(get("sandbox.kind"), get("sandbox.flags"), get("sandbox.command"));
+  const required = get("sandbox.required") ? "required" : "";
+  if (launcher !== (agent.checks_launcher || "").trim() || required !== (agent.sandbox_checks || ""))
+    changes.agent = {checks_launcher: launcher, sandbox_checks: required};
   // the repositories are sent as a whole list, and only when the owner changed something in it
   if (JSON.stringify(repoAnswers(get("repos"))) !== JSON.stringify(repoAnswers(repoRows(data.repos)))) changes.repos = repoAnswers(get("repos"));
   return changes;

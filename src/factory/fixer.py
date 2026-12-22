@@ -127,6 +127,8 @@ def gate(job, repo, base=None):
         # the checks look at what this change touched, not at what main gained (`base`)
         with paths.use_jobs_dir(job.parent):
             passed = verify.run(job.name, repo, lines.append, base=base)
+    except verify.ChecksUnrunnable as e:  # another attempt by the builder would not help
+        raise FixError(str(e), "checks-unrunnable")
     except FactoryError as e:
         return False, str(e) + "\n"
     output = "\n".join(lines) + "\n"
@@ -177,7 +179,7 @@ def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda st
             if risky:
                 raise FixError(f"the change edits {', '.join(risky)}, which the checks execute; "
                                "review it by hand", "risky-edit")
-            progress(f"running checks (attempt {attempt}/{ATTEMPTS})")
+            progress(f"running checks (attempt {attempt}/{ATTEMPTS}){verify.unsandboxed_note(repo)}")
             passed, output = gate(job, repo, gate_base)
             if passed:
                 return summary

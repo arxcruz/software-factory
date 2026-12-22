@@ -82,3 +82,63 @@ def test_error_a_launcher_with_an_open_quote_is_refused_before_anything_starts(s
     with pytest.raises(runner.RunnerError, match="not a valid command line"):
         run(tmp_path)
     assert "cmd" not in started
+
+
+# The repository's checks go through the same launcher (see test_cmd_verify.py). When they cannot
+# run at all, the build stops at once: another attempt by the builder would change nothing.
+
+def test_error_checks_that_cannot_run_stop_the_build_instead_of_asking_the_builder_again(tmp_path, monkeypatch):
+    from factory import fixer
+    from factory.core import verify
+
+    def unrunnable(*a, **k):
+        raise verify.ChecksUnrunnable("could not start nosuchbox to run the checks: not found")
+    monkeypatch.setattr(fixer.verify, "run", unrunnable)
+    with pytest.raises(fixer.FixError, match="could not start nosuchbox") as e:
+        fixer.gate(tmp_path / "T-1", "app")
+    assert e.value.signal == "checks-unrunnable"
+
+
+def test_happy_other_gate_errors_still_count_as_a_failed_check(tmp_path, monkeypatch):
+    from factory import fixer
+    from factory.errors import FactoryError
+
+    def no_worktree(*a, **k):
+        raise FactoryError("no worktree for app (job T-1)")
+    monkeypatch.setattr(fixer.verify, "run", no_worktree)
+    assert fixer.gate(tmp_path / "T-1", "app") == (False, "no worktree for app (job T-1)\n")
+
+
+def test_happy_the_boards_progress_line_says_when_the_checks_are_not_sandboxed(monkeypatch):
+    from factory.core import verify
+    monkeypatch.delenv("FACTORY_AGENT_LAUNCHER", raising=False)
+    monkeypatch.setattr(runner.config, "load", lambda *a: {"repos": [{"name": "app", "checks": ["make test"]},
+                                                                     {"name": "docs", "checks": []}]})
+    assert verify.unsandboxed_note("app") == " (not sandboxed: on this machine as you)"
+    assert verify.unsandboxed_note("docs") == "", "nothing runs, so there is nothing to warn about"
+    monkeypatch.setenv("FACTORY_AGENT_LAUNCHER", "box --")
+    assert verify.unsandboxed_note("app") == ""
+    monkeypatch.setenv("FACTORY_AGENT_LAUNCHER", "box 'oops")
+    assert verify.unsandboxed_note("app") == "", "a bad launcher is reported by the run itself, not here"
+
+
+
+def test_happy_the_agent_keeps_its_own_launcher_when_the_checks_have_another(started, tmp_path, monkeypatch):
+    monkeypatch.setattr(runner.config, "load", lambda *a: {"agent": {"checks_launcher": "bin/sandbox-macos"}})
+    run(tmp_path)
+    assert started["cmd"] == ["agent-bin", "--prompt", "hello"], "sandbox-exec allows no network: not for the agent"
+
+
+def test_happy_a_relative_launcher_is_one_the_factory_ships(monkeypatch):
+    from factory.core import launcher, paths
+    monkeypatch.setattr(runner.config, "load", lambda *a: {"agent": {"checks_launcher": "bin/sandbox-macos"}})
+    monkeypatch.delenv("FACTORY_CHECKS_LAUNCHER", raising=False)
+    assert launcher.checks_command() == [str(paths.ENGINE / "bin" / "sandbox-macos")]
+    assert (paths.ENGINE / "bin" / "sandbox-macos").is_file()
+
+
+def test_happy_without_a_checks_launcher_the_checks_use_the_agents(monkeypatch):
+    from factory.core import launcher
+    monkeypatch.delenv("FACTORY_CHECKS_LAUNCHER", raising=False)
+    monkeypatch.setenv("FACTORY_AGENT_LAUNCHER", "box --")
+    assert launcher.checks_command() == ["box", "--"]

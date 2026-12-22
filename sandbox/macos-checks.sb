@@ -1,0 +1,62 @@
+;; macOS sandbox for a job's checks, used by bin/sandbox-macos (see docs/sandbox.md).
+;;
+;; A check runs code an agent may have written, and its output goes back into the builder's
+;; prompt. So: no network; writes only in the job's worktree, temporary folders and the
+;; Swift/Xcode build caches; and the places in the home folder that hold logins, keys,
+;; mail, browser data and personal files cannot be read. Everything else may be read:
+;; the toolchain, SDKs and the code itself live all over the disk.
+;;
+;; Parameters: WORK (the worktree, a real path) and HOME.
+(version 1)
+(allow default)
+
+;; no network, except local Unix sockets the toolchain uses
+(deny network*)
+(allow network* (local unix))
+
+;; what must stay private
+(deny file-read* file-write*
+  (subpath (string-append (param "HOME") "/.ssh"))
+  (subpath (string-append (param "HOME") "/.gnupg"))
+  (subpath (string-append (param "HOME") "/.aws"))
+  (subpath (string-append (param "HOME") "/.azure"))
+  (subpath (string-append (param "HOME") "/.kube"))
+  (subpath (string-append (param "HOME") "/.docker"))
+  (subpath (string-append (param "HOME") "/.config"))
+  (subpath (string-append (param "HOME") "/.claude"))
+  (subpath (string-append (param "HOME") "/.codex"))
+  (literal (string-append (param "HOME") "/.claude.json"))
+  (literal (string-append (param "HOME") "/.netrc"))
+  (literal (string-append (param "HOME") "/.git-credentials"))
+  (literal (string-append (param "HOME") "/.npmrc"))
+  (literal (string-append (param "HOME") "/.pypirc"))
+  (literal (string-append (param "HOME") "/.zsh_history"))
+  (literal (string-append (param "HOME") "/.bash_history"))
+  (subpath (string-append (param "HOME") "/.local/share/fish"))
+  (subpath (string-append (param "HOME") "/Library/Keychains"))
+  (subpath (string-append (param "HOME") "/Library/Cookies"))
+  (subpath (string-append (param "HOME") "/Library/Mail"))
+  (subpath (string-append (param "HOME") "/Library/Messages"))
+  (subpath (string-append (param "HOME") "/Library/Application Support"))
+  (subpath (string-append (param "HOME") "/Library/Containers"))
+  (subpath (string-append (param "HOME") "/Library/Group Containers"))
+  (subpath (string-append (param "HOME") "/Documents"))
+  (subpath (string-append (param "HOME") "/Desktop"))
+  (subpath (string-append (param "HOME") "/Downloads"))
+  (subpath (string-append (param "HOME") "/Pictures")))
+
+;; the worktree itself is always readable, even inside one of the folders above
+(allow file-read* (subpath (param "WORK")))
+
+;; writes: only the worktree, temporary folders and the build caches
+(deny file-write*)
+(allow file-write*
+  (subpath (param "WORK"))
+  (subpath "/private/var/folders")
+  (subpath "/private/tmp")
+  (subpath (string-append (param "HOME") "/Library/Caches/org.swift.swiftpm"))
+  (subpath (string-append (param "HOME") "/Library/org.swift.swiftpm"))
+  (subpath (string-append (param "HOME") "/Library/Developer/Xcode/DerivedData"))
+  (literal "/dev/null")
+  (literal "/dev/tty")
+  (subpath "/dev/fd"))

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# A checks launcher for macOS projects: runs the command it is given inside macOS's own
+# sandbox (sandbox-exec, profile sandbox/macos-checks.sb), in the current folder (the job's
+# worktree): no network, writes only there and in temporary and build-cache folders, and
+# the home folder's logins, keys and personal files unreadable. See docs/sandbox.md.
+#
+#   agent:
+#     checks_launcher: bin/sandbox-macos
+#
+# Swift packages: SwiftPM sandboxes its own manifest step, and macOS refuses a sandbox
+# inside a sandbox, so run `swift test --disable-sandbox` (this sandbox still applies).
+set -euo pipefail
+if [[ "$(uname -s)" != Darwin ]] || ! command -v sandbox-exec >/dev/null; then
+  echo "sandbox-macos: needs macOS and its sandbox-exec" >&2
+  exit 126
+fi
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+exec sandbox-exec -f "$here/sandbox/macos-checks.sb" -D WORK="$(pwd -P)" -D HOME="$HOME" "$@"

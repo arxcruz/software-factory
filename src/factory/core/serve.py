@@ -127,9 +127,48 @@ def _is_ours(pid):
         os.kill(int(pid), 0)
     except (OSError, ValueError):
         return False
-    cmd = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
     # the script's own name, not a substring: `github.py` is not `hub.py`
-    return any(os.path.basename(word) in ("server.py", "hub.py") for word in cmd.split())
+    return any(os.path.basename(word) in ("server.py", "hub.py") for word in _command_line(pid))
+
+
+def _command_line(pid):
+    """The words `pid` was started with, or [] when they cannot be read.
+
+    Read from the kernel, not from `ps`: macOS's `ps` is setuid, and a sandbox
+    such as Arapuca's will not start a setuid program, so the board could not
+    be stopped from inside one."""
+    pid = int(pid)
+    proc = Path(f"/proc/{pid}/cmdline")
+    if proc.exists():
+        try:
+            return [w for w in proc.read_bytes().decode(errors="replace").split("\0") if w]
+        except OSError:
+            return []
+    if sys.platform == "darwin":
+        return _darwin_command_line(pid)
+    try:
+        out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
+    except OSError:
+        return []
+    return out.split()
+
+
+def _darwin_command_line(pid):
+    import ctypes
+    import ctypes.util
+    libc = ctypes.CDLL(ctypes.util.find_library("c"), use_errno=True)
+    mib = (ctypes.c_int * 3)(1, 49, pid)  # CTL_KERN, KERN_PROCARGS2
+    size = ctypes.c_size_t(0)
+    if libc.sysctl(mib, 3, None, ctypes.byref(size), None, 0) != 0:
+        return []
+    buf = ctypes.create_string_buffer(size.value)
+    if libc.sysctl(mib, 3, buf, ctypes.byref(size), None, 0) != 0:
+        return []
+    raw = buf.raw[:size.value]
+    argc = int.from_bytes(raw[:4], sys.byteorder)
+    # argc, then the executable's path, padding, then the arguments, each ending in a NUL
+    words = [w for w in raw[4:].split(b"\0")[1:] if w]
+    return [w.decode(errors="replace") for w in words[:argc]]
 
 
 def stop(say, warn, hub=False):
