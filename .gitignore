@@ -7,7 +7,7 @@
 .env.*
 *.key
 *_rsa
-.venv/
+.venv
 __pycache__/
 .mcp.json
 repos/
