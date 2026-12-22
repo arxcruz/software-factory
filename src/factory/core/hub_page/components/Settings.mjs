@@ -111,7 +111,7 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
       <${Field} label="Zuul tenant" hidden=${!shown("ci.tenant")}>${text("ci.tenant")}<//>`,
     html`<${Field} label="Work on waiting tasks by itself"><${Check} checked=${values["scheduler.enabled"]} onChange=${set("scheduler.enabled")} /><//>
       <${Field} label="Look every (minutes)" hidden=${!shown("scheduler.interval_minutes")}>${text("scheduler.interval_minutes", {type: "number", min: "1"})}<//>`,
-    html`${Object.keys(data.policy).map(k => html`<${Field} label=${k.replace(/_/g, " ")} help=${POLICY_HELP[k] || ""} hidden=${k === "spec_review_rounds" && values["policy.spec_review"] !== "auto"}>
+    html`${Object.keys(data.policy).map(k => html`<${Field} label=${k.replace(/_/g, " ")} help=${POLICY_HELP[k] || ""} hidden=${(k === "spec_review_rounds" && values["policy.spec_review"] !== "auto") || (k === "fix_rounds" && values["policy.auto_fix"] !== "auto")}>
       <${Pills} options=${POLICY_CHOICES[k] || ["auto", "ask", "never"]} value=${values["policy." + k]} onChange=${set("policy." + k)} /><//>`)}`,
     html`<${Field} label="Profile this project uses" help=${known.length ? "the profiles found on this machine" : "none on this machine yet: make one below"}>
         <${Choice} options=${["", ...known]} value=${values["profiles.default"]} onChange=${set("profiles.default")} /><//>

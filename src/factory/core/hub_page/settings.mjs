@@ -1,12 +1,14 @@
 // What the settings dialog knows, without any markup: the values it starts with, which fields apply, and
 // what a save sends. Plain functions, so they are tested without a browser.
 
-export const POLICY_CHOICES = {new_task: ["show", "start"], log_download: ["auto", "never"], spec_review: ["auto", "ask"], spec_review_rounds: ["1", "2", "3", "4", "5"]};
+export const POLICY_CHOICES = {new_task: ["show", "start"], log_download: ["auto", "never"], spec_review: ["auto", "ask"], spec_review_rounds: ["1", "2", "3", "4", "5"],
+  fix_rounds: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]};
 export const POLICY_HELP = {
   spec_review: "who approves a spec: a reviewer agent that reads it first and may send it back (auto), or you (ask)",
   spec_review_rounds: "how many times the reviewer may send a spec back before it asks you (only when spec review is auto)",
   after_spec_approval: "start building as soon as you approve a spec",
   auto_fix: "let the builder edit and check code locally",
+  fix_rounds: "how many fixes for failing CI are pushed by themselves per repository before the next one waits for you (only when auto fix is auto)",
   push: "push a branch to your fork",
   open_mr: "open the merge / pull request",
   recheck_comment: "comment 'recheck' on test-only merge requests (Zuul)",

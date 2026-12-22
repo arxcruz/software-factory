@@ -32,6 +32,7 @@ of a new project:
 | `spec_review_rounds` | with `spec_review: auto`, how many times the reviewer may look at a spec (1 to 5) before it asks you | `2` |
 | `after_spec_approval` | start building as soon as you approve a spec | `auto` |
 | `auto_fix` | let the builder edit and check code locally | `ask` |
+| `fix_rounds` | with `auto_fix: auto`, how many fixes for failing CI are pushed by themselves per repository (1 to 10) before the next one waits for you | `3` |
 | `push` | push a branch to your fork | `ask` |
 | `open_mr` | open the merge or pull request (it also pushes, so the stricter of this and `push` applies) | `ask` |
 | `recheck_comment` | comment `recheck` on test-only merge requests (Zuul) | `auto` |
@@ -45,6 +46,17 @@ of a new project:
 | `tracker_close` | close the task once every merge request is merged (GitHub, GitLab and Jira; local task files cannot be closed, so set `never` there) | `ask` |
 | `tracker_story_points` | set story points on the task | `ask` |
 | `sync_fork` | keep your forks up to date (`never` updates without pushing) | `auto` |
+
+## Fix rounds
+
+With `auto_fix: auto` and `push: auto`, a fix for failing CI that is pushed counts as one round for its
+repository (a fix that failed to push does not). After `fix_rounds` rounds (3 unless you change it) and with CI
+still failing, the factory still triages and proposes the next fix, but it waits for **you**: the card and the
+activity say "N fix rounds and CI still fails". Fixes for review comments are not counted or limited.
+
+The count goes back to 0 when CI passes, when you ask for a fix yourself (the RCA, the chat, an agent you run by
+hand), and when you approve a fix card by hand (that push is not counted). It is kept in `fix_rounds.json` in
+the job's folder.
 
 ## A reviewer that approves specs for you
 

@@ -15,7 +15,7 @@ from factory import forge
 from factory import incidents
 from factory import tracker
 from factory.core import decisions as board
-from factory.core import paths, recheck, report
+from factory.core import fix_rounds, paths, recheck, report
 from factory.errors import FactoryError
 
 ENGINE = Path(__file__).resolve().parents[2]
@@ -198,6 +198,8 @@ def execute(cfg, job, handlers=None):
                 tracker.comment(cfg, job.name, action["value"])
             elif action["kind"] == "push":
                 fixer.push(cfg, job, action["value"], action["sha"])
+                if action.get("ci_round"):   # a CI fix went out by itself: one round (policy.fix_rounds)
+                    fix_rounds.bump(job, action["value"])
                 propose_recheck(cfg, job, action["sha"][:12])
                 release(cfg, job, action["value"])
                 propose(cfg, job, f"comment:pushed:{action['sha'][:12]}", "comment",

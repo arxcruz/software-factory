@@ -47,6 +47,7 @@ from factory import tracker
 from factory import useragents
 from factory.core import decisions as board
 from factory.core import download, drafts, launcher, paths, refresh, tasks
+from factory.core import fix_rounds as rounds
 from factory.core import refine as refinement
 from factory.core import state as jobstate
 from factory.errors import FactoryError, UsageError
@@ -270,7 +271,7 @@ def rca(ticket, job, requested, name_of_job, url=None):
         body = forge.signed(cfg, f"RCA of {name_of_job} ({failed['url']}):\n{comment}")
         actions.propose(cfg, job, f"comment:rca:{folder.name}", "comment", body,
                         always_ask=True)  # an RCA is never posted unseen
-    propose_fixes(cfg, job, fixes, stamp)
+    propose_fixes(cfg, job, fixes, stamp, reset=True)
     dash("note", ticket, f"RCA of {name_of_job} is ready")
     print(folder / "rca.md")
     for problem in run_actions(cfg, job, requested):
@@ -331,9 +332,13 @@ def cfg_repo_names():
     return [r["name"] for r in config.load().get("repos") or []]
 
 
-def propose_fixes(cfg, job, fixes, stamp):
+def propose_fixes(cfg, job, fixes, stamp, ci_round=False, reset=False):
     """Turn an agent's proposals into approval-gated actions, on this or
-    another job. Returns a line per accepted or rejected proposal."""
+    another job. Returns a line per accepted or rejected proposal.
+
+    ci_round: the fixes answer failing CI. Their pushes are counted, and once the target
+    job has used policy.fix_rounds of them for the repo, the fix waits for the owner.
+    reset: the owner asked for these fixes: the repo's count starts again at 0."""
     results = []
     for number, f in enumerate(fixes):
         if not f.get("repo") or not (f.get("instructions") or f.get("message")):
@@ -357,11 +362,25 @@ def propose_fixes(cfg, job, fixes, stamp):
             results.append(f"no card for {f['repo']} on {ticket}: you declined an identical fix ({twin}). "
                            "Change the instruction to propose it again")
             continue
-        actions.propose(cfg, target, f"fix:{f['repo']}:{stamp}:{number}", "fix", f["repo"],
+        if reset:
+            rounds.reset(target, f["repo"])
+        limit, used = fix_rounds(cfg), rounds.count(target, f["repo"])
+        at_limit = ci_round and used >= limit
+        key = f"fix:{f['repo']}:{stamp}:{number}"
+        extra = {"ci_round": True} if ci_round else {}
+        reason = ""
+        if at_limit:
+            reason = f"{used} fix rounds and CI still fails. "
+            if key not in read_json(target / "actions.json", {}):
+                dash("note", ticket, f"{used} fix rounds and CI still fails on {f['repo']}: "
+                                     "the next fix waits for you")
+            extra["always_ask"] = True
+        actions.propose(cfg, target, key, "fix", f["repo"],
                         instructions=f.get("instructions", ""), message=f.get("message"),
-                        description=f"fix {f['repo']}: {f.get('summary', '')} "
+                        description=reason + f"fix {f['repo']}: {f.get('summary', '')} "
                                     "(edits and checks locally; a push is asked separately and "
-                                    "amends the existing MR, never opens a new one)")
+                                    "amends the existing MR, never opens a new one)",
+                        **extra)
         results.append(f"proposed on {ticket}: fix {f['repo']} — {f.get('summary', '')}")
     return results
 
@@ -557,7 +576,7 @@ def chat(ticket, job, requested):
                 bug_lines = propose_bug(cfg, job, json.loads(match.group(1)).get("bug"), stamp)
             except (AttributeError, ValueError):
                 pass
-        for line in (propose_fixes(cfg, job, fixes, stamp)
+        for line in (propose_fixes(cfg, job, fixes, stamp, reset=True)
                      + propose_replies(cfg, job, replies, fixes, stamp)
                      + propose_new_mrs(cfg, job, result["text"], stamp) + bug_lines):
             say(job, "system", line)
@@ -685,6 +704,18 @@ def review_spec(cfg, job, requested, decision):
     if not approved and not findings:
         findings = [summary or "the reviewer was not satisfied but gave no reason"]
     return approved, findings, summary
+
+
+def fix_rounds(cfg):
+    """How many CI fixes may be pushed by themselves per repository (policy.fix_rounds, 1 to 10; 3 if unusable)."""
+    value = (cfg.get("policy") or {}).get("fix_rounds", 3)
+    try:
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+            return 3
+        number = int(value)
+    except (TypeError, ValueError):
+        return 3
+    return number if 1 <= number <= 10 else 3
 
 
 def spec_review_rounds(cfg):
@@ -1285,6 +1316,10 @@ def run_actions(cfg, job, requested=None):
     """Execute approved actions, including fixes. Caller holds the job lock."""
     def fix(action):
         repo = action["value"]
+        ci_round = bool(action.get("ci_round"))
+        if action.get("decision"):   # the owner approved this fix by hand: the count starts again, and this push is not a round
+            rounds.reset(job, repo)
+            ci_round = False
         if action.get("message") and not action.get("instructions", "").strip():
             sha, report = fixer.reword(cfg, job, repo, action["message"])
             stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
@@ -1293,7 +1328,8 @@ def run_actions(cfg, job, requested=None):
             actions.propose(cfg, job, f"push:{repo}:{sha[:12]}", "push", repo, sha=sha,
                             description=f"force-push {sha[:10]} to {repo} with the new commit "
                                         "message (read it first: the button on this card)",
-                            info=push_info(job, repo, sha, "only the commit message"))
+                            info=push_info(job, repo, sha, "only the commit message"),
+                            ci_round=ci_round)
             return
         name, env, adapter = prepare(cfg, job, requested)
         if "edit_files" not in adapter.capabilities:
@@ -1317,7 +1353,8 @@ def run_actions(cfg, job, requested=None):
                         description=f"force-push {sha[:10]} to {repo} in the existing MR "
                                     "(read the diff first: the button on this card)"
                                     + fixer.card_warning(job, [repo]),
-                        info=push_info(job, repo, sha, action.get("instructions", "")))
+                        info=push_info(job, repo, sha, action.get("instructions", "")),
+                        ci_round=ci_round)
 
     return actions.execute(cfg, job, {"fix": fix, **handlers(cfg, job, requested)})
 
@@ -1334,6 +1371,9 @@ def check(ticket, job, requested):
     report, failures, comments = poll(ticket, job, memory)
     write_json(memory_file, memory)  # pending items survive a failed run
     print(report)
+    known = read_json(job / "state.json", {}).get("repos", [])
+    if known:   # CI passes: the next fix is automatic again
+        rounds.reset_all_but(job, [r["name"] for r in known if r.get("status") == "ci-failed"])
     reconcile(cfg, job, failures, announce=not first_run)
     memory["baselined"] = True
     write_json(memory_file, memory)
@@ -1374,7 +1414,7 @@ def check(ticket, job, requested):
     write_json(memory_file, memory)
     dash("note", ticket, f"triage done: triage/{out.name}")
     print(f"triage written to {out}")
-    for line in (propose_fixes(cfg, job, fixes, stamp)
+    for line in (propose_fixes(cfg, job, fixes, stamp, ci_round=bool(failures))
                  + propose_replies(cfg, job, replies, fixes, stamp)):
         print(line)
     for error in run_actions(cfg, job, requested):
@@ -1477,7 +1517,8 @@ def run_pack_agent(cfg, job, name, hook, event, requested):
         lines = []
         if d["output"] == "proposal":
             text, fixes, replies = split_proposals(text)
-            lines = propose_fixes(cfg, job, fixes, stamp) + propose_replies(cfg, job, replies, fixes, stamp)
+            lines = propose_fixes(cfg, job, fixes, stamp, ci_round=hook == "on-ci-failure",
+                                  reset=hook == "manual") + propose_replies(cfg, job, replies, fixes, stamp)
         elif d["output"] == "comment" and text:
             actions.propose(cfg, job, f"comment:agent:{name}:{stamp}", "comment", forge.signed(cfg, text),
                             always_ask=d["approval"] == "ask")
