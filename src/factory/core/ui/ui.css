@@ -2,6 +2,9 @@
 .cm-overlay { position:fixed; inset:0; z-index:200; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; padding:16px; }
 .cm-card { background:var(--card, var(--surface, #fff)); color:var(--ink, var(--fg, inherit)); border:1px solid var(--line, #888); border-radius:10px; padding:18px 20px; max-width:460px; width:100%; box-shadow:0 8px 30px rgba(0,0,0,.35); }
 .cm-text { white-space:pre-wrap; overflow-wrap:anywhere; margin:0 0 16px; }
+.cm-check { display:flex; gap:8px; align-items:flex-start; margin:0 0 12px; font-size:inherit; color:inherit; overflow-wrap:anywhere; }
+.cm-check input { width:auto; flex:none; margin:4px 0 0; }
+.cm-detail { max-height:40vh; overflow:auto; font-size:.9em; }
 .cm-buttons { display:flex; justify-content:flex-end; gap:8px; }
 /* Buttons, on every page: `primary` (or `go`) is the thing the window is for, solid; `secondary` is any other
    way (no, cancel, back, preview), outlined, so it never reads as the main action; `danger` deletes or stops. */

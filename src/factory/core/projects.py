@@ -37,6 +37,31 @@ def register(name, folder):
         _register(name, folder, file)
 
 
+def delete_refusal(name):
+    """Why the project's directory may not be deleted with it, or "" when it may: only a directory in
+    the default place for its name, whoever made it. Everything that deletes one asks here."""
+    known = paths.registered_projects()
+    if name not in known:
+        raise FactoryError(f"no such project: {name}", code=404)
+    folder, default = known[name], default_dir(name)
+    # Only the parent is resolved: create() registers resolved paths, so for a default place that is a
+    # link elsewhere, comparing resolved paths would accept the directory it points to.
+    if not NAME.match(name) or folder != Path(os.path.realpath(default.parent)) / name:
+        return f"{folder} is not in the default place ({default}): only a directory there can be deleted"
+    if default.is_symlink():
+        return f"{default} is a link to another place: it is not deleted"
+    def same(path):   # by the files, not the spelling: "A" and "a" are one directory on a Mac
+        return path == folder or (path.exists() and folder.exists() and path.samefile(folder))
+    for other, where in known.items():
+        where = Path(os.path.realpath(where))   # resolve() raises on a loop of links
+        if other != name and any(same(p) for p in (where, *where.parents)):
+            return f"{folder} also holds the project {other}: it is not deleted"
+    engine = paths.ENGINE.resolve()
+    if engine == folder or folder in engine.parents:
+        return f"{folder} holds the factory itself: it is not deleted"
+    return ""
+
+
 def unregister(name):
     """Take `name` out of the registry. The project's directory is never touched."""
     import fcntl

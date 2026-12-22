@@ -117,8 +117,16 @@ def edit_project(args):
 verb("remove", "Take something out of the factory's registry.")
 
 
-@add_object("remove", "project", "Unregister a project. Its directory and files are kept.",
-            lambda parser: parser.add_argument("name"))
+def _remove_project_args(parser):
+    parser.add_argument("name", help="a registered project")
+    parser.add_argument("--delete-dir", action="store_true",
+                        help="also delete its directory, for good; only for a project in the default place "
+                             "(~/.software-factory/projects/<name>). Asks first on a terminal; without a "
+                             "terminal it deletes")
+
+
+@add_object("remove", "project", "Unregister a project. Its directory is kept unless --delete-dir.",
+            _remove_project_args)
 def remove_project(args):
     from factory.core import hub
     folder = paths.registered_projects().get(args.name)
@@ -128,6 +136,23 @@ def remove_project(args):
     if row and row["board"] == "running":
         raise FactoryError(f"the board of {args.name} is running on port {row['port']}: "
                            f"factory --project {args.name} stop")
+    if args.delete_dir:
+        from factory.core import project_removal
+        hub.check_can_delete(args.name)
+        if folder.is_dir():
+            print(f"This deletes {folder} for good, with:")
+            for line in project_removal.losses(folder):
+                print(f"  - {line}")
+            if sys.stdin.isatty():
+                try:
+                    answer = input("Delete it? [y/N] ").strip().lower()
+                except EOFError:
+                    answer = ""
+                if answer not in ("y", "yes"):
+                    print("nothing was changed")
+                    return
+        print(f"project {hub.delete_project(args.name)}")
+        return
     projects.unregister(args.name)
     print(f"project {args.name} is no longer registered; {folder} was left as it is")
 

@@ -104,8 +104,9 @@ project chosen:
   [sandbox.md](sandbox.md)). Cancel, Escape or a click outside
   closes it. Only the fields that apply to the chosen tracker and CI are shown (Zuul's only for Zuul,
   a repository only for GitHub and GitLab). The same as `factory edit project` (below);
-- a **remove** button (and `factory remove project <name>`): takes the project out of the list. Its
-  directory is never deleted, and it is refused while the project's board runs;
+- a **remove** button (and `factory remove project <name>`): takes the project out of the list. It is
+  refused while the project's board runs. Its directory is kept, unless you ask for it to go too
+  (below);
 - how many approvals are waiting in each project, so you know which board needs you;
 - **new project**, a form that makes a project like `factory create project --answers`: name, owner,
   directory, where tasks come from, CI and the repositories. It is checked by the same code as the
@@ -118,6 +119,26 @@ Like a project's board, the hub has no login. It binds 127.0.0.1 only and answer
 whose `Host` and `Origin` are this machine's, so a web page on another site cannot make it create
 projects. A directory typed in the form must be new or empty, inside your home directory and not
 inside the factory's own; to adopt an existing directory use the command line.
+
+## Deleting a project's directory
+
+A project in the default place (`~/.software-factory/projects/<name>`, or under
+`FACTORY_PROJECTS_HOME`) can be deleted with its directory: tick **Also delete the directory** in the
+hub's remove window, or run `factory remove project <name> --delete-dir`. Only the place counts, so a
+directory you filled yourself and adopted there can be deleted too. A project anywhere else does not
+get the choice: remove it, then delete the directory yourself.
+
+It is permanent: nothing goes to the trash. Before you confirm, the factory lists what goes with the
+directory: settings, job files and history, the tasks of a local tracker, and each git repository or job
+worktree found in it with uncommitted files, commits that are on no remote, or stashes. That warns; it does not stop you.
+On the command line it asks only on a terminal: from a script, `--delete-dir` deletes without asking.
+
+It is refused, with nothing changed, while the project's board runs, while its port is in use by
+something the factory cannot identify, when a broken config.yaml hides that port, while an agent is working on one of its jobs, when the default
+place is a link to somewhere else, and when the directory holds another registered project, one of its repositories, or the factory itself. Links
+inside the directory are removed, not followed. A board you started in a terminal on another port with
+`FACTORY_PORT` is not noticed: stop it yourself first. If something cannot be deleted, the project stays
+registered and the error names it.
 
 ## Changing the repositories
 

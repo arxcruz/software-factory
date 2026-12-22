@@ -18,12 +18,13 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from factory import agents
-from factory.core import agent_profiles, localonly, page, relabel, repo_edit, paths, project_config, projects, serve
+from factory.core import agent_profiles, localonly, page, relabel, repo_edit, paths, project_config, project_removal, projects, serve
 from factory.errors import FactoryError
 
 DEFAULT_PORT = 8760
 PAGE_DIR = Path(__file__).resolve().parent / "hub_page"
 STATIC = {"/ui/": page.UI_DIR, "/hub/": PAGE_DIR}   # what the page loads: shared parts and its own files
+REMOVAL_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/removal$")
 SETTINGS_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/settings$")
 PROFILE_MODEL_PATH = re.compile(r"^/api/profiles/([A-Za-z0-9][A-Za-z0-9_-]*)/model$")
 NAME_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/(start|stop|remove)$")
@@ -66,6 +67,7 @@ def rows():
     out = []
     for name, folder, state in projects.listing():
         row = {"name": name, "dir": str(folder), "problem": state, "port": None, "board": "stopped", "url": "",
+               "can_delete": folder.is_dir() and not projects.delete_refusal(name),
                "waiting": 0 if state else _waiting(folder)}
         if not state:
             try:
@@ -89,11 +91,67 @@ def run_factory(*args):
     return p.returncode == 0, (p.stdout + p.stderr).strip()
 
 
-def board_action(name, action):
+def _project_row(name):
     row = next((r for r in rows() if r["name"] == name), None)
     if row is None:
         raise FactoryError(f"no such project: {name}", code=404)
+    return row
+
+
+def _own_board_pid(folder):
+    """The pid of a board of this project that still runs, whatever its config.yaml says now."""
+    for file in folder.glob("dashboard/server-*.pid"):
+        port = file.stem.removeprefix("server-")
+        try:
+            pid = file.read_text().strip()
+        except OSError:
+            continue
+        if port.isdigit() and serve.port_up(int(port)) and serve._is_ours(pid):
+            return pid
+    return ""
+
+
+def check_can_delete(name):
+    """Raise FactoryError saying why the project's directory cannot be deleted (now, or at all)."""
+    refusal = projects.delete_refusal(name)
+    if refusal:
+        raise FactoryError(refusal)
+    row = _project_row(name)
+    folder = Path(row["dir"])
+    if row["board"] == "running" or _own_board_pid(folder):
+        raise FactoryError(f"stop the board of {name} first")
+    if row["board"] == "busy":
+        raise FactoryError(f"port {row['port']} is in use, maybe by a board of {name} started in a terminal; "
+                           "stop it before deleting the directory")
+    if row["port"] is None and (folder / "config.yaml").is_file():
+        raise FactoryError(f"cannot tell whether the board of {name} runs ({row['problem']}); fix it first, "
+                           "or remove the project and delete the directory yourself")
+    project_removal.check_no_shared_clones(name, folder)
+    project_removal.check_no_agent_runs(folder)
+
+
+def delete_project(name):
+    """Delete the project's directory and unregister it; returns what was done, in words."""
+    check_can_delete(name)
+    folder = project_removal.delete(name)
+    return f"{name} is no longer registered; " + (f"{folder} was deleted" if folder else "its directory was already gone")
+
+
+def removal(name):
+    """What the remove window shows: may the directory go too, and what goes with it."""
+    row = _project_row(name)
+    try:
+        check_can_delete(name)
+    except FactoryError as e:
+        return {"dir": row["dir"], "can_delete": False, "reason": str(e), "losses": []}
+    return {"dir": row["dir"], "can_delete": True, "reason": "", "losses": project_removal.losses(Path(row["dir"]))}
+
+
+def board_action(name, action, form=None):
+    row = _project_row(name)
     if action == "remove":
+        if isinstance(form, dict) and form.get("delete_dir") is True:
+            return delete_project(name)
         if row["board"] == "running":
             raise FactoryError(f"stop the board of {name} first")
         projects.unregister(name)
@@ -288,12 +346,16 @@ class Handler(BaseHTTPRequestHandler):
                                     "home": str(Path.home())})
         if path == "/api/agents":
             return self._json(200, agent_info())
-        match = SETTINGS_PATH.match(path)
+        match = SETTINGS_PATH.match(path) or REMOVAL_PATH.match(path)
         if match:
             try:
+                if match.re is REMOVAL_PATH:
+                    return self._json(200, removal(match.group(1)))
                 return self._json(200, {"settings": settings(match.group(1))})
             except FactoryError as e:
                 return self._json(404 if e.code == 404 else 400, {"error": str(e)})
+            except Exception as e:  # say so, do not drop the connection
+                return self._json(500, {"error": f"{type(e).__name__}: {e}"})
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
@@ -325,7 +387,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, dict(save_settings(match.group(1), form), ok=True))
             match = NAME_PATH.match(path)
             if match:
-                return self._json(200, {"ok": True, "output": board_action(*match.groups())})
+                return self._json(200, {"ok": True, "output": board_action(*match.groups(), form)})
         except project_config.InvalidAnswers as e:
             return self._json(400, {"error": "some answers are not valid", "problems": e.problems})
         except FactoryError as e:

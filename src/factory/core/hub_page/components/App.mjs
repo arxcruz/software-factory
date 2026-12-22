@@ -19,8 +19,12 @@ export function App() {
     const timer = setInterval(load, 5000);
     return () => clearInterval(timer);
   }, []);
-  const act = async (name, what) => {
-    try { setNotice(""); await api("/api/projects/" + encodeURIComponent(name) + "/" + what, {}); } catch (e) { setNotice(e.message); }
+  const act = async (name, what, body = {}) => {
+    try {
+      setNotice("");
+      const done = await api("/api/projects/" + encodeURIComponent(name) + "/" + what, body);
+      if (what === "remove") setNotice(done.output || "");      // was the directory deleted or kept
+    } catch (e) { setNotice(e.message); }
     load();
   };
   return html`<header><h1>software-factory</h1><button class="primary" id="new" onClick=${() => setFormOpen(true)}>new project</button></header>
