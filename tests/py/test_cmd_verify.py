@@ -386,6 +386,21 @@ def test_edge_a_check_does_not_get_the_projects_variables(cli, sandbox, repos, t
     assert seen.read_text() == "dir= project= config= jobs= research=.\n"
 
 
+@pytest.mark.parametrize("boxed", [False, True])
+def test_edge_a_check_does_not_get_the_boards_settings(cli, sandbox, repos, tmp_path, boxed):
+    # the hub starts a board with these; the checks of a job run from that board failed because of them
+    seen = tmp_path / "seen"
+    says = 'echo \\"port=$FACTORY_PORT hub=$FACTORY_HUB_PORT quiet=$FACTORY_DASH_NO_OPEN.\\"'
+    wt = setup(sandbox, repos, config_extra=f', checks: ["{says} > {seen}"]')
+    commit(wt, {"README.md": "x\n"})
+    env = {"FACTORY_PORT": "8766", "FACTORY_HUB_PORT": "8760", "FACTORY_DASH_NO_OPEN": "1"}
+    if boxed:
+        env["FACTORY_CHECKS_LAUNCHER"] = str(recording_launcher(tmp_path))
+    r = cli.python("verify", "T-1", "app", env=env)
+    assert r.rc == 0, r.out + r.err
+    assert seen.read_text() == "port= hub= quiet=.\n"
+
+
 def test_error_a_check_that_runs_the_factory_does_not_land_in_the_real_project(cli, sandbox, repos, tmp_path):
     # the worktree is inside the registered project, as every job's is: a check that runs the factory
     # (its own test suite does) must not take that project for its own

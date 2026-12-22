@@ -119,7 +119,10 @@ def _lint(wt, base, files, say):
 
 # Which project the factory is working on. It is the factory's own business: a check that sees it
 # (the factory's own test suite does) would work on the project instead of on the code it checks.
-PROJECT_VARS = ("FACTORY_DIR", "FACTORY_PROJECT", "FACTORY_CONFIG", "JOBS_DIR", "RESEARCH_DIR", "GATE_BASE")
+# The board's own settings go too (the hub starts every board with "do not open a browser"): a check must give
+# the same answer however the board was started.
+PROJECT_VARS = ("FACTORY_DIR", "FACTORY_PROJECT", "FACTORY_CONFIG", "JOBS_DIR", "RESEARCH_DIR", "GATE_BASE",
+                "FACTORY_PORT", "FACTORY_HUB_PORT", "FACTORY_DASH_NO_OPEN")
 # A job's worktree is inside the project's directory, and without the variables above the factory looks for
 # the registered project around the current directory: it would find the real one. So a check gets no registry.
 NO_REGISTRY = "FACTORY_PROJECTS_FILE=/dev/null"
