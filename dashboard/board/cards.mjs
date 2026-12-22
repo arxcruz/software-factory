@@ -16,9 +16,20 @@ export const DROP_PHASE = {todo: "spec", progress: "build", review: "review", pe
 // cols: [[key, title, phases], ...] from the server. A job with an unknown phase stays visible in "progress".
 export function columnOf(job, cols) {
   const phase = job.state?.phase;
-  for (const [key, , phases] of cols) if (phases.includes(phase)) return key;
-  return "progress";
+  let col = "progress";
+  for (const [key, , phases] of cols) if (phases.includes(phase)) { col = key; break; }
+  if (col !== "pending") return col;
+  // an open pull request: the factory's own fix and push say where the work is
+  const acts = fixPush(job), live = a => a.status === "running" && job.running;
+  if (acts.some(a => a.kind === "fix" && (a.status === "approved" || live(a)))) return "progress";
+  if (acts.some(a => a.kind === "push" && (["waiting", "approved"].includes(a.status) || live(a)))) return "review";
+  return col;
 }
+
+const fixPush = job => (job.actions || []).filter(a => a.kind === "fix" || a.kind === "push");
+
+// a fix or push that stopped, or is left "running" by a process that is gone
+export const stoppedFix = job => fixPush(job).some(a => a.status === "stopped" || (a.status === "running" && !job.running));
 
 // CI is failing on any of the job's repositories
 export const isFailing = job => (job.state?.repos || []).some(r => ["ci-failed", "checks-failed"].includes(r.status));
@@ -27,7 +38,7 @@ const pendingDecisions = (job, decisions) => (decisions || []).filter(d => d.tic
 
 // the task waits for the owner: answers to give, a human to step in, changes to look at, or an approval
 export const needsMe = (job, decisions) =>
-  ["needs-refinement", "needs-human", "changes-requested"].includes(job.state?.phase) || pendingDecisions(job, decisions) > 0;
+  ["needs-refinement", "needs-human", "changes-requested"].includes(job.state?.phase) || pendingDecisions(job, decisions) > 0 || stoppedFix(job);
 
 // the red border: failing CI, or a job that stopped for a human
 export const needsAttention = job => isFailing(job) || ["needs-human", "changes-requested"].includes(job.state?.phase);
@@ -94,6 +105,7 @@ export function badgesOf(job, decisions) {
     out.push(job.research_available ? {text: "research ✓", kind: "ok"} : {text: "no research yet", kind: ""});
   const pending = mine.filter(d => d.status === "pending").length;
   if (pending) out.push({text: `${pending} approval${pending > 1 ? "s" : ""}?`, kind: "crit"});
+  if (stoppedFix(job)) out.push({text: "fix stopped", kind: "crit"});
   if (s.phase === "spec" && mine.some(d => d.action === "spec:approve" && d.status === "pending"))
     out.push({text: "spec approval?", kind: "crit"});
   if (mine.some(d => d.action === "spec:approve" && d.status === "reviewing"))

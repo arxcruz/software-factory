@@ -25,7 +25,24 @@ Left to right: **Backlog** (only when switched on, see [trackers.md](trackers.md
 **To do**, **In progress**, **Review**, **Pending**, **Done**. Which phase belongs to which column is in
 [concepts.md](concepts.md#phase-and-columns).
 
-You can drag a card to another column to move the job to that stage; a move the runner refuses shows the reason in
+A job whose pull request is open (phase `submitted` or `ci-checking`) is in **Pending**, unless the factory
+is working on it. The board looks at the job's `fix` and `push` steps, in every repository:
+
+- a fix that is approved, or running, moves the card to **In progress**;
+- otherwise a push that is waiting, approved or running moves it to **Review**;
+- otherwise (the push is done, there is no fix, or the fix was declined, failed, stopped, skipped, dismissed or
+  held) it goes back to **Pending**. A fix that is only proposed, waiting for your approval, stays in Pending
+  with its `N approvals?` pill.
+
+A `running` step counts only while the job is running. A process that was killed leaves its step `running`; the
+board treats that as stopped. Other steps (checks, triage, chat, replies) never move a card, and neither do
+phases other than the two above.
+
+A stopped or dead fix or push shows a red `fix stopped` pill and counts in the **needs me** filter and count. The
+red border is unchanged: it still means failing CI or a job that stopped for a human. The pill goes away when you
+dismiss the step or the fix runs again.
+
+You can drag a card to another column to move the job to that stage (dropping sets the job's phase, as before); a move the runner refuses shows the reason in
 the corner. A task from the Backlog can only be dropped on To do. That *claims* it: the job is created and the
 task is assigned to you (asking first when someone else holds it), and nothing else happens until you press
 **start**.

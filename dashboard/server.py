@@ -534,6 +534,7 @@ def load_jobs():
                 job["questions"] = []
         job["events"] = _tail_jsonl(d / "events.jsonl", 20)
         job["running"] = runner_active(d)
+        job["actions"] = actions.summary(d)
         job["reports"] = len(list((d / "triage").glob("*.md")))
         jobs.append(job)
     return jobs

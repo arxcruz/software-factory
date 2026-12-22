@@ -30,6 +30,24 @@ def board_module():
     return module
 
 
+def test_happy_load_jobs_sends_only_the_fix_and_push_steps_with_three_fields(tmp_path):
+    board = board_module()
+    board.JOBS_DIR = tmp_path
+    for name in ("a", "b", "c"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "state.json").write_text(json.dumps({"phase": "submitted", "repos": []}))
+    (tmp_path / "a" / "actions.json").write_text(json.dumps({
+        "fix:app": {"kind": "fix", "status": "running", "value": "app", "instructions": "secret", "message": "m"},
+        "push:app": {"kind": "push", "status": "waiting", "value": "app", "description": "d"},
+        "check:app": {"kind": "check", "status": "stopped", "value": "app"}}))
+    (tmp_path / "b" / "actions.json").write_text("{half")
+    jobs = {j["ticket"]: j for j in board.load_jobs()}
+    assert jobs["a"]["actions"] == [{"kind": "fix", "status": "running", "value": "app"},
+                                    {"kind": "push", "status": "waiting", "value": "app"}]
+    assert jobs["b"]["actions"] == []
+    assert jobs["c"]["actions"] == []
+
+
 def sources():
     """Every file of the two pages and of the shared parts."""
     return [f for folder in (hub.PAGE_DIR, BOARD, UI) for f in folder.rglob("*")

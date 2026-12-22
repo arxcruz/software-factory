@@ -299,6 +299,17 @@ def stopped(job):
             for k, a in data.items() if a.get("status") in ("stopped", "failed")]
 
 
+def summary(job):
+    """The job's fix and push steps as [{kind, status, value}], for the board to place the card. Read-only,
+    no lock: a missing, unreadable or half-written file gives []."""
+    try:
+        data = json.loads((Path(job) / "actions.json").read_text())
+        return [{"kind": a["kind"], "status": a.get("status"), "value": a.get("value")}
+                for a in data.values() if a.get("kind") in ("fix", "push")]
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return []
+
+
 def dismiss(job, key):
     """The owner does not want this step any more. It stays on record, so it
     is not proposed again (a new start clears it, see forget_stopped)."""
