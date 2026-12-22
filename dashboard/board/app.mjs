@@ -102,8 +102,14 @@ async function decide(id, verdict, note) {
     body: JSON.stringify(body)
   });
   if (r.ok) { flash(verdict === "approved" ? "approved: the runner picks it up now" : "declined"); refresh(); setTimeout(refresh, 1500); }  // the runner needs a moment
-  if (!r.ok) showError((await r.text()) || "decision failed");
-  else if (DEC_OPEN) { viewDecisions(DEC_OPEN, true); setTimeout(() => viewDecisions(DEC_OPEN, true), 1800); }
+  if (!r.ok) {
+    showError((await r.text()).replace(/^"|"$/g, "") || "decision failed");
+    // refused: the card is pending again at once, without waiting for the next refresh
+    DECISIONS = DECISIONS.map(x => x.id === id ? {...x, status: "pending"} : x);
+    if (OUTPUT_OPEN) viewOutput(OUTPUT_OPEN, true);
+    if (DEC_OPEN) viewDecisions(DEC_OPEN, true);
+    refresh();
+  } else if (DEC_OPEN) { viewDecisions(DEC_OPEN, true); setTimeout(() => viewDecisions(DEC_OPEN, true), 1800); }
 }
 
 // The spec window (drawn by components/Spec.mjs); it offers Approve / Request changes while an approval waits for it

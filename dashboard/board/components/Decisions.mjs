@@ -3,6 +3,7 @@
 import {html, createStore, useStore} from "/ui/lib.mjs";
 import {showError} from "/ui/components/Toasts.mjs";
 import {Html} from "/board/components/Html.mjs";
+import {SpecApproval} from "/board/components/SpecApproval.mjs";
 import {aboutHtml, diffHtml, esc, md} from "/board/markdown.mjs";
 
 export const decisions = createStore({list: []});
@@ -30,7 +31,8 @@ export function Decision({d, decide}) {
     ${d.note ? html`<div class="dline"><b>${d.decided_by ? d.decided_by + "'s note" : "your note"}:</b> ${d.note}</div>` : null}
     ${d.report ? html`<${Html} class="mdspec" html=${md(d.report)} />` : null}
     ${d.patch ? html`<div class="dline"><b>declined patch</b></div><${Html} html=${diffHtml(esc(d.patch))} />` : null}
-    ${pending ? html`<button onClick=${() => decide(d.id, "approved")}>Approve</button> <button onClick=${() => decide(d.id, "declined")}>Decline</button>` : null}
+    ${pending && d.action === "spec:approve" ? html`<${SpecApproval} id=${d.id} />`
+      : pending ? html`<button onClick=${() => decide(d.id, "approved")}>Approve</button> <button onClick=${() => decide(d.id, "declined")}>Decline</button>` : null}
   </details>`;
 }
 

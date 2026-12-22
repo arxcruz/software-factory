@@ -82,7 +82,9 @@ A decision is a card with **approve** and **decline**, in the job's window under
 factory carry the action out; when the job was waiting for it, the job goes on by itself. For example, approve the
 assignment of a task and the job continues: you do not press **start** again. Declining skips the action.
 
-The spec is a decision too: read it in the job's window and approve it, or decline it with a note.
+The spec is a decision too: read it in the job's window and approve it (**Approve spec**), or ask for changes (**Request changes**). Declining a spec needs a text saying what
+should change (also with `factory decide <id> declined "<text>"`); without one the decision is refused and stays
+pending. Chat messages never reach the spec: use **View spec, Request changes**.
 
 ## A safe first setup
 

@@ -239,6 +239,7 @@ button.busy::before { content: ""; display: inline-block; width: 9px; height: 9p
 .spec-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 2px 12px; }
 .spec-actions { gap: 12px; }
 .spec-actions textarea { width: 100%; box-sizing: border-box; max-height: 30vh; resize: vertical; font-family: inherit; font-size: calc(13px * var(--mz, 1)); }
+.spec-approval textarea { width: 100%; box-sizing: border-box; max-height: 30vh; resize: vertical; font-family: inherit; font-size: calc(13px * var(--mz, 1)); }
 .ni-actions .note { color: var(--muted); font-size: calc(12px * var(--mz, 1)); }
 #modal-view input[type=text], #modal-view select { background: var(--bg); color: var(--fg); border: 1px solid var(--line);
   border-radius: 6px; padding: 6px 8px; font-size: calc(13px * var(--mz, 1)); }

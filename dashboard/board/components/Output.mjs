@@ -6,6 +6,7 @@ import {showError, askNotifications} from "/ui/components/Toasts.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {boardState} from "/board/components/Board.mjs";
 import {Html} from "/board/components/Html.mjs";
+import {SpecApproval} from "/board/components/SpecApproval.mjs";
 import {aboutHtml, md} from "/board/markdown.mjs";
 import {headline} from "/board/cards.mjs";
 
@@ -59,7 +60,8 @@ function Asks({ticket, d, board}) {
       const kind = kindOfAsk(x.action), about = aboutHtml(x);
       return html`<div class="ask" key=${x.id}><span class=${"badge " + (kind.startsWith("PUSH") ? "crit" : "")}>${kind}</span>
         <b>${x.ticket}</b> — ${x.description || x.action}<br />${about ? html`<${Html} tag="span" html=${about} />` : null}
-        <button onClick=${() => decide(x.id, "approved")}>Approve</button> <button onClick=${() => decide(x.id, "declined")}>Decline</button>
+        ${x.action === "spec:approve" ? html`<${SpecApproval} id=${x.id} />`
+          : html`<button onClick=${() => decide(x.id, "approved")}>Approve</button> <button onClick=${() => decide(x.id, "declined")}>Decline</button>`}
         ${kind.startsWith("PUSH") ? html` <button onClick=${() => window.readDiff(x.ticket)}>read the diff</button>` : null}</div>`;
     })}</div>`;
 }
