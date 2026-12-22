@@ -789,6 +789,42 @@ await t("toasts: a good one goes by itself, a bad one and a notice stay until cl
 const COLS = [["todo", "To do", ["fetch", "needs-refinement", "scoping", "spec"]], ["progress", "In progress", ["build", "gate", "changes-requested", "needs-human"]],
   ["review", "Review", ["review"]], ["pending", "Pending", ["submitted", "ci-checking"]], ["done", "Done", ["done"]]];
 const job = (ticket, phase, more = {}) => ({ticket, summary: "sum " + ticket, state: {phase, repos: [{name: "app"}]}, ...more});
+await t("cards logic: a fix or push of the factory moves a pending card, a stopped one is flagged", async () => {
+  const {columnOf, badgesOf, needsMe, needsAttention} = cardsLib;
+  const act = (kind, status, value = "app") => ({kind, status, value});
+  const col = (acts, more = {}, phase = "submitted") => columnOf(job("a", phase, {actions: acts, ...more}), COLS);
+  assert.equal(col([]), "pending");
+  assert.equal(col([act("fix", "approved")]), "progress");
+  assert.equal(col([act("fix", "running")], {running: true}), "progress");
+  assert.equal(col([act("fix", "running")], {running: false}), "pending");
+  assert.equal(col([act("fix", "running")], {running: true}, "ci-checking"), "progress");
+  assert.equal(col([act("fix", "done"), act("push", "waiting")]), "review");
+  assert.equal(col([act("push", "approved")]), "review");
+  assert.equal(col([act("push", "running")], {running: true}), "review");
+  assert.equal(col([act("push", "running")], {running: false}), "pending");
+  assert.equal(col([act("fix", "done"), act("push", "done")]), "pending");
+  for (const s of ["declined", "failed", "stopped", "skipped", "dismissed", "held", "waiting"]) assert.equal(col([act("fix", s)]), "pending", s);
+  assert.equal(col([act("fix", "approved", "a"), act("push", "waiting", "b")]), "progress");
+  assert.equal(col([act("push", "waiting", "a"), act("push", "waiting", "b")]), "review");
+  for (const k of ["check", "triage", "chat", "reply", "recheck", "comment"]) assert.equal(col([act(k, "approved"), act(k, "running")], {running: true}), "pending", k);
+  assert.equal(col([act("fix", "approved")], {}, "build"), "progress");
+  assert.equal(col([act("push", "waiting")], {}, "done"), "done");
+  assert.equal(col([act("push", "waiting")], {}, "changes-requested"), "progress");
+  const pills = (acts, more = {}) => badgesOf(job("a", "submitted", {actions: acts, ...more}), []).some(b => b.text === "fix stopped" && b.kind === "crit");
+  assert.equal(pills([act("fix", "stopped")]), true);
+  assert.equal(pills([act("push", "stopped")]), true);
+  assert.equal(pills([act("fix", "running")], {running: false}), true);
+  assert.equal(pills([act("fix", "declined")]), false);
+  assert.equal(pills([act("fix", "dismissed")]), false);
+  assert.equal(pills([act("check", "stopped")]), false);
+  assert.equal(pills([act("fix", "running")], {running: true}), false);
+  const me = (acts, more = {}) => needsMe(job("a", "submitted", {actions: acts, ...more}), []);
+  assert.equal(me([act("fix", "stopped")]), true);
+  assert.equal(me([act("push", "stopped")]), true);
+  assert.equal(me([act("fix", "running")], {running: false}), true);
+  assert.equal(me([act("fix", "running")], {running: true}), false);
+  assert.equal(needsAttention(job("a", "submitted", {actions: [act("fix", "stopped")]})), false);
+});
 await t("cards logic: the column of a job, who holds it, the link, the badges", async () => {
   const {columnOf, assigneeOf, taskLink, badgesOf, canWork, elapsed, byColumn, needsAttention} = cardsLib;
   assert.equal(columnOf(job("a", "review"), COLS), "review");
