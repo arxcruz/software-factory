@@ -745,12 +745,15 @@ await t("settings: a project that cannot be read closes with the reason", async 
 await t("the hub: lists projects, shows an action's failure, opens the form and settings", async root => {
   let projects = [project()];
   const log = api({"/api/projects": () => ({data: {projects}}), "/api/agents": () => ({data: AGENTS}),
-    "/api/projects/scrubby/start": () => ({ok: false, data: {error: "port busy"}}), "/api/projects/demo/settings": () => ({data: {settings: SETTINGS}})});
+    "/api/projects/scrubby/start": () => ({ok: false, data: {error: "port busy"}}), "/api/projects/scrubby/remove": () => ({data: {output: "scrubby is no longer registered"}}), "/api/projects/demo/settings": () => ({data: {settings: SETTINGS}})});
   render(html`<${App} />`, root); await settle();
   assert.deepEqual(texts(root, ".name"), ["scrubby"]); assert.equal(root.querySelector("#notice").attrs.hidden, "");
   await click(button(root, "start board")); assert.equal(root.querySelector("#notice").textContent, "port busy");
   await click(button(root, "new project")); assert.ok(root.querySelector("#form"));
   await click(button(root, "cancel")); assert.ok(!root.querySelector("#form"));
+  toasts.set({list: []}); await click(button(root, "remove")); await click(button(root, "Remove")); await settle();
+  assert.deepEqual(texts(root, ".toast"), ["scrubby is no longer registered"]); assert.equal(root.querySelector("#notice").attrs.hidden, "", "a success is a toast, not the error line");
+  toasts.set({list: []});
   projects = []; await click(button(root, "new project")); await click(button(root, "cancel"));
   render(null, root); render(html`<${App} />`, root); await settle();
   assert.equal(root.querySelector(".empty").textContent, 'No projects yet. Make one with "new project".');

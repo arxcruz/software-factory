@@ -1,5 +1,6 @@
 import {html, useEffect, useState, api} from "/ui/lib.mjs";
 import {ConfirmHost} from "/ui/components/Confirm.mjs";
+import {Toasts, flash} from "/ui/components/Toasts.mjs";
 import {ProjectCard} from "/hub/components/ProjectCard.mjs";
 import {NewProject} from "/hub/components/NewProject.mjs";
 import {Settings} from "/hub/components/Settings.mjs";
@@ -23,7 +24,7 @@ export function App() {
     try {
       setNotice("");
       const done = await api("/api/projects/" + encodeURIComponent(name) + "/" + what, body);
-      if (what === "remove") setNotice(done.output || "");      // was the directory deleted or kept
+      if (what === "remove") flash(done.output || name + " removed");      // was the directory deleted or kept
     } catch (e) { setNotice(e.message); }
     load();
   };
@@ -39,5 +40,5 @@ export function App() {
         ${(projects || []).map(p => html`<${ProjectCard} key=${p.name} project=${p} act=${act} openSettings=${name => { setNotice(""); setSettingsFor(name); }} />`)}
       </div>
     </main>
-    <${ConfirmHost} />`;
+    <${ConfirmHost} /><${Toasts} />`;
 }
