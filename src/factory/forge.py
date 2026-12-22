@@ -217,6 +217,10 @@ def job_log(cfg, url):
         cmd = ["glab", "api", "--hostname", host,
                f"projects/{quote(project, safe='')}/jobs/{number}/trace"]
     r = subprocess.run(cmd, capture_output=True, timeout=300)
+    if r.returncode != 0 and b"--allow-escape-sequences" in r.stderr:
+        # newer gh refuses a log with colours unless told so (older ones do not know the flag);
+        # the log goes to a file, never to a terminal
+        r = subprocess.run([*cmd, "--allow-escape-sequences"], capture_output=True, timeout=300)
     if r.returncode != 0:
         raise ForgeError(f"could not read the log: {r.stderr.decode(errors='replace')[:300]}")
     return number, r.stdout.decode(errors="replace")
