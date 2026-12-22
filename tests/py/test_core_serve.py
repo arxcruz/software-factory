@@ -2,6 +2,7 @@
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -193,7 +194,12 @@ def test_happy_a_process_command_line_is_read_without_ps(monkeypatch):
     monkeypatch.setenv("PATH", "/nonexistent")
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "two words"])
     try:
-        assert serve._command_line(child.pid)[-3:] == ["-c", "import time; time.sleep(30)", "two words"]
+        deadline = time.monotonic() + 5
+        words = serve._command_line(child.pid)
+        while not words and time.monotonic() < deadline:
+            time.sleep(0.02)
+            words = serve._command_line(child.pid)
+        assert words[-3:] == ["-c", "import time; time.sleep(30)", "two words"]
     finally:
         child.kill()
         child.wait()
