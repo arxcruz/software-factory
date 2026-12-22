@@ -23,6 +23,7 @@ from factory.core import config, gitx, launcher, paths
 from factory.errors import FactoryError
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+PRE_EXISTING = "PRE-EXISTING FAILURE"  # a check that failed and did not block
 SHOWN = 30      # lines of a check's output repeated by the gate
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 
@@ -116,9 +117,19 @@ def _lint(wt, base, files, say):
     return ok
 
 
+# Which project the factory is working on. It is the factory's own business: a check that sees it
+# (the factory's own test suite does) would work on the project instead of on the code it checks.
+PROJECT_VARS = ("FACTORY_DIR", "FACTORY_PROJECT", "FACTORY_CONFIG", "JOBS_DIR", "RESEARCH_DIR", "GATE_BASE")
+# A job's worktree is inside the project's directory, and without the variables above the factory looks for
+# the registered project around the current directory: it would find the real one. So a check gets no registry.
+NO_REGISTRY = "FACTORY_PROJECTS_FILE=/dev/null"
+
+
 def _in_sandbox(wrapper, wt, command):
+    # the launcher itself still gets the project's variables; only the check does not.
     # the agent marker too: code a builder wrote must not pass for the owner
-    argv = [*wrapper, "env", "FACTORY_AGENT=1", "bash", "-c", command]
+    unset = [x for name in PROJECT_VARS for x in ("-u", name)]
+    argv = [*wrapper, "env", *unset, NO_REGISTRY, "FACTORY_AGENT=1", "bash", "-c", command]
     try:
         return subprocess.run(argv, cwd=wt, capture_output=True, text=True)
     except OSError as e:
@@ -138,7 +149,9 @@ def _probe(wrapper, wt):
 def _run_check(wrapper, wt, command):
     if wrapper:
         return _in_sandbox(wrapper, wt, command)
-    return subprocess.run(["bash", "-c", command], cwd=wt, capture_output=True, text=True)
+    env = {k: v for k, v in os.environ.items() if k not in PROJECT_VARS}
+    env.update([NO_REGISTRY.split("=")])
+    return subprocess.run(["bash", "-c", command], cwd=wt, env=env, capture_output=True, text=True)
 
 
 def _findings(p):
@@ -236,7 +249,7 @@ def _run_checks(wt, base, say):
                 say(f"    {ln}")
             ok = False
         elif _fails_on_base(wrapper, wt, base, command, log, say):
-            say(f"  PRE-EXISTING FAILURE (it fails on the base commit too): {command}")
+            say(f"  {PRE_EXISTING} (it fails on the base commit too): {command}")
         else:
             say(f"  CHECK FAIL (not known to fail without this change): {command}")
             for ln in log[-SHOWN:]:

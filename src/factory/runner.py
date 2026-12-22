@@ -865,12 +865,15 @@ def handlers(cfg, job, requested):
         (job / "fixes").mkdir(exist_ok=True)
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
         (job / "fixes" / f"{stamp}.md").write_text(
-            "**Built and reviewed, not pushed.**\n\n" + builder.diffs(cfg, job) + "\n")
+            "**Built and reviewed, not pushed.**\n\n"
+            + "".join(f"{r}: {fixer.checks_said(job, r)}\n\n" for r in commits)
+            + builder.diffs(cfg, job) + "\n")
         names = ", ".join(f"{r} {s[:10]}" for r, s in commits.items())
         actions.propose(cfg, job, "submit:" + "-".join(s[:8] for s in commits.values()),
                         "submit", names, commits=commits,
                         description=f"push and open merge requests: {names} "
-                                    "(read the diff and review under 'chat' first)")
+                                    "(read the diff and review under 'chat' first)"
+                                    + fixer.card_warning(job, commits))
 
     def run_submit(action):
         ctx = Context(cfg, job, requested)
@@ -894,7 +897,8 @@ def handlers(cfg, job, requested):
                         replaces=action.get("replaces"),
                         description=f"push and open a NEW merge request on "
                                     f"{config.base_name(key)}: {title} "
-                                    "(read the diff under 'chat' first)")
+                                    "(read the diff under 'chat' first)"
+                                    + fixer.card_warning(job, [key]))
 
     def run_newmr_submit(action):
         url = newmr.submit(job, action)
@@ -1311,7 +1315,8 @@ def run_actions(cfg, job, requested=None):
         (job / "fixes" / f"{stamp}.md").write_text(report)
         actions.propose(cfg, job, f"push:{repo}:{sha[:12]}", "push", repo, sha=sha,
                         description=f"force-push {sha[:10]} to {repo} in the existing MR "
-                                    "(read the diff first: the button on this card)",
+                                    "(read the diff first: the button on this card)"
+                                    + fixer.card_warning(job, [repo]),
                         info=push_info(job, repo, sha, action.get("instructions", "")))
 
     return actions.execute(cfg, job, {"fix": fix, **handlers(cfg, job, requested)})

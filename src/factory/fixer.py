@@ -121,8 +121,38 @@ def refresh_base(cfg, worktree, repo, base):
                        f"resolve it by hand ({e})")
 
 
+def _gate_file(job, repo):
+    return job / "gate" / f"{repo}.txt"
+
+
+def let_through(job, repo):
+    """The checks that failed in the last gate run without blocking it, one line each."""
+    try:
+        lines = _gate_file(job, repo).read_text().splitlines()
+    except OSError:
+        return []
+    return [ln.strip() for ln in lines if ln.strip().startswith(verify.PRE_EXISTING)]
+
+
+def checks_said(job, repo):
+    """What a report says about the checks: never just "passed" when one of them failed."""
+    failed = let_through(job, repo)
+    if not failed:
+        return "Checks passed."
+    return (f"**{len(failed)} check(s) FAILED and did not block**, because they fail without this change "
+            "too. A new failure can hide behind that: read the output before you approve.\n\n"
+            f"```\n{_gate_file(job, repo).read_text().strip()[-6000:]}\n```")
+
+
+def card_warning(job, repos):
+    """For an approval card: which repositories have a failed check that did not block."""
+    failed = [r for r in repos if let_through(job, r)]
+    return f" WARNING: a check failed on {', '.join(failed)} (it fails without this change too)" if failed else ""
+
+
 def gate(job, repo, base=None):
     lines = []
+    _gate_file(job, repo).unlink(missing_ok=True)  # never show the output of an older run
     try:
         # the checks look at what this change touched, not at what main gained (`base`)
         with paths.use_jobs_dir(job.parent):
@@ -132,6 +162,8 @@ def gate(job, repo, base=None):
     except FactoryError as e:
         return False, str(e) + "\n"
     output = "\n".join(lines) + "\n"
+    _gate_file(job, repo).parent.mkdir(parents=True, exist_ok=True)
+    _gate_file(job, repo).write_text(output)
     return passed and "GATE: PASS" in output, output
 
 
@@ -182,6 +214,8 @@ def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda st
             progress(f"running checks (attempt {attempt}/{ATTEMPTS}){verify.unsandboxed_note(repo)}")
             passed, output = gate(job, repo, gate_base)
             if passed:
+                for line in let_through(job, repo):
+                    progress(line)
                 return summary
             failure = output
         raise FixError(f"checks still fail after {ATTEMPTS} attempts:\n{failure[-800:]}", "checks-failed")
@@ -258,7 +292,7 @@ def _apply(cfg, job, repo, instructions, run_builder, progress, message, worktre
         raise
     sha = git(worktree, "rev-parse", "HEAD")
     remember_head(job, repo, worktree, pushed)
-    report = (f"**Fix ready on {repo}** (`{sha[:10]}`, not pushed). Checks passed.\n\n"
+    report = (f"**Fix ready on {repo}** (`{sha[:10]}`, not pushed). {checks_said(job, repo)}\n\n"
               f"{summary.strip()}\n\n```\n{stat}\n```\n\n```diff\n{diff[:30000]}\n```\n")
     return sha, report
 

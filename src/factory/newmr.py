@@ -84,7 +84,7 @@ def build(cfg, job, action, run_builder, progress):
     if action.get("replaces"):
         extra += f"\n\nOnce open, the job stops following {action['replaces']}."
     report = (f"**New merge request ready on {config.base_name(key)}** (`{sha[:10]}`, branch "
-              f"`{branch}`, not pushed). Checks passed.\n\n**{title}**\n\n{description}{extra}\n\n"
+              f"`{branch}`, not pushed). {fixer.checks_said(job, key)}\n\n**{title}**\n\n{description}{extra}\n\n"
               f"```\n{stat}\n```\n\n```diff\n{diff[:30000]}\n```\n")
     return sha, title, report
 

@@ -1,8 +1,11 @@
 """factory verify: checks on a job's changes before review."""
+import sys
 from pathlib import Path
 
 import pytest
 from conftest import CONFIG, git
+
+from factory.core.verify import NO_REGISTRY, PROJECT_VARS
 
 
 def setup(sandbox, repos, files=None, config_extra=""):
@@ -237,10 +240,11 @@ def test_happy_with_a_launcher_each_check_runs_through_it_in_the_worktree(cli, s
     r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": f"{box} --net off --"})
     assert r.rc == 0 and "  pass: true --quietly" in r.out
     assert f"  sandboxed: each check runs through the launcher ({box})" in r.out
-    # the launcher's own arguments first, then the agent marker, then the check as bash runs it
+    # the launcher's own arguments first, then the project's variables taken out and the agent marker, then the check as bash runs it
     called = (tmp_path / "called").read_text().splitlines()
     assert Path(called[0]).resolve() == wt.resolve()
-    assert called[1:] == ["--net", "off", "--", "env", "FACTORY_AGENT=1", "bash", "-c", "true --quietly"]
+    unset = [x for name in PROJECT_VARS for x in ("-u", name)]
+    assert called[1:] == ["--net", "off", "--", "env", *unset, NO_REGISTRY, "FACTORY_AGENT=1", "bash", "-c", "true --quietly"]
 
 
 def test_happy_with_a_launcher_a_failing_check_is_still_judged_by_its_output(cli, sandbox, repos, tmp_path):
@@ -362,3 +366,37 @@ def test_happy_the_checks_launcher_can_come_from_the_project_config(cli, sandbox
     r = cli.python("verify", "T-1", "app")
     assert r.rc == 0 and "  pass: true" in r.out
     assert (tmp_path / "called").read_text().splitlines()[1:3] == ["--", "env"]
+
+
+# ---- a check never sees which project the factory works on --------------------------------------
+
+SEES = 'echo \\"dir=$FACTORY_DIR project=$FACTORY_PROJECT config=$FACTORY_CONFIG jobs=$JOBS_DIR research=$RESEARCH_DIR.\\"'
+
+
+@pytest.mark.parametrize("boxed", [False, True])
+def test_edge_a_check_does_not_get_the_projects_variables(cli, sandbox, repos, tmp_path, boxed):
+    seen = tmp_path / "seen"
+    wt = setup(sandbox, repos, config_extra=f', checks: ["{SEES} > {seen}"]')
+    commit(wt, {"README.md": "x\n"})
+    env = {"RESEARCH_DIR": str(tmp_path)}
+    if boxed:
+        env["FACTORY_CHECKS_LAUNCHER"] = str(recording_launcher(tmp_path))
+    r = cli.python("verify", "T-1", "app", env=env)
+    assert r.rc == 0, r.out + r.err
+    assert seen.read_text() == "dir= project= config= jobs= research=.\n"
+
+
+def test_error_a_check_that_runs_the_factory_does_not_land_in_the_real_project(cli, sandbox, repos, tmp_path):
+    # the worktree is inside the registered project, as every job's is: a check that runs the factory
+    # (its own test suite does) must not take that project for its own
+    seen = tmp_path / "seen"
+    where = tmp_path / "where.py"
+    where.write_text("from factory.core import paths\nprint(paths.project_source()[1])\n")
+    source = Path(__file__).resolve().parents[2] / "src"
+    wt = setup(sandbox, repos, config_extra=f', checks: ["env PYTHONPATH={source} {sys.executable} {where} > {seen}"]')
+    commit(wt, {"README.md": "x\n"})
+    registry = tmp_path / "projects.yaml"
+    registry.write_text(f"projects:\n  real: {wt.parents[3]}\n")
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_PROJECTS_FILE": str(registry)})
+    assert r.rc == 0, r.out + r.err
+    assert seen.read_text() == "engine\n"

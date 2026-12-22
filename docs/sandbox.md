@@ -64,7 +64,9 @@ agent:
 ```
 
 The agent then runs as `box run --net off -- env FACTORY_AGENT=1 <agent command>`, and each check as
-`box run --net off -- env FACTORY_AGENT=1 bash -c '<check>'`, in the job's worktree in both cases.
+`box run --net off -- env <-u ...> FACTORY_AGENT=1 bash -c '<check>'`, in the job's worktree in both
+cases. The `-u` flags take out the factory's own project variables (`FACTORY_DIR` and the like, see
+[config.md](config.md)).
 The marker is set again inside because a sandbox may clean the environment it passes on; for a check
 it means code an agent wrote cannot pass for the owner (`factory decide` refuses it). The gate says
 `sandboxed: each check runs through the launcher (box)` before the first check.
