@@ -1305,6 +1305,20 @@ await t("settings: the number of review rounds shows only while the spec reviewe
   assert.equal(sent.policy.spec_review, "auto"); assert.equal(sent.policy.spec_review_rounds, "4");
 });
 
+await t("settings: the number of fix rounds shows only while auto fix is auto, is a choice from 1 to 10 and is saved as such", async root => {
+  let current = {...SETTINGS, policy: {push: "ask", auto_fix: "ask", fix_rounds: 3, new_task: "show"}};
+  const {log} = await mountSettings(root, {table: {"/api/projects/demo/settings": body => ({data: {settings: current}})}});
+  const field = label => root.querySelectorAll(".panel")[3].querySelectorAll("label").find(x => x.textContent === label);
+  const shown = label => { const l = field(label); return l && l.parentNode.attrs.hidden === undefined; };
+  assert.ok(shown("auto fix")); assert.ok(!shown("fix rounds"), "hidden while auto fix is not auto");
+  await click(pill(field("auto fix").parentNode, "auto")); await settle();
+  assert.ok(shown("fix rounds")); assert.deepEqual(texts(field("fix rounds").parentNode, ".pills button"), ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+  assert.deepEqual(chosen(field("fix rounds").parentNode), ["3"], "a number in the file is the selected choice");
+  await click(pill(field("fix rounds").parentNode, "7")); root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  const sent = log.filter(([u, b]) => u === "/api/projects/demo/settings" && b).pop()[1];
+  assert.equal(sent.policy.auto_fix, "auto"); assert.equal(sent.policy.fix_rounds, "7");
+});
+
 await t("headline: a reason in one short line, the markdown marks off, a lead-in joined to what follows, long text cut", async () => {
   const {headline} = cardsLib;
   assert.equal(headline("building"), "building");

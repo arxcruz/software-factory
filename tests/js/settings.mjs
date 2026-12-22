@@ -1,7 +1,7 @@
 // The settings logic of the hub page (src/factory/core/hub_page/settings.mjs), with no DOM: which fields apply,
 // and what a save sends. usage: node --import ./register.mjs settings.mjs
 import assert from "node:assert/strict";
-import {POLICY_CHOICES, applies, checksLauncherFor, sandboxNote, sandboxOf, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile} from "/hub/settings.mjs";
+import {POLICY_CHOICES, POLICY_HELP, applies, checksLauncherFor, sandboxNote, sandboxOf, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile} from "/hub/settings.mjs";
 
 let failed = 0;
 const t = (name, fn) => { try { fn(); console.log("ok   " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n" + (e.stack || e)); } };
@@ -85,7 +85,7 @@ t("settings of an older project (no prefixes, profiles or todo) start from the d
   assert.equal(v["prefixes.label"], "factory"); assert.equal(v["profiles.default"], ""); assert.equal(v["tracker.todo.assigned"], true);
 });
 t("new_task and log_download keep their own choices", () => {
-  assert.deepEqual(POLICY_CHOICES.new_task, ["show", "start"]); assert.deepEqual(POLICY_CHOICES.log_download, ["auto", "never"]); assert.deepEqual(POLICY_CHOICES.spec_review, ["auto", "ask"], "the reviewer is on or off, never `never`"); assert.deepEqual(POLICY_CHOICES.spec_review_rounds, ["1", "2", "3", "4", "5"]);
+  assert.deepEqual(POLICY_CHOICES.new_task, ["show", "start"]); assert.deepEqual(POLICY_CHOICES.log_download, ["auto", "never"]); assert.deepEqual(POLICY_CHOICES.spec_review, ["auto", "ask"], "the reviewer is on or off, never `never`"); assert.deepEqual(POLICY_CHOICES.spec_review_rounds, ["1", "2", "3", "4", "5"]); assert.deepEqual(POLICY_CHOICES.fix_rounds, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]); assert.ok(POLICY_HELP.fix_rounds);
   assert.equal(initialValues({...base(), policy: {spec_review_rounds: 3}})["policy.spec_review_rounds"], "3", "a number from the file is a choice of the select");
 });
 

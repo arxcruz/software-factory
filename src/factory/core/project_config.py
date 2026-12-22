@@ -11,7 +11,7 @@ Answers (every key optional; what is missing gets the wizard's default):
     prefixes   {label, branch}
     tracker    {type: local|github|gitlab|jira, ...fields of that type}
     ci         {type: zuul|github-actions|gitlab-ci|none, ...}
-    policy     {<action>: auto|ask|never, spec_review: ask|auto, spec_review_rounds: 1-5, log_download: auto|never, new_task: show|start}
+    policy     {<action>: auto|ask|never, spec_review: ask|auto, spec_review_rounds: 1-5, fix_rounds: 1-10, log_download: auto|never, new_task: show|start}
     profiles   {default: <name or "">, allowed: [names]}
     scheduler  {enabled: bool, interval_minutes: int}
     repos      [{name, origin, upstream, fork, default_branch, checks: [..], flags: [..]}]
@@ -36,6 +36,7 @@ POLICY = {
     "spec_review_rounds": 2,
     "after_spec_approval": "auto",
     "auto_fix": "ask",
+    "fix_rounds": 3,
     "push": "ask",
     "open_mr": "ask",
     "recheck_comment": "auto",
@@ -56,6 +57,7 @@ IMPORTED_POLICY = dict(POLICY, review_replies="auto", tracker_comment="auto", tr
                        tracker_story_points="auto")
 
 SPEC_REVIEW_ROUNDS_MAX = 5
+FIX_ROUNDS_MAX = 10
 CIS = ("zuul", "github-actions", "gitlab-ci", "none")
 FLAGS = ("context-only", "never-merge")
 REPO_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -165,13 +167,14 @@ def _policy(problems, answers):
             _one_of(problems, f"policy.{key}", value, ("auto", "never"))
         elif key == "spec_review":
             _one_of(problems, f"policy.{key}", value, ("ask", "auto"))
-        elif key == "spec_review_rounds":       # how many times the reviewer may send a spec back before it asks the owner
+        elif key in ("spec_review_rounds", "fix_rounds"):   # reviewer sends back / CI fixes pushed by themselves, before the owner decides
+            top = SPEC_REVIEW_ROUNDS_MAX if key == "spec_review_rounds" else FIX_ROUNDS_MAX
             try:
                 policy[key] = int(value)
-                if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()) or not 1 <= policy[key] <= SPEC_REVIEW_ROUNDS_MAX:
+                if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()) or not 1 <= policy[key] <= top:
                     raise ValueError
             except (TypeError, ValueError):
-                problems.append(f"policy.{key}: a whole number from 1 to {SPEC_REVIEW_ROUNDS_MAX}")
+                problems.append(f"policy.{key}: a whole number from 1 to {top}")
         elif key == "new_task":
             _one_of(problems, f"policy.{key}", value, ("show", "start"))
         else:
