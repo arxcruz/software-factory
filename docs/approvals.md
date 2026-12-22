@@ -42,7 +42,7 @@ of a new project:
 | `tracker_refine_label` | label a task that needs refining | `ask` |
 | `tracker_assign` | assign a task to you when it is not yours yet | `ask` |
 | `tracker_transition` | move the task to In Progress | `ask` |
-| `tracker_close` | close the task once every merge request is merged | `ask` |
+| `tracker_close` | close the task once every merge request is merged (GitHub, GitLab and Jira; local task files cannot be closed, so set `never` there) | `ask` |
 | `tracker_story_points` | set story points on the task | `ask` |
 | `sync_fork` | keep your forks up to date (`never` updates without pushing) | `auto` |
 

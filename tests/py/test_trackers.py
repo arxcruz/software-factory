@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from factory import tracker, trackers
+from factory import actions, tracker, trackers
 from factory.core import project_config
 from factory.trackers import Backend, TrackerError, register
 
@@ -52,6 +52,8 @@ def test_happy_a_new_type_needs_only_its_own_module(monkeypatch, cfg):
     assert trackers.REGISTRY["memo"].said == [("memo-3", "hi")]
     assert tracker.transition(memo, "memo-3", "done") is None       # the base does nothing
     assert tracker.url_template(memo) == "https://memo/{n}"
+    with pytest.raises(TrackerError, match="memo tasks cannot be closed"):
+        tracker.close(memo, "memo-3", "Closed")                      # never a silent success
     with pytest.raises(TrackerError, match="no story points"):
         tracker.set_points(memo, "memo-3", 3)
     # the wizard and the settings accept it, and ask it to check its own fields
@@ -141,6 +143,39 @@ def test_happy_writes_go_to_the_right_endpoint(calls, kind, comment_path, label_
     assert calls[0][4] == comment_path and calls[0][-2:] == ["-f", "body=hi"]
     assert calls[1][4] == label_args[1] and ["-X", label_args[0]] == calls[1][5:7]
     assert len(calls) == 3
+
+
+@pytest.mark.parametrize("kind,path,method,fields", [
+    ("github", "repos/o/r/issues/7", "PATCH", ["-f", "state=closed", "-f", "state_reason=completed"]),
+    ("gitlab", "projects/o%2Fr/issues/7", "PUT", ["-f", "state_event=close"])])
+def test_happy_an_approved_close_closes_the_forge_issue(calls, monkeypatch, tmp_path, kind, path, method, fields):
+    job = tmp_path / "issue-7"
+    job.mkdir()
+    monkeypatch.setattr(actions, "_note", lambda *a: None)
+    monkeypatch.setattr(actions, "_decisions", dict)
+    cfg = {**forge(kind), "policy": {"tracker_close": "auto"}}
+    actions.propose(cfg, job, "close:done", "close", "Closed")
+    assert actions.execute(cfg, job) == []
+    assert [c[4:] for c in calls] == [[path, "-X", method, *fields]]
+    assert json.loads((job / "actions.json").read_text())["close:done"]["status"] == "done"
+
+
+def test_error_a_close_the_tracker_cannot_do_is_not_recorded_as_done(cfg, monkeypatch, tmp_path):
+    job = tmp_path / "fix-it"
+    job.mkdir()
+    monkeypatch.setattr(actions, "_note", lambda *a: None)
+    monkeypatch.setattr(actions, "_decisions", dict)
+    cfg["policy"] = {"tracker_close": "auto"}
+    actions.propose(cfg, job, "close:done", "close", "Closed")
+    assert actions.execute(cfg, job) == ["local tasks cannot be closed from here"]
+    assert json.loads((job / "actions.json").read_text())["close:done"]["status"] == "stopped"
+
+
+def test_happy_jira_closes_through_its_workflow(monkeypatch):
+    sent = []
+    monkeypatch.setattr("factory.trackers.jira._jira_transition", lambda cfg, t, s: sent.append((t, s)))
+    tracker.close({"tracker": {"type": "jira"}}, "ABC-1", "Done")
+    assert sent == [("ABC-1", "Done")]
 
 
 def test_happy_a_forge_task_has_title_labels_and_comments(calls):

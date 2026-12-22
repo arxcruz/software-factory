@@ -276,6 +276,9 @@ class Jira(Backend):
     def transition(self, cfg, ticket, status):
         _jira_transition(cfg, ticket, status)
 
+    def close(self, cfg, ticket, status):
+        _jira_transition(cfg, ticket, status)
+
     def assign_to_me(self, cfg, ticket):
         me = _get(cfg, "/rest/api/2/myself")
         # Jira Cloud names a user by accountId, Server and Data Center by name

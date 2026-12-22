@@ -22,8 +22,9 @@ except the places that explain a tracker to the owner (the hub form's fields, th
 | `task(cfg, id)` | the task as `{summary, status, assigned_to_me, assignee, markdown}` |
 | `backlog(cfg, exclude)` | the Backlog's tasks (same records, `matched` is `backlog`), only for trackers that set `backlog_supported` (github, gitlab, jira); `backlog_rules`, `validate_backlog` in the base class |
 | `todos(cfg)` | waiting tasks, `[{ticket, summary, project, status, matched, assignee, mine}]`, by the `tracker.todo` rules (`todo_rules`, `filter_keys`, `validate_todo`, `todo_rule_text` in the base class) |
-| `comment`, `add_label`, `remove_label` | the only writes (the runner applies the `ask` / `auto` / `never` policy first) |
+| `comment`, `add_label`, `remove_label` | the everyday writes (the runner applies the `ask` / `auto` / `never` policy first) |
 | `transition(cfg, id, status)` | move through a workflow; trackers with none do nothing |
+| `close(cfg, id, status)` | close a finished task. GitHub: `PATCH repos/<repo>/issues/<n>` with `state=closed`; GitLab: `PUT projects/<repo>/issues/<iid>` with `state_event=close`; Jira: the transition to `status` (`tracker.done_status`, default `Closed`). The base class refuses, so local tasks report an error instead of a close that did not happen |
 | `assign_to_me(cfg, id)` | make the owner the only assignee. GitHub: `PATCH repos/<repo>/issues/<n>` with `assignees`; GitLab: `PUT projects/<repo>/issues/<iid>` with `assignee_ids`; Jira: `PUT /rest/api/2/issue/<key>/assignee` (accountId on Cloud, name on Server/DC); local: nothing to change |
 | `set_points` | story points; refused unless the tracker has them |
 | `url_template(cfg)` | link to a task (`{id}` the job name, `{n}` the issue number); empty for none |

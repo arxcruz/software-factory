@@ -190,6 +190,9 @@ class GitHub(Forge):
     def remove_label(self, cfg, ticket, label):
         self.api(cfg, self.issue_path(cfg, ticket) + f"/labels/{quote(label, safe='')}", "DELETE")
 
+    def close(self, cfg, ticket, status):
+        self.api(cfg, self.issue_path(cfg, ticket), "PATCH", [("state", "closed"), ("state_reason", "completed")])
+
     def new_issue_path(self, repo):
         return f"repos/{repo}/issues"
 
@@ -244,6 +247,9 @@ class GitLab(Forge):
 
     def remove_label(self, cfg, ticket, label):
         self.api(cfg, self.issue_path(cfg, ticket), "PUT", [("remove_labels", label)])
+
+    def close(self, cfg, ticket, status):
+        self.api(cfg, self.issue_path(cfg, ticket), "PUT", [("state_event", "close")])
 
     def new_issue_path(self, repo):
         return f"projects/{quote(repo, safe='')}/issues"

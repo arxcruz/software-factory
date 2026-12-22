@@ -78,6 +78,10 @@ def transition(cfg, ticket, status):
     return backend(cfg).transition(cfg, ticket, status)
 
 
+def close(cfg, ticket, status):
+    return backend(cfg).close(cfg, ticket, status)
+
+
 def assign_to_me(cfg, ticket):
     return backend(cfg).assign_to_me(cfg, ticket)
 

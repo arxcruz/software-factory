@@ -181,6 +181,10 @@ class Backend:
     def transition(self, cfg, ticket, status):
         """Trackers with no workflow states do nothing."""
 
+    def close(self, cfg, ticket, status):
+        """Close a finished task. `status` is the closing status, for trackers with a workflow."""
+        raise TrackerError(f"{self.name} tasks cannot be closed from here")
+
     def assign_to_me(self, cfg, ticket):
         """Make the owner the task's only assignee (replaces whoever had it)."""
         raise TrackerError(f"{self.name} tasks cannot be assigned from here")

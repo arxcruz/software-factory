@@ -175,8 +175,10 @@ def execute(cfg, job, handlers=None):
             if action["kind"] == "label":
                 tracker.add_label(cfg, job.name, action["value"])
                 _record_label(job, action["value"])
-            elif action["kind"] in ("transition", "close"):
+            elif action["kind"] == "transition":
                 tracker.transition(cfg, job.name, action["value"])
+            elif action["kind"] == "close":
+                tracker.close(cfg, job.name, action["value"])
             elif action["kind"] == "assign":
                 tracker.assign_to_me(cfg, job.name)
                 _record_assignee(job)
