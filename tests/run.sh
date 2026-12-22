@@ -39,6 +39,15 @@ assert_eq() { # assert_eq <want> <got> [label]
 assert_file() { [[ -f "$1" ]] && return 0; fail "assert_file: $1 missing"; return 1; }
 assert_no_file() { [[ ! -f "$1" ]] && return 0; fail "assert_no_file: $1 exists"; return 1; }
 
+# file_mtime FILE / file_mode FILE: GNU and BSD stat take different flags. Pick by checking for GNU first, never by trying `stat -f` (on Linux it is the filesystem-status option and prints other text before failing).
+if stat --version >/dev/null 2>&1; then
+  file_mtime() { stat -c %Y "$1"; }
+  file_mode()  { stat -c %a "$1"; }
+else
+  file_mtime() { stat -f %m "$1"; }
+  file_mode()  { stat -f %Lp "$1"; }
+fi
+
 SBX="$(mktemp -d)"
 trap 'rm -rf "$SBX"' EXIT
 STUBS="$SBX/bin"; mkdir -p "$STUBS"
@@ -356,12 +365,12 @@ t "glab receives the full description with trailers"
     && grep -q -- "Depends-On: https://example/dep/1" "$GLAB_LOG" \
     && ok || fail "glab got: $(grep -A2 description "$GLAB_LOG")"
 t "re-running submit does not duplicate trailers or rewrite the file"
-  before_mtime=$(stat -f %m "$DESC")
+  before_mtime=$(file_mtime "$DESC")
   sleep 1
   : > "$GLAB_LOG"
   $S TEST-5 fx2repo "title" "$DESC" --depends-on https://example/dep/1 >/dev/null 2>&1
   n=$(grep -c "Depends-On: https://example/dep/1" "$DESC")
-  after_mtime=$(stat -f %m "$DESC")
+  after_mtime=$(file_mtime "$DESC")
   assert_eq "1" "$n" "trailer count" && assert_eq "$before_mtime" "$after_mtime" "file untouched" \
     && ok || fail "count: $n mtime: $before_mtime -> $after_mtime"
 t "prefix-similar trailer URL is not treated as present"
@@ -706,6 +715,8 @@ git -C "$SBX/forkrepo" remote remove origin 2>/dev/null || true
 git -C "$SBX/forkrepo" remote add origin "$SBX/fork.git"
 git -C "$SBX/forkrepo" remote add upstream "$SBX/up.git"
 git -C "$SBX/forkrepo" push -q origin main
+git -C "$SBX/forkrepo" config user.name "Test User"
+git -C "$SBX/forkrepo" config user.email "test@example.com"
 # Non-fork clone: origin is upstream. Seed a base commit first so the
 # clone has a main to update.
 git clone -q "$SBX/plain.git" "$SBX/plainseed" 2>/dev/null
@@ -1618,11 +1629,11 @@ t "dashboard: the board refreshes once by itself at start, then only on the time
   for i in $(seq 1 40); do curl -s -o /dev/null "http://127.0.0.1:$PORT8/api/jobs" && break; sleep 0.3; done
   first=""; for i in $(seq 1 40); do   # no click: the first refresh lists the task by itself
     first=$(curl -s "http://127.0.0.1:$PORT8/api/jobs" | jq -r 'select(.refresh.running == false and .refresh.by == "timer") | [.todo_tickets[].ticket] | join(",")'); [[ -n "$first" ]] && break; sleep 0.3; done
-  m1=$(stat -f %m "$SBX/jt-cache.json" 2>/dev/null || stat -c %Y "$SBX/jt-cache.json" 2>/dev/null)
+  m1=$(file_mtime "$SBX/jt-cache.json")
   sleep 1.2
   curl -s -o /dev/null "http://127.0.0.1:$PORT8/api/jobs"   # polling asks the tracker nothing
   curl -s -o /dev/null "http://127.0.0.1:$PORT8/api/jobs"
-  m2=$(stat -f %m "$SBX/jt-cache.json" 2>/dev/null || stat -c %Y "$SBX/jt-cache.json" 2>/dev/null)
+  m2=$(file_mtime "$SBX/jt-cache.json")
   btn=$(curl -s -X POST "http://127.0.0.1:$PORT8/api/refresh" | jq -c '[.ok, .waiting]')
   by=$(curl -s "http://127.0.0.1:$PORT8/api/jobs" | jq -r '.refresh.by')
   page8=$(page_of $PORT8)
@@ -1926,7 +1937,7 @@ t "profile.sh new writes a private file and never overwrites"
   P="$FACTORY_DIR/bin/profile.sh"
   FACTORY_PROFILES_DIR="$RS/p2" $P new w --config-dir /a/b >/dev/null \
     && grep -q 'CLAUDE_CONFIG_DIR=/a/b' "$RS/p2/w.env" \
-    && assert_eq "600" "$(stat -f %Lp "$RS/p2/w.env")" "mode" \
+    && assert_eq "600" "$(file_mode "$RS/p2/w.env")" "mode" \
     && ! FACTORY_PROFILES_DIR="$RS/p2" $P new w >/dev/null 2>&1 && ok || fail "profile.sh"
 
 echo "== runner actions: tracker posts, merged -> done, logs (step 3)"
