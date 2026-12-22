@@ -131,6 +131,68 @@ def test_happy_a_failure_that_does_not_name_our_files_is_pre_existing(cli, sandb
     assert r.rc == 0 and "PRE-EXISTING FAILURE" in r.out and r.out.rstrip().endswith("GATE: PASS")
 
 
+def left_behind(sandbox):
+    return (sandbox.job("T-1") / "gate-base").exists()
+
+
+def test_error_a_failure_that_names_no_file_of_ours_still_blocks_when_the_base_passes(cli, sandbox, repos):
+    # like this repository's own bash suite, which prints a test's name and FAIL, never a file
+    wt = setup(sandbox, repos, files={"value": "good\n"},
+               config_extra=', checks: ["echo running; grep -q good value || { echo issues can be filed FAIL; exit 1; }"]')
+    commit(wt, {"value": "bad\n"})
+    r = cli.python("verify", "T-1", "app")
+    assert r.rc == 1 and "CHECK FAIL (not known to fail without this change)" in r.out
+    assert "    issues can be filed FAIL" in r.out          # the builder is told what failed
+    assert "PRE-EXISTING" not in r.out and r.out.rstrip().endswith("GATE: FAIL")
+    assert not left_behind(sandbox)
+
+
+def test_edge_the_base_is_compared_with_uncommitted_edits_too(cli, sandbox, repos):
+    # the builder's edits are only staged when the gate runs
+    wt = setup(sandbox, repos, files={"value": "good\n"}, config_extra=', checks: ["grep -q good value"]')
+    (wt / "value").write_text("bad\n")
+    git("add", "-A", cwd=wt)
+    r = cli.python("verify", "T-1", "app")
+    assert r.rc == 1 and "CHECK FAIL" in r.out
+    assert (wt / "value").read_text() == "bad\n" and git("status", "--porcelain", cwd=wt).strip() == "M  value"
+
+
+def test_happy_a_failure_the_base_has_too_shows_what_only_our_run_says(cli, sandbox, repos):
+    wt = setup(sandbox, repos, files={"value": "good\n"},
+               config_extra=', checks: ["echo old one FAIL in $$ ms; grep -q good value || echo new one FAIL; exit 1"]')
+    commit(wt, {"value": "bad\n"})
+    r = cli.python("verify", "T-1", "app")
+    assert r.rc == 0 and "PRE-EXISTING FAILURE (it fails on the base commit too)" in r.out
+    assert "    new one FAIL" in r.out and "old one FAIL" not in r.out.replace("echo old one FAIL", "")
+    assert not left_behind(sandbox)
+
+
+def test_error_a_base_that_cannot_be_checked_out_blocks(cli, sandbox, repos):
+    wt = setup(sandbox, repos, config_extra=', checks: ["echo broken; exit 1"]')
+    commit(wt, {"mine.txt": "x\n"})
+    (sandbox.job("T-1") / "gate-base").write_text("in the way")
+    r = cli.python("verify", "T-1", "app")
+    assert r.rc == 1 and "CHECK FAIL" in r.out and "could not run it on the base commit" in r.out
+    assert "Traceback" not in r.err
+
+
+def test_edge_a_base_worktree_left_by_a_killed_run_is_replaced(cli, sandbox, repos):
+    wt = setup(sandbox, repos, files={"value": "good\n"}, config_extra=', checks: ["grep -q good value"]')
+    git("worktree", "add", "-q", "--detach", sandbox.job("T-1") / "gate-base" / "app", "HEAD", cwd=wt)
+    commit(wt, {"value": "bad\n"})
+    r = cli.python("verify", "T-1", "app")
+    assert r.rc == 1 and "could not run it" not in r.out and not left_behind(sandbox)
+
+
+def test_happy_the_base_comparison_runs_in_the_sandbox_too(cli, sandbox, repos, tmp_path):
+    box = recording_launcher(tmp_path)
+    wt = setup(sandbox, repos, files={"value": "good\n"}, config_extra=', checks: ["grep -q good value"]')
+    commit(wt, {"value": "bad\n"})
+    r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": str(box)})
+    called = (tmp_path / "called").read_text().splitlines()
+    assert r.rc == 1 and called[0].endswith("/gate-base/app") and called[-1] == "grep -q good value"
+
+
 def test_happy_a_file_named_only_in_debug_output_does_not_make_the_failure_ours(cli, sandbox, repos, tmp_path):
     check = tmp_path / "noisy"
     check.write_text('#!/usr/bin/env bash\nprintf "\\033[0;34mINFO    \\033[0m checking mine.txt\\n'

@@ -104,7 +104,7 @@ The repositories of the project, one entry each:
 | `upstream` | a fork only, and required for one: the original repository, where pull requests go. Leave it out for your own repository |
 | `forge`, `host` | `github` or `gitlab`, and its host |
 | `default_branch` | the branch to base work on (default `main`) |
-| `checks` | commands run in the job's worktree before anything is pushed. An agent may have edited the code they run (tests, scripts), so with an `agent.checks_launcher` or `agent.launcher` set they run inside it; without one they run on this machine **as you**, and the gate's output says `NOT SANDBOXED` |
+| `checks` | commands run in the job's worktree before anything is pushed. An agent may have edited the code they run (tests, scripts), so with an `agent.checks_launcher` or `agent.launcher` set they run inside it; without one they run on this machine **as you**, and the gate's output says `NOT SANDBOXED`. A failing check blocks the push. The one exception: its output names none of the changed files **and** it also fails on the commit the change started from (the gate runs it there, in a temporary worktree, to find out). The gate then says `PRE-EXISTING FAILURE`, and lists the output lines that only the job's run has, so read them: a check that was already failing cannot block a new failure |
 | `flags` | `context-only` (read, never changed) and/or `never-merge` |
 | `path` | where the clone lives, if not `repos/<name>` |
 

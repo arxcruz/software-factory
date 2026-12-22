@@ -75,15 +75,15 @@ path (`bin/sandbox-macos`) is one the factory ships, found in the factory's own 
 
 With a launcher, a check is not skipped because its tool is missing on the host: what the host has
 says nothing about the sandbox, so the check is tried there. A tool missing inside fails with
-`command not found`, which names none of the job's files, so it shows as a `PRE-EXISTING FAILURE`
-and does not fail the gate, as a skipped check would not have. Install what the checks need in the
-sandbox.
+`command not found`, which names none of the job's files and happens on the base commit too, so it
+shows as a `PRE-EXISTING FAILURE` and does not fail the gate, as a skipped check would not have.
+Install what the checks need in the sandbox.
 
 If the launcher is not installed the run fails with `could not start <launcher>`; an unbalanced
 quote is refused before anything starts. Before the first check the gate also has the launcher run
 `test -e .git` in the worktree: a launcher that starts but cannot run `bash` there (no sandbox set
-up, no bash inside, a different working folder) would otherwise make every check fail without
-naming the job's files, and the gate would pass having checked nothing. It fails instead with
+up, no bash inside, a different working folder) would otherwise make every check fail, on the
+base commit too, and the gate would pass having checked nothing. It fails instead with
 `the checks launcher (<launcher>) could not run a command in the job's worktree`. For the checks the
 build then stops at once, with that reason (incident `checks-unrunnable`), instead of asking the
 builder to try again.

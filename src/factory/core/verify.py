@@ -3,8 +3,9 @@
 Always: every changed YAML file must parse, and when the repo has a
 `.yamllint`, its findings on lines this change touched are reported (findings
 in lines we did not touch are not ours). Then the repo's own `checks:` from
-config.yaml run in the worktree; a failing check only fails the gate when it
-names a file this change touched.
+config.yaml run in the worktree. A failing check fails the gate, with one way
+out: when its output names no file this change touched, the same check is run on
+the commit the change started from, and if it fails there too it is not ours.
 
 With a sandbox launcher set (`agent.launcher`, see docs/sandbox.md), each check runs through it,
 like an agent does: a builder may have written the tests and scripts a check executes. Without
@@ -15,12 +16,14 @@ import re
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 from factory.core import config, gitx, launcher, paths
 from factory.errors import FactoryError
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+SHOWN = 30      # lines of a check's output repeated by the gate
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 
 
@@ -132,6 +135,67 @@ def _probe(wrapper, wt):
                                f"worktree (exit {p.returncode}){': ' + said if said else ''}")
 
 
+def _run_check(wrapper, wt, command):
+    if wrapper:
+        return _in_sandbox(wrapper, wt, command)
+    return subprocess.run(["bash", "-c", command], cwd=wt, capture_output=True, text=True)
+
+
+def _findings(p):
+    """The check's output without colours, and without the debug/info chatter that names every
+    file a linter looks at."""
+    return [ln for ln in ANSI.sub("", p.stdout + p.stderr).splitlines()
+            if ln.strip() and not re.match(r"^\s*(DEBUG|INFO)\s", ln)]
+
+
+@contextmanager
+def _base_tree(wt, base):
+    """A temporary worktree of `base` inside the job's folder (so a launcher that mounts the
+    project sees it too), removed afterwards."""
+    tree = wt.parent.parent / "gate-base" / wt.name
+
+    def drop():
+        gitx.git(wt, "worktree", "remove", "--force", tree, check=False)
+        shutil.rmtree(tree, ignore_errors=True)
+
+    drop()  # one left by a run that was killed
+    tree.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        gitx.git(wt, "worktree", "add", "--force", "--detach", tree, base)
+        yield tree
+    finally:
+        drop()
+        try:
+            tree.parent.rmdir()
+        except OSError:
+            pass
+
+
+def _fails_on_base(wrapper, wt, base, command, log, say):
+    """Does `command` fail without this change too? Not being able to tell counts as no."""
+    say("  failed without naming our changed files; running it on the base commit to compare")
+    try:
+        with _base_tree(wt, base) as tree:
+            if wrapper:
+                _probe(wrapper, tree)
+            p = _run_check(wrapper, tree, command)
+    except (FactoryError, OSError) as e:
+        say(f"  could not run it on the base commit: {e}")
+        return False
+    if p.returncode == 0:
+        return False
+    # both fail, maybe not in the same way: show what only our run says (numbers differ every time)
+    def shape(ln):
+        return re.sub(r"\d+", "0", ln).strip()
+    known = {shape(ln) for ln in _findings(p)}
+    new = [ln for ln in log if shape(ln) not in known]
+    if new:
+        say("  it fails on the base commit too, but these lines are only in our run:")
+        for ln in new[:SHOWN]:
+            say(f"    {ln}")
+    return True
+
+
 def _run_checks(wt, base, say):
     ok = True
     checks = config.repo_field(wt.name, "checks", [])
@@ -160,27 +224,24 @@ def _run_checks(wt, base, say):
             say(f"  SKIP (tool '{tool}' not installed on this machine): {command}")
             continue
         say(f"  running: {command}")
-        if wrapper:
-            p = _in_sandbox(wrapper, wt, command)
-        else:
-            p = subprocess.run(["bash", "-c", command], cwd=wt, capture_output=True, text=True)
+        p = _run_check(wrapper, wt, command)
         if p.returncode == 0:
             say(f"  pass: {command}")
             continue
-        # Debug/info chatter names every file a linter looks at, so drop it
-        # (and colour codes) before deciding whose failure this is.
-        log = [ln for ln in ANSI.sub("", p.stdout + p.stderr).splitlines()
-               if not re.match(r"^\s*(DEBUG|INFO)\s", ln)]
+        log = _findings(p)
         ours = [ln for ln in log if names_ours(ln)]
         if ours:
             say(f"  CHECK FAIL (findings in our changed files): {command}")
-            ours = ours[:30]
-            for ln in ours:
+            for ln in ours[:SHOWN]:
                 say(f"    {ln}")
             ok = False
+        elif _fails_on_base(wrapper, wt, base, command, log, say):
+            say(f"  PRE-EXISTING FAILURE (it fails on the base commit too): {command}")
         else:
-            say("  PRE-EXISTING FAILURE (no findings in our changed files; likely the stack or repo "
-                f"baseline): {command}")
+            say(f"  CHECK FAIL (not known to fail without this change): {command}")
+            for ln in log[-SHOWN:]:
+                say(f"    {ln}")
+            ok = False
     return ok
 
 
