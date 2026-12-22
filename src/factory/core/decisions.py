@@ -101,6 +101,8 @@ def decide(decision_id, verdict, note_text="", by=""):
             raise FactoryError(f"no such decision: {decision_id}")
         if match[0].get("status") != "pending":
             raise FactoryError(f"decision {decision_id} is not pending")
+        if match[0].get("action") == "spec:approve" and verdict == "declined" and not (note_text or "").strip():
+            raise FactoryError("describe what should change: a spec cannot be declined without a text")
         if not by and is_reviewing(match[0]):
             raise FactoryError("the spec reviewer is still reading this spec: wait for its verdict, then decide")
         for d in records:

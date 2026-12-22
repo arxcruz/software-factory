@@ -806,7 +806,8 @@ t "board: the check buttons check at once, without asking (clicking is the confi
     && ok || fail "a check button still asks before checking"
 
 t "board: a decision that worked never shows the server reply as an error (it showed {ok: true})"
-  grep -q 'if (!r.ok) showError((await r.text()) || "decision failed");' "$FACTORY_DIR/dashboard/board/app.mjs" \
+  grep -qF 'showError((await r.text()).replace(/^"|"$/g, "") || "decision failed");' "$FACTORY_DIR/dashboard/board/app.mjs" \
+    && grep -qF 'if (!r.ok) {' "$FACTORY_DIR/dashboard/board/app.mjs" \
     && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/board/app.mjs" \
     && ok || fail "a successful decision can still raise the error toast"
 
@@ -1510,8 +1511,13 @@ t "spec modal + approve/request-changes wiring on the page; POST note round-trip
   code7=$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:$PORT7/api/decide/$idn2" \
     -d '{"decision":"declined","note":"add safety rules"}')
   ntn2=$($D decisions | jq -r --argjson i "$idn2" '.[] | select(.id == $i) | .note')
+  idn3=$($D request TEST-1 "spec:approve" "a spec declined with no text")
+  body7=$(curl -s -w ' %{http_code}' -X POST "http://127.0.0.1:$PORT7/api/decide/$idn3" -d '{"decision":"declined","note":"  "}')
+  st3=$($D decisions | jq -r --argjson i "$idn3" '.[] | select(.id == $i) | .status')
   { kill $SRV7 && wait $SRV7; } 2>/dev/null
-  assert_eq "200" "$code7" "decide-with-note post" \
+  assert_eq "400" "${body7##* }" "spec declined without text: server refuses, not a 500" \
+    && grep -q 'describe what should change' <<<"$body7" && assert_eq "pending" "$st3" "still pending" \
+    && assert_eq "200" "$code7" "decide-with-note post" \
     && assert_eq "add safety rules" "$ntn2" "note via API" \
     && grep -q 'viewSpec' <<<"$page7" && grep -q 'Approve spec' <<<"$page7" \
     && grep -q 'Request changes' <<<"$page7" \

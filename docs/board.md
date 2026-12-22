@@ -55,7 +55,10 @@ task is assigned to you (asking first when someone else holds it), and nothing e
   `research ✓`, `N questions`, `N approvals?`, `spec approval?`.
 - `spec approval?` opens the spec window: only the spec scrolls, and **Approve spec** (main button) and **Request
   changes** stay in a bar at the bottom. Request changes swaps the bar for a note box with **submit feedback** and
-  **cancel**; approving or sending feedback closes the window.
+  **cancel**; approving or sending feedback closes the window. The same **Approve spec** / **Request changes** are on
+  the spec's decision card and in the job's chat window; a text you typed there is kept while the board refreshes.
+  The text is required: with none, the board says "describe what should change" and sends nothing. The chat does not
+  change the spec: ask for spec changes with Request changes. A decision the server refuses goes back to pending.
 - Buttons that depend on the phase: **start** and **research** while nobody is working on the task, **check** to
   read CI and comments of its merge requests, and a chat.
 

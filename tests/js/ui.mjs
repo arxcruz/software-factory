@@ -144,6 +144,68 @@ await t("spec: the document, and Approve spec / Request changes only while an ap
   await type(root.querySelector("textarea"), "  add safety rules "); await click(button(root, "submit feedback"));
   assert.deepEqual(calls, [["decide", 7, "declined", "add safety rules"], ["close"]]);
 });
+await t("spec approval: the decision card and the chat window share Approve spec / Request changes; other decisions keep Approve / Decline", async root => {
+  const calls = []; window.decide = (...a) => calls.push(a); window.refresh = () => {}; window.viewOutput = async () => {};
+  const sa = await import("/board/components/SpecApproval.mjs"); sa.specAsks.set({21: {asking: false, note: ""}, 22: {asking: false, note: ""}});
+  decisions.set({list: [{id: 21, action: "spec:approve", status: "pending", description: "spec"}, {id: 20, action: "runner:push:app", status: "pending", description: "push"}]});
+  render(html`<${Decisions} />`, root); await settle();
+  const [spec, other] = root.querySelectorAll("details.out");
+  assert.ok(button(spec, "Approve spec")); assert.ok(button(spec, "Request changes")); assert.equal(button(spec, "Decline"), undefined);
+  assert.ok(button(other, "Approve")); assert.ok(button(other, "Decline")); assert.equal(button(other, "Request changes"), undefined);
+  await click(button(other, "Decline")); assert.deepEqual(calls.splice(0), [[20, "declined"]], "no note on other declines");
+  assert.match(spec.querySelector(".spec-approval").attrs.class, /button-row/);
+  assert.match(button(spec, "Approve spec").attrs.class, /primary/); assert.match(button(spec, "Request changes").attrs.class, /secondary/);
+  await click(button(spec, "Request changes"));
+  assert.match(spec.querySelector(".spec-approval").attrs.class, /button-row/);
+  assert.equal(document.activeElement, spec.querySelector("textarea"), "the note box takes the focus");
+  assert.match(button(spec, "submit feedback").attrs.class, /primary/); assert.match(button(spec, "cancel").attrs.class, /secondary/);
+  await click(button(spec, "submit feedback"));
+  assert.equal(calls.length, 0); assert.equal(toasts.get().list.at(-1).text, "describe what should change");
+  await type(spec.querySelector("textarea"), "  ");  await click(button(spec, "submit feedback")); assert.equal(calls.length, 0, "blank is no text");
+  await type(spec.querySelector("textarea"), "name the repo");
+  decisions.set({list: [{id: 21, action: "spec:approve", status: "pending", description: "spec again"}]}); await settle();   // the board's refresh
+  assert.equal(root.querySelector("textarea").value, "name the repo", "typed text survives a refresh");
+  await click(button(root, "submit feedback")); assert.deepEqual(calls.splice(0), [[21, "declined", "name the repo"]]);
+  await click(button(root, "cancel")); await click(button(root, "Approve spec")); assert.deepEqual(calls.splice(0), [[21, "approved"]]);
+  // the chat window
+  boardState.set({jobs: [], decisions: [{id: 22, ticket: "T-1", action: "spec:approve", description: "spec", status: "pending"}, {id: 23, ticket: "T-1", action: "runner:fix:app", description: "fix", status: "pending"}]});
+  const O = () => ({entries: [], activity: [], chat: [], context: 0, running: false, live: [], profiles: {allowed: ["a"]}, stopped: []});
+  outputView.set({ticket: "T-1", d: O()}); render(html`<${Output} />`, root); await settle();
+  const asks = root.querySelectorAll("#out-asks .ask");
+  assert.ok(button(asks[0], "Approve spec")); assert.ok(button(asks[0], "Request changes")); assert.equal(button(asks[0], "Decline"), undefined);
+  assert.ok(button(asks[1], "Approve")); assert.ok(button(asks[1], "Decline"));
+  assert.match(asks[0].querySelector(".spec-approval").attrs.class, /button-row/);
+  assert.match(button(asks[0], "Approve spec").attrs.class, /primary/); assert.match(button(asks[0], "Request changes").attrs.class, /secondary/);
+  await click(button(asks[0], "Request changes"));
+  assert.match(root.querySelector("#out-asks .spec-approval").attrs.class, /button-row/);
+  assert.equal(document.activeElement, root.querySelector("#out-asks textarea"), "the note box takes the focus in the chat window");
+  assert.match(button(root, "submit feedback").attrs.class, /primary/); assert.match(button(root, "cancel").attrs.class, /secondary/);
+  await click(button(root, "submit feedback")); assert.equal(calls.length, 0);
+  await type(root.querySelector("#out-asks textarea"), "cover errors");
+  outputView.set({d: O()}); await settle();
+  assert.equal(root.querySelector("#out-asks textarea").value, "cover errors", "kept in the chat window too");
+  await click(button(root, "submit feedback")); assert.deepEqual(calls.splice(0), [[22, "declined", "cover errors"]]);
+});
+await t("app: a refused decision shows the error and the card is pending again at once", async () => {
+  document.querySelectorAll = () => [];
+  try {
+    globalThis.fetch = async () => ({ok: true, json: async () => ({jobs: [{ticket: "T-1", running: false, events: [], state: {phase: "spec"}}],
+      decisions: [{id: 5, action: "spec:approve", status: "pending", ticket: "T-1"}], todo_tickets: [], backlog_tickets: []})});
+    await app.actions.refresh();   // DECISIONS and JOBS_BY_TICKET are loaded
+    globalThis.fetch = async url => {
+      if (url.startsWith("/api/jobs")) return new Promise(() => {});   // the refresh that decide() starts never answers
+      if (url.startsWith("/api/decide/")) return {ok: false, text: async () => "\"describe what should change\""};
+      if (url.startsWith("/api/spec/")) return {ok: true, json: async () => ({spec: "# Plan"})};
+      throw new Error("unexpected " + url);
+    };
+    const before = toasts.get().list.length;
+    await app.actions.decide(5, "declined", "x");
+    assert.equal(toasts.get().list.at(-1).text, "describe what should change"); assert.ok(toasts.get().list.length > before);
+    await app.actions.viewSpec("T-1");   // reads the board's own copy of the decisions, no refresh has settled
+    assert.equal(specView.get().pending, 5, "the refused decision is pending again at once");
+    app.actions.closeModal();
+  } finally { delete document.querySelectorAll; }
+});
 
 const OUT = () => ({entries: [{title: "spec", ts: "2026-03-01T10:00:00", text: "# Spec\n\nbody"}, {title: "fix app", ts: "2026-03-02T11:00:00", text: "diff"}], activity: [{ts: "2026-03-02T11:05:00", text: "ran checks"}],
   chat: [], context: 0, running: false, live: [], profiles: {allowed: ["a"]}, stopped: []});

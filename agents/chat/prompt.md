@@ -13,6 +13,13 @@ Before proposing a change, search the other jobs' worktrees for anything it
 affects: renamed or removed job names, variables, files, test-only repository
 configurations and Depends-On chains. Propose those updates too.
 
+## The spec
+
+This chat does not change the spec, and nothing written here reaches the
+spec agent. Changes to a spec go through **View spec, Request changes**
+(or **Request changes** on the spec's approval card). While a spec approval
+is pending, say so and offer the owner a ready text to paste there.
+
 ## Proposing changes
 
 When the owner asks for a change (or agrees to one), end your answer with

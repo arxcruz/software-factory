@@ -36,6 +36,32 @@ def test_happy_feedback_is_kept_as_a_note(cli, pending):
     assert d["status"] == "declined" and d["note"] == "split it in two"
 
 
+@pytest.mark.parametrize("note", [None, "", "   "])
+def test_error_a_spec_cannot_be_declined_without_a_text(cli, pending, note):
+    r = cli.python("decide", "1", "declined", *([note] if note is not None else []))
+    assert r.rc == 1 and "describe what should change" in r.err
+    assert records(pending)[0]["status"] == "pending" and "note" not in records(pending)[0]
+    assert not list(pending.jobs.glob(".incidents*")), "no incident for a refused decision"
+
+
+def test_error_the_guard_also_applies_to_an_agent_standing_in(pending, monkeypatch):
+    for key, value in pending.env.items():
+        monkeypatch.setenv(key, value)
+    from factory.core import decisions
+    from factory.errors import FactoryError
+    with pytest.raises(FactoryError, match="describe what should change"):
+        decisions.decide(1, "declined", "  ", by="spec-review")
+    assert records(pending)[0]["status"] == "pending"
+    decisions.decide(1, "declined", "- name the repo", by="spec-review")
+    assert records(pending)[0]["status"] == "declined"
+
+
+def test_happy_other_actions_may_be_declined_without_a_note(cli, pending):
+    cli.python("request", "T-1", "push", "push")
+    assert cli.python("decide", "2", "declined").rc == 0
+    assert records(pending)[1]["status"] == "declined"
+
+
 def test_happy_only_the_named_decision_changes(cli, pending):
     cli.python("request", "T-1", "push", "push")
     cli.python("decide", "2", "approved")
