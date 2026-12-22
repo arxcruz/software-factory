@@ -132,8 +132,30 @@ def diffs(cfg, job):
     return "\n\n".join(out)
 
 
+def findings_of(verdict, repos):
+    """What the reviewer wants changed: ({repo: instructions}, [entries no repository of the job matches]).
+
+    The repository is read from "repo" or "repository", with or without its owner. An entry that names none
+    belongs to the job's only repository; with several, or with a name the job does not have, nobody can tell."""
+    found, lost = {}, []
+    fixes = verdict.get("fixes")
+    for f in fixes if isinstance(fixes, list) else []:
+        if not isinstance(f, dict) or not str(f.get("instructions") or "").strip():
+            continue
+        text = str(f["instructions"]).strip()
+        name = str(f.get("repo") or f.get("repository") or "").strip()
+        repo = next((r for r in repos if r in (name, name.rsplit("/", 1)[-1])), None)
+        if not name and len(repos) == 1:
+            repo = repos[0]
+        if repo:
+            found[repo] = f"{found[repo]}\n\n{text}" if repo in found else text
+        else:
+            lost.append((name or "no repository named", text))
+    return found, lost
+
+
 def review(cfg, job, ctx, number):
-    """Fresh-eyes review. Returns (approved, report, findings by repo)."""
+    """Fresh-eyes review. Returns (approved, report, findings by repo, findings that match no repo)."""
     ctx.progress(f"reviewer is reading the changes (round {number})")
     parts = [pack.prompt("review", cfg),
              f"Job {job.name}. Your working directory is its folder."]
@@ -149,14 +171,16 @@ def review(cfg, job, ctx, number):
     report = BLOCK.sub("", text).strip()
     (job / "reviews").mkdir(exist_ok=True)
     existing = len(list((job / "reviews").glob("review-*.md")))
+    findings, lost = findings_of(verdict, scoped(cfg, job))
+    if lost:  # the block is not in the report: keep what no builder will get where the owner can read it
+        report += "\n\n## Not passed to a builder: no repository of this job matches\n\n" + "\n".join(
+            f"- **{name}**: {text}" for name, text in lost)
     (job / "reviews" / f"review-{existing + 1}.md").write_text(report + "\n")
-    findings = {f["repo"]: str(f.get("instructions", "")) for f in verdict.get("fixes", [])
-                if isinstance(f, dict) and f.get("repo")}
     if findings or not verdict["approved"]:
         incidents.record_for_job(job, "build", "review-findings",
                                  "\n".join(f"{r}: {t}" for r, t in findings.items()) or report,
                                  step=f"review-{existing + 1}")
-    return bool(verdict["approved"]), report, findings
+    return bool(verdict["approved"]), report, findings, lost
 
 
 def build(cfg, job, ctx, memory, save):
@@ -177,13 +201,18 @@ def build(cfg, job, ctx, memory, save):
                         ctx, memory, save, amend=False)
     ctx.phase("review", "changes built and checked")
     for number in range(1, REVIEW_ROUNDS + 2):
-        approved, report, findings = review(cfg, job, ctx, number)
+        approved, report, wanted, lost = review(cfg, job, ctx, number)
         if approved:
             return {repo: memory["built"][repo] for repo in repos}
-        wanted = {r: t for r, t in findings.items() if r in repos and t}
         if number > REVIEW_ROUNDS or not wanted:
-            raise fixer.FixError("the review did not pass; see reviews/ under 'chat':\n"
+            why = f" after {number} rounds" if number > REVIEW_ROUNDS else (
+                ", and its findings name no repository of this job (" + ", ".join(n for n, _ in lost) + ")" if lost
+                else ", and the reviewer gave no instructions for the builder")
+            raise fixer.FixError(f"the review did not pass{why}; see reviews/ under 'chat':\n"
                                  + report[:800])
+        if lost:
+            ctx.progress("some review findings name no repository of this job ("
+                         + ", ".join(n for n, _ in lost) + "): see reviews/ under 'chat'")
         for repo, text in wanted.items():
             edit_and_commit(cfg, job, repo, "Address these review findings:\n\n" + text,
                             ctx, memory, save, amend=True)
