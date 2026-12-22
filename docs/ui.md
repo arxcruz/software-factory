@@ -51,7 +51,8 @@ Everything the board draws is a component (issue #71). `main.mjs` mounts them an
 - **Page pieces**: `Header` (refresh buttons, shortcuts, default profile), `Board` with `Card` / `TodoCard` (which column a
   job is in, its badges and who holds it are in `cards.mjs`) and `Detail`, what an open card shows.
 - **The window**: `Modal` is the frame (title, text size, width, close, remembered in the browser). What is inside is
-  one of its views, chosen by name: `Decisions`, `Spec`, `Output` (reports, activity, the chat and what waits for you;
+  one of its views, chosen by name: `Decisions`, `Spec` (the spec scrolls; **Approve spec** and **Request changes** sit in a bar pinned to the bottom
+  while a spec waits for you, and either decision closes the window), `Output` (reports, activity, the chat and what waits for you;
   also the project chat), `Rca` (a job's report, and the window for a build with no ticket), `Lessons` (what the
   curator proposes), `Agents` (the engine's and a pack's) and `Questions` (a job's refinement questions).
   The text-to-HTML they use is `markdown.mjs` (markdown, diffs and approval cards, tested on its own).

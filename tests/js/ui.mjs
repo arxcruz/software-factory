@@ -127,9 +127,19 @@ await t("spec: the document, and Approve spec / Request changes only while an ap
   assert.match(root.querySelector(".mdspec").innerHTML, /<h2>Plan<\/h2>/); assert.match(root.querySelector(".mdspec").innerHTML, /&lt;script&gt;/);
   assert.equal(button(root, "Approve spec"), undefined);
   specView.set({pending: 7}); await settle();
-  assert.ok(root.querySelector("[hidden]") && root.querySelector("textarea"));
-  await click(button(root, "Approve spec")); assert.deepEqual(calls.pop(), ["decide", 7, "approved"]);
-  await click(button(root, "Request changes")); assert.equal(root.querySelector("textarea").parentNode.attrs.hidden, undefined);
+  assert.equal(root.querySelector("textarea"), null, "no note box until Request changes");
+  const bar = root.querySelector(".spec-actions"), body = root.querySelector(".spec-body");
+  assert.ok(bar && body); assert.equal(bar.querySelector(".mdspec"), null); assert.equal(body.querySelector(".spec-actions"), null);
+  assert.ok(body.querySelector(".mdspec"), "the document scrolls in the body");
+  assert.match(bar.attrs.class, /button-row/);
+  assert.match(button(root, "Approve spec").attrs.class, /primary/); assert.match(button(root, "Request changes").attrs.class, /secondary/);
+  await click(button(root, "Approve spec")); assert.deepEqual(calls.splice(0), [["decide", 7, "approved"], ["close"]]);
+  await click(button(root, "Request changes"));
+  assert.ok(root.querySelector(".spec-actions textarea")); assert.equal(document.activeElement, root.querySelector("textarea"));
+  assert.ok(button(root, "submit feedback")); assert.ok(button(root, "cancel")); assert.equal(button(root, "Approve spec"), undefined);
+  await type(root.querySelector("textarea"), "draft"); await click(button(root, "cancel"));
+  assert.equal(root.querySelector("textarea"), null); assert.ok(button(root, "Approve spec")); assert.ok(button(root, "Request changes"));
+  await click(button(root, "Request changes")); assert.equal(root.querySelector("textarea").value, "", "cancel cleared the note");
   await click(button(root, "submit feedback")); assert.equal(calls.length, 0); assert.equal(toasts.get().list.at(-1).text, "describe what should change");
   await type(root.querySelector("textarea"), "  add safety rules "); await click(button(root, "submit feedback"));
   assert.deepEqual(calls, [["decide", 7, "declined", "add safety rules"], ["close"]]);
@@ -1192,6 +1202,7 @@ await t("app: a window open on a job that disappeared is closed once with a noti
 
 await t("the spec reviewer: its findings show on the spec and on the pending card; a decision it made says so", async root => {
   specView.set({ticket: "T-1", text: "# S", pending: 7, review: "The spec reviewer is not satisfied:\n- <b>x</b>"}); render(html`<${Spec} />`, root); await settle();
+  assert.ok(root.querySelector(".spec-body .review") && root.querySelector(".spec-body .mdspec"), "the note and the spec scroll together");
   assert.match(root.querySelector(".review").textContent, /spec reviewer:/); assert.match(root.querySelector(".review").textContent, /<b>x<\/b>/, "text is never markup");
   specView.set({review: ""}); await settle(); assert.equal(root.querySelector(".review"), null);
   decisions.set({list: [
@@ -1211,7 +1222,7 @@ await t("a spec the reviewer is reading: no Approve or Decline, a note says why,
   assert.equal(button(root, "Approve"), undefined); assert.equal(button(root, "Decline"), undefined);
   assert.match(root.querySelector("details.out").textContent, /spec reviewer is reading this spec/); assert.match(root.querySelector("summary .pill").attrs.class, /muted/);
   specView.set({ticket: "T-1", text: "# S", pending: 0, review: "", reviewing: true}); render(html`<${Spec} />`, root); await settle();
-  assert.match(root.textContent, /reviewer is reading this spec/); assert.equal(button(root, "Approve spec"), undefined);
+  assert.match(root.textContent, /reviewer is reading this spec/); assert.equal(button(root, "Approve spec"), undefined); assert.equal(root.querySelector(".spec-actions"), null);
   const job = {ticket: "T-1", state: {phase: "spec"}};
   const badges = cardsLib.badgesOf(job, list.map(d => ({...d, ticket: "T-1"}))); assert.ok(badges.some(b => b.text === "spec being reviewed")); assert.ok(!badges.some(b => /approval/.test(b.text)));
   assert.equal(cardsLib.needsAttention(job, list.map(d => ({...d, ticket: "T-1"}))), false, "not waiting for me while it is read");
