@@ -53,6 +53,9 @@ task is assigned to you (asking first when someone else holds it), and nothing e
 - Who holds the task: "assigned to you", a name, or "assigned to nobody".
 - Pills: `needs answers`, `CI failed` (the card also gets a red border), `MR <repo>`, `triage ✓`, `RCA ✓`,
   `research ✓`, `N questions`, `N approvals?`, `spec approval?`.
+- `spec approval?` opens the spec window: only the spec scrolls, and **Approve spec** (main button) and **Request
+  changes** stay in a bar at the bottom. Request changes swaps the bar for a note box with **submit feedback** and
+  **cancel**; approving or sending feedback closes the window.
 - Buttons that depend on the phase: **start** and **research** while nobody is working on the task, **check** to
   read CI and comments of its merge requests, and a chat.
 
