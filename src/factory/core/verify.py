@@ -27,7 +27,15 @@ PRE_EXISTING = "PRE-EXISTING FAILURE"  # a check that failed and did not block
 SHOWN = 30      # lines of a check's output repeated by the gate
 SHOWN_FAILURES = 120   # and at most this many around the lines that say what failed
 LINE = 300      # a longer line is cut
-FAILURE = re.compile(r"\bFAIL(ED)?\b|\bERROR\b|\bnot ok\b|^E\s")   # how test runners name what failed
+# How test runners, linters and compilers name what failed. A tool that is not here still gets the end of its output.
+FAILURE = re.compile("|".join((
+    r"\bFAIL(ED)?\b|\bERROR\b|\bnot ok\b|^E\s",     # pytest, unittest, Go, Cargo, Gradle, Maven, TAP
+    r"[✕✖✗✘●]",                                     # Jest, Vitest, node --test
+    r"^\s*\d+\)\s+\S",                              # Mocha, RSpec, PHPUnit: the numbered list of failures
+    r"^\s*(Failure|Error):|^rspec \S+:\d+",          # Minitest, test-unit, RSpec
+    r"^\s*Failed\s+\S|\*\*\*Failed|' failed \(",      # .NET, CTest, Xcode
+    r"\berror(:|\[\w+\]|\s+\w+\d+:|  )",             # gcc, clang, rustc, tsc, ESLint
+)))
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 
 
@@ -185,6 +193,8 @@ def _telling(log):
     end = max(0, len(log) - SHOWN)
     near = sorted({j for i, ln in enumerate(log[:end]) if FAILURE.search(ln)
                    for j in range(max(0, i - 1), min(end, i + 3))})
+    if len(near) > SHOWN_FAILURES:      # too many: what failed matters more than the lines around it
+        near = [j for j in near if FAILURE.search(log[j])]
     out, last = [], -1
     for j in near[:SHOWN_FAILURES]:
         if j != last + 1:

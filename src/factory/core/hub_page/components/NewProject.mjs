@@ -35,11 +35,11 @@ export function NewProject({agents, onCreated, onCancel}) {
   const forge = f.tracker === "github" || f.tracker === "gitlab";
   return html`<form id="form" autocomplete="off" onSubmit=${submit}>
     <div class="row">
-      <div><label for="f-name">Name</label><input id="f-name" required placeholder="scrubby" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" value=${f.name} onInput=${ev => set("name")(ev.target.value)} /></div>
+      <div><label for="f-name">Name</label><input id="f-name" required placeholder="my-project" pattern="[A-Za-z0-9][A-Za-z0-9_-]*" value=${f.name} onInput=${ev => set("name")(ev.target.value)} /></div>
       <div><label for="f-owner">Your username on the tracker/forge</label><${Text} id="f-owner" value=${f.owner} onChange=${set("owner")} /></div>
     </div>
     <label for="f-dir">Directory <span class="note">(empty = the default place; must be new or empty, inside your home)</span></label>
-    <${Text} id="f-dir" placeholder="/Users/you/projects/scrubby" value=${f.dir} onChange=${set("dir")} />
+    <${Text} id="f-dir" placeholder="/Users/you/projects/my-project" value=${f.dir} onChange=${set("dir")} />
     <div class="row">
       <div><label for="f-tracker">Tasks come from</label><${Choice} id="f-tracker" options=${["local", "github", "gitlab", "jira"]} value=${f.tracker} onChange=${set("tracker")} /></div>
       <div><label for="f-ci">CI</label><${Choice} id="f-ci" options=${["none", "github-actions", "gitlab-ci", "zuul"]} value=${f.ci} onChange=${set("ci")} /></div>
