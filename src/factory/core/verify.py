@@ -126,13 +126,15 @@ PROJECT_VARS = ("FACTORY_DIR", "FACTORY_PROJECT", "FACTORY_CONFIG", "JOBS_DIR", 
 # A job's worktree is inside the project's directory, and without the variables above the factory looks for
 # the registered project around the current directory: it would find the real one. So a check gets no registry.
 NO_REGISTRY = "FACTORY_PROJECTS_FILE=/dev/null"
+# Code a builder wrote must not pass for the owner: `factory decide` refuses to run with this set. A guard, not
+# a wall: code can unset it, and only a sandbox limits what a check can reach.
+AGENT_MARK = "FACTORY_AGENT=1"
 
 
 def _in_sandbox(wrapper, wt, command):
-    # the launcher itself still gets the project's variables; only the check does not.
-    # the agent marker too: code a builder wrote must not pass for the owner
+    # the launcher itself still gets the project's variables; only the check does not
     unset = [x for name in PROJECT_VARS for x in ("-u", name)]
-    argv = [*wrapper, "env", *unset, NO_REGISTRY, "FACTORY_AGENT=1", "bash", "-c", command]
+    argv = [*wrapper, "env", *unset, NO_REGISTRY, AGENT_MARK, "bash", "-c", command]
     try:
         return subprocess.run(argv, cwd=wt, capture_output=True, text=True)
     except OSError as e:
@@ -153,7 +155,7 @@ def _run_check(wrapper, wt, command):
     if wrapper:
         return _in_sandbox(wrapper, wt, command)
     env = {k: v for k, v in os.environ.items() if k not in PROJECT_VARS}
-    env.update([NO_REGISTRY.split("=")])
+    env.update(x.split("=") for x in (NO_REGISTRY, AGENT_MARK))
     return subprocess.run(["bash", "-c", command], cwd=wt, env=env, capture_output=True, text=True)
 
 

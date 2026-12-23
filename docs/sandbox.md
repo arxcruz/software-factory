@@ -92,7 +92,8 @@ builder to try again.
 
 **Without a launcher** (the default) the agent starts directly, as before, and **the checks run on
 this machine as you**, with your logins, keys and home directory: tests a builder wrote run like
-anything you run. The gate's output says so (`NOT SANDBOXED: ...`, also in `factory verify`), and
+anything you run. They too get `FACTORY_AGENT=1`, so `factory decide` refuses them, but code can unset
+a variable: only a sandbox limits what a check can reach. The gate's output says so (`NOT SANDBOXED: ...`, also in `factory verify`), and
 the board's progress line reads `running checks (attempt 1/3) (not sandboxed: on this machine as
 you)`. To refuse that instead, set
 
@@ -155,10 +156,46 @@ On macOS `--allow-network-listeners` is not kept to `127.0.0.1` (a Seatbelt limi
 can be reached from the network while it runs. A Swift package's check is `swift test
 --disable-sandbox`, as under `bin/sandbox-macos` (below). On macOS, Arapuca 0.2.9 lets a process
 signal only itself, so a suite that stops a server it started hangs; the fix is
-[LeGambiArt/arapuca#126](https://github.com/LeGambiArt/arapuca/pull/126).
+[LeGambiArt/arapuca#126](https://github.com/LeGambiArt/arapuca/pull/126), merged on 2026-12-21 and in
+no release yet (0.2.9 is older): until the next one, build Arapuca from its main branch.
 
 Tried on a Swift app (225 tests) and on the factory's own suites (pytest, `tests/run.sh`, the
 JavaScript tests).
+
+**The listener flag also opens the way out to this machine.** With `--allow-network-listeners` on
+macOS a check has no internet, but it can connect to every local port, the factory's board included,
+and the board takes an approval from any program on this machine. So a check could press *Approve*.
+A check that runs with no launcher can do the same, and can read your logins and files too, so the
+sandbox with this flag is still the better of the two. Until the board asks for a key, leave the flag
+out where the tests start no server, and leave neither kind of project running unattended.
+
+### A Python project: the factory on itself
+
+The factory's own two suites pass in the gate with this, on macOS:
+
+```yaml
+agent:
+  checks_launcher: bin/sandbox-arapuca --allow-network-listeners -v /path/to/software-factory/.venv:ro
+  sandbox_checks: required
+repos:
+  - name: software-factory
+    checks:
+      - "ln -sfn /path/to/software-factory/.venv .venv && bash tests/run.sh"
+      - "ln -sfn /path/to/software-factory/.venv .venv && .venv/bin/python -m pytest"
+```
+
+- `-v ...:ro` lets the checks read the virtualenv, which the worktree only links to; they cannot
+  change it. Use the full path in both places.
+- the listener flag is there because the suites start test boards (read the warning above).
+- `required` makes the job stop, instead of running the checks as you, if the launcher goes missing.
+
+Nine tests are skipped inside, those of the sandboxes themselves (`test_sandbox_arapuca.py`, 4, and
+`test_sandbox_macos.py`, 5): macOS refuses a sandbox inside a sandbox. Run them outside when you
+change a launcher:
+
+```bash
+.venv/bin/python -m pytest tests/py/test_sandbox_arapuca.py tests/py/test_sandbox_macos.py
+```
 
 ## macOS projects: `bin/sandbox-macos`
 

@@ -271,7 +271,7 @@ def test_happy_without_a_launcher_checks_run_directly_and_the_gate_says_so(cli, 
     commit(wt, {"README.md": "x\n"})
     r = cli.python("verify", "T-1", "app", env={"FACTORY_AGENT_LAUNCHER": ""})
     assert r.rc == 0 and "  NOT SANDBOXED: no launcher is set, so the checks run on this machine as you" in r.out
-    assert seen.read_text() == ""   # nothing put in front, nothing added to the environment
+    assert seen.read_text() == "1\n"   # marked as an agent's, as in a sandbox: `factory decide` refuses it
 
 
 def test_error_a_launcher_that_is_not_installed_says_which_and_runs_nothing(cli, sandbox, repos, tmp_path):
