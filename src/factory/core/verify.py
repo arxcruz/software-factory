@@ -25,6 +25,9 @@ from factory.errors import FactoryError
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 PRE_EXISTING = "PRE-EXISTING FAILURE"  # a check that failed and did not block
 SHOWN = 30      # lines of a check's output repeated by the gate
+SHOWN_FAILURES = 120   # and at most this many around the lines that say what failed
+LINE = 300      # a longer line is cut
+FAILURE = re.compile(r"\bFAIL(ED)?\b|\bERROR\b|\bnot ok\b|^E\s")   # how test runners name what failed
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 
 
@@ -144,7 +147,7 @@ def _in_sandbox(wrapper, wt, command):
     unset = [x for name in PROJECT_VARS for x in ("-u", name)]
     argv = [*wrapper, "env", *unset, NO_REGISTRY, AGENT_MARK, "bash", "-c", command]
     try:
-        return subprocess.run(argv, cwd=wt, capture_output=True, text=True)
+        return subprocess.run(argv, cwd=wt, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     except OSError as e:
         raise ChecksUnrunnable(f"could not start {argv[0]} to run the checks: {e}")
 
@@ -154,7 +157,7 @@ def _probe(wrapper, wt):
     without naming our files, so the gate would pass having checked nothing: refuse instead."""
     p = _in_sandbox(wrapper, wt, "test -e .git")
     if p.returncode != 0:
-        said = " ".join(ANSI.sub("", p.stdout + p.stderr).split())[-300:]
+        said = " ".join(ANSI.sub("", p.stdout).split())[-300:]
         raise ChecksUnrunnable(f"the checks launcher ({wrapper[0]}) could not run a command in the job's "
                                f"worktree (exit {p.returncode}){': ' + said if said else ''}")
 
@@ -164,14 +167,35 @@ def _run_check(wrapper, wt, command):
         return _in_sandbox(wrapper, wt, command)
     env = {k: v for k, v in os.environ.items() if k not in PROJECT_VARS}
     env.update(x.split("=") for x in (NO_REGISTRY, AGENT_MARK))
-    return subprocess.run(["bash", "-c", command], cwd=wt, env=env, capture_output=True, text=True)
+    return subprocess.run(["bash", "-c", command], cwd=wt, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True)
 
 
 def _findings(p):
     """The check's output without colours, and without the debug/info chatter that names every
-    file a linter looks at."""
-    return [ln for ln in ANSI.sub("", p.stdout + p.stderr).splitlines()
+    file a linter looks at. Both streams are read as one, in the order they were written: a runner
+    that prints a test's name on one and the reason on the other must not lose the name."""
+    return [ln for ln in ANSI.sub("", p.stdout).splitlines()
             if ln.strip() and not re.match(r"^\s*(DEBUG|INFO)\s", ln)]
+
+
+def _telling(log):
+    """The lines of a failed check that help to fix it: the ones that name what failed, each with the line
+    before and the two after it, then the end of the output. The builder sees nothing else of the run."""
+    end = max(0, len(log) - SHOWN)
+    near = sorted({j for i, ln in enumerate(log[:end]) if FAILURE.search(ln)
+                   for j in range(max(0, i - 1), min(end, i + 3))})
+    out, last = [], -1
+    for j in near[:SHOWN_FAILURES]:
+        if j != last + 1:
+            out.append("...")
+        out.append(log[j])
+        last = j
+    if len(near) > SHOWN_FAILURES:
+        out.append(f"... ({len(near) - SHOWN_FAILURES} more lines about failures)")
+    elif end and last != end - 1:
+        out.append("...")
+    return [ln if len(ln) <= LINE else ln[:LINE] + " [cut]" for ln in out + log[end:]]
 
 
 @contextmanager
@@ -265,7 +289,7 @@ def _run_checks(wt, base, say):
             say(f"  {PRE_EXISTING} (it fails on the base commit too): {command}")
         else:
             say(f"  CHECK FAIL (not known to fail without this change): {command}")
-            for ln in log[-SHOWN:]:
+            for ln in _telling(log):
                 say(f"    {ln}")
             ok = False
     return ok

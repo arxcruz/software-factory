@@ -83,3 +83,21 @@ def test_happy_in_a_sandbox_such_a_change_is_checked_and_the_owner_is_told(tmp_p
 def test_edge_a_launcher_that_cannot_be_read_is_no_sandbox(tmp_path, monkeypatch):
     steps, ran = edit_a_file_the_checks_run(tmp_path, monkeypatch, "box 'oops")
     assert ran == 0 and steps[-1].startswith("risky-edit:")
+
+
+def test_edge_many_failures_and_long_lines_are_cut_with_a_note():
+    log = [f"test {i} FAIL" for i in range(500)] + ["x" * 5000]
+    shown = verify._telling(log)
+    assert shown[0] == "test 0 FAIL" and len(shown) <= verify.SHOWN_FAILURES + verify.SHOWN + 1
+    assert any("more lines about failures" in ln for ln in shown) and max(map(len, shown)) < verify.LINE + 10
+
+
+def test_edge_a_short_log_is_shown_whole_and_once():
+    log = ["one ok", "two FAIL", "why", "== 1/2"]
+    assert verify._telling(log) == log
+
+
+def test_edge_the_builder_gets_the_start_and_the_end_of_a_long_report(tmp_path):
+    report = "CHECK FAIL\nfirst test FAIL\n" + "noise\n" * 9000 + "GATE: FAIL"
+    said = fixer.prompt_for(tmp_path, "app", "x", tmp_path / "none.md", failure=report)
+    assert "first test FAIL" in said and said.endswith("GATE: FAIL") and "[...]" in said and len(said) < 40000

@@ -167,6 +167,11 @@ def gate(job, repo, base=None):
     return passed and "GATE: PASS" in output, output
 
 
+def both_ends(text, start=12000, end=6000):
+    """A long gate report without its middle: what failed is named first, the verdict comes last."""
+    return text if len(text) <= start + end else f"{text[:start]}\n[...]\n{text[-end:]}"
+
+
 def prompt_for(job, repo, instructions, project_rules, failure="", template="fix.md", cfg=None):
     parts = [pack.prompt(template.removesuffix(".md"), cfg),
              f"Job {job.name}, repository {repo}. Your working directory is its worktree."]
@@ -176,7 +181,7 @@ def prompt_for(job, repo, instructions, project_rules, failure="", template="fix
         parts.append("## Spec\n\n" + (job / "spec.md").read_text())
     parts.append("## What to do now\n\n" + instructions)
     if failure:
-        parts.append("## The checks failed after your last edit\n\n" + failure[-4000:])
+        parts.append("## The checks failed after your last edit\n\n" + both_ends(failure))
     return "\n\n".join(parts)
 
 

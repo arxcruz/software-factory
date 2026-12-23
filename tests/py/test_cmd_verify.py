@@ -150,6 +150,23 @@ def test_error_a_failure_that_names_no_file_of_ours_still_blocks_when_the_base_p
     assert not left_behind(sandbox)
 
 
+def test_error_the_failed_test_is_named_however_much_is_printed_after_it(cli, sandbox, repos):
+    # the name goes to stdout, the reason to stderr, and later tests print a lot on both
+    script = ("#!/usr/bin/env bash\n"
+              "grep -q good value && exit 0\n"
+              "for i in $(seq 200); do echo \"early $i ok\"; done\n"
+              "echo '  the reply is posted FAIL'; echo '    wanted [1] got [0]' >&2\n"
+              "for i in $(seq 200); do echo \"later $i ok\"; echo \"noise $i\" >&2; done\n"
+              "echo '== results: 400/401 passed'; exit 1\n")
+    wt = setup(sandbox, repos, files={"value": "good\n", "suite.sh": script}, config_extra=', checks: ["bash suite.sh"]')
+    commit(wt, {"value": "bad\n"})
+    r = cli.python("verify", "T-1", "app")
+    lines = [ln.strip() for ln in r.out.splitlines()]
+    at = lines.index("the reply is posted FAIL")
+    assert r.rc == 1 and lines[at + 1] == "wanted [1] got [0]"          # with its reason, in the order written
+    assert "== results: 400/401 passed" in lines and "early 5 ok" not in lines and "later 50 ok" not in lines
+
+
 def test_edge_the_base_is_compared_with_uncommitted_edits_too(cli, sandbox, repos):
     # the builder's edits are only staged when the gate runs
     wt = setup(sandbox, repos, files={"value": "good\n"}, config_extra=', checks: ["grep -q good value"]')
