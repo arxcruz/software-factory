@@ -54,8 +54,8 @@ export function ConfirmHost() {
       ${check ? html`<label class="cm-check"><input type="checkbox" checked=${ticked} onChange=${ev => setTickedFor(ev.target.checked ? ask : null)} /><span>${check.label}</span></label>` : null}
       ${ticked ? html`<p class="cm-text cm-detail">${check.detail}</p>` : null}
       <div class="cm-buttons">
-        <button type="button" class="secondary" ref=${no} onClick=${() => done(false)}>${ask.labels.no || "Cancel"}</button>
-        <button type="button" class=${danger ? "danger" : "go"} onClick=${() => done(ticked ? "checked" : true)}>${(ticked && check.yes) || ask.labels.yes || word}</button>
+        <button type="button" data-readonly="1" class="secondary" ref=${no} onClick=${() => done(false)}>${ask.labels.no || "Cancel"}</button>
+        <button type="button" data-readonly="1" class=${danger ? "danger" : "go"} onClick=${() => done(ticked ? "checked" : true)}>${(ticked && check.yes) || ask.labels.yes || word}</button>
       </div>
     </div></div>`;
 }

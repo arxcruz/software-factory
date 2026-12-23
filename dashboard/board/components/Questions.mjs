@@ -1,5 +1,5 @@
 // The refinement questions of a job: answer them and the job resumes.
-import {html, useState, createStore, useStore} from "/ui/lib.mjs";
+import {html, useState, createStore, useStore, postJSON} from "/ui/lib.mjs";
 
 export const questionsView = createStore({job: null});
 
@@ -10,7 +10,7 @@ export function Questions() {
   const save = async () => {
     setMsg({text: "saving…", err: false});
     let r;
-    try { r = await fetch("/api/answers/" + job.ticket, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({answers})}); }
+    try { r = await postJSON("/api/answers/" + job.ticket, {answers}); }
     catch (e) { setMsg({text: "could not reach the board", err: true}); return; }
     if (!r.ok) { setMsg({text: (await r.text()).replace(/^"|"$/g, ""), err: true}); return; }
     setMsg({text: "saved — job resumed", err: false}); window.closeModal(); window.refresh();

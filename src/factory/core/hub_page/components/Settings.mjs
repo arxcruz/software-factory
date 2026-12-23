@@ -154,7 +154,7 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
       onClick=${ev => { if (ev.target === ev.currentTarget && pressed.current) onClose(); }}>
     <form id="settings" class="sized" autocomplete="off" onSubmit=${save} ref=${card} style=${style}
         onMouseUp=${ev => { if (ev.target === ev.currentTarget) { const w = ev.currentTarget.offsetWidth, h = ev.currentTarget.offsetHeight; remember({w, h}); setSize(prev => ({...prev, w, h})); } }}>
-      <div class="s-head">
+      <div class="s-head" data-readonly="1">
         <h2 id="s-title">Settings of ${name}</h2>
         <span class="s-tools">
           <button type="button" title="smaller text" aria-label="smaller text" onClick=${() => setZoom(-0.1)}>A−</button>
@@ -164,10 +164,10 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
         </span>
       </div>
       <div class="note">Only these sections are changed; everything else in config.yaml, comments included, stays as it is. A backup is kept.</div>
-      <div class="tabs" id="s-tabs" role="tablist">${TABS.map((t, i) => html`<button type="button" role="tab" class=${i === tab ? "on" : ""} onClick=${() => setTab(i)}>${t}</button>`)}</div>
+      <div class="tabs" id="s-tabs" role="tablist" data-readonly="1">${TABS.map((t, i) => html`<button type="button" role="tab" class=${i === tab ? "on" : ""} onClick=${() => setTab(i)}>${t}</button>`)}</div>
       <div id="s-fields">${panels.map((panel, i) => html`<div class="panel" role="tabpanel" hidden=${i !== tab}>
         ${helps[i] ? html`<div class="note">${helps[i]}</div>` : null}<div class="gbody">${panel}</div></div>`)}</div>
       <div class="err" id="s-err">${err}</div>
-      <p><button type="submit" class="primary">save</button> <button type="button" class="secondary" id="s-cancel" onClick=${() => onClose()}>cancel</button></p>
+      <p><button type="submit" class="primary">save</button> <button type="button" data-readonly="1" class="secondary" id="s-cancel" onClick=${() => onClose()}>cancel</button></p>
     </form></div>`;
 }

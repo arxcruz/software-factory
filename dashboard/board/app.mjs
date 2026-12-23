@@ -1,6 +1,7 @@
 // The board's actions and its poll: what the buttons do, and the loop that keeps the page current.
 // (It was legacy.js, a classic script of globals; the views it drew are components now.)
 // toasts and the notifications live in the components (main.mjs)
+import {postJSON} from "/ui/lib.mjs";
 import {flash, showError, notify, askNotifications} from "/ui/components/Toasts.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {headline} from "/board/cards.mjs";
@@ -97,10 +98,7 @@ async function decide(id, verdict, note) {
   // the card goes at once, so it cannot be clicked twice
   DECISIONS = DECISIONS.map(x => x.id === id ? {...x, status: verdict} : x);
   if (OUTPUT_OPEN) viewOutput(OUTPUT_OPEN, true);
-  const r = await fetch("/api/decide/" + id, {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(body)
-  });
+  const r = await postJSON("/api/decide/" + id, body);
   if (r.ok) { flash(verdict === "approved" ? "approved: the runner picks it up now" : "declined"); refresh(); setTimeout(refresh, 1500); }  // the runner needs a moment
   if (!r.ok) {
     showError((await r.text()).replace(/^"|"$/g, "") || "decision failed");
@@ -152,22 +150,19 @@ async function viewActivity(ticket) {
 async function startTodo(ticket) {
   if (!await confirmModal(`Start ${ticket}? It fetches the task, updates the tracker per your policy and writes a spec.`)) return;
   askNotifications();
-  const r = await fetch("/api/jira-start/" + ticket, {method: "POST"});
+  const r = await postJSON("/api/jira-start/" + ticket);
   if (!r.ok) showError((await r.text()) || "could not start");
   setTimeout(refresh, 1000);
 }
 async function researchTask(ticket) {
   if (!await confirmModal(`Research ${ticket}? An agent investigates and writes notes the spec will use.`)) return;
   askNotifications();
-  const r = await fetch("/api/research/" + ticket, {method: "POST"});
+  const r = await postJSON("/api/research/" + ticket);
   if (r.ok) setTimeout(refresh, 1000); else showError((await r.text()) || "could not start");
 }
 
 async function setProfile(ticket, profile) {
-  const r = await fetch("/api/profile/" + ticket, {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({profile})
-  });
+  const r = await postJSON("/api/profile/" + ticket, {profile});
   if (!r.ok) showError((await r.text()) || "could not switch");
   viewOutput(ticket, true);
 }
@@ -175,15 +170,13 @@ async function setProfile(ticket, profile) {
 async function startWork(ticket) {
   if (!await confirmModal(`Start headless work on ${ticket}? It continues from the current phase.`)) return;
   askNotifications();
-  const r = await fetch("/api/start/" + ticket, {method: "POST"});
+  const r = await postJSON("/api/start/" + ticket);
   if (r.ok) setTimeout(refresh, 1000); else showError((await r.text()) || "could not start");
 }
 
 async function follow(ticket, repo, wanted) {
   if (!wanted && !await confirmModal(`Stop following ${repo}? The factory ignores its CI and comments. The merge request itself is not touched.`)) return;
-  const r = await fetch("/api/follow/" + ticket, {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({repo, follow: wanted})});
+  const r = await postJSON("/api/follow/" + ticket, {repo, follow: wanted});
   if (!r.ok) { showError((await r.text()) || "could not change"); return; }
   refresh();
 }
@@ -194,10 +187,7 @@ async function requestRca(ticket, job) {
                "It downloads the build's logs (Zuul: can be ~1 GB, kerberos needed)."))
     return;
   askNotifications();
-  const r = await fetch("/api/rca/" + ticket, {
-    method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({job})
-  });
+  const r = await postJSON("/api/rca/" + ticket, {job});
   if (r.ok) { notify(`${ticket}: RCA started for ${job}`); setTimeout(refresh, 1000); }
   else showError((await r.text()) || "rca request failed");
 }
@@ -231,21 +221,21 @@ async function viewBuildRca(id) {
 
 async function cleanRca(ticket) {
   if (!await confirmModal(`Delete all downloaded RCA logs for ${ticket}?`)) return;
-  const r = await fetch("/api/rca-clean/" + ticket, {method: "POST"});
+  const r = await postJSON("/api/rca-clean/" + ticket);
   if (r.ok) refresh(); else showError((await r.text()) || "delete failed");
 }
 
 // check buttons — check one job, or every job (the click is the confirmation).
 async function requestCheck(ticket) {
   askNotifications();
-  const r = await fetch("/api/check/" + ticket, {method: "POST"});
+  const r = await postJSON("/api/check/" + ticket);
   if (r.ok) { notify(`${ticket}: check started`); setTimeout(refresh, 1000); }
   else showError((await r.text()) || "check request failed");
 }
 async function requestCheckAll() {
   if (Object.keys(JOBS_BY_TICKET).length === 0) { showError("no job tickets to check"); return; }
   askNotifications();
-  const r = await fetch("/api/check-all", {method: "POST"});
+  const r = await postJSON("/api/check-all");
   if (r.ok) { notify(`checks started: ${(await r.json()).checked.join(", ")}`); setTimeout(refresh, 1000); }
   else showError((await r.text()) || "check-all request failed");
 }

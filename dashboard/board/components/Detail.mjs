@@ -24,15 +24,15 @@ export function Detail({job: j, decisions = []}) {
     ${dropped.map(r => { const url = r.mr?.web_url || r.mr?.url; return html`<div class="dline" style="color:var(--muted)">not followed: ${r.name}${" "}
       ${url ? html`${link(url, "MR")} ` : null}<button class="rca-btn" onClick=${stop(() => window.follow(j.ticket, r.name, true))}>follow again</button></div>`; })}
     ${j.rca?.length ? html`<div class="dline" style="margin-top:6px"><b>rca</b> ${j.rca.map(r => r.build_id + (r.has_report ? " ✓" : " (logs only)")).join(", ")}</div>
-      ${rcaReports.length ? html`<button onClick=${stop(() => window.viewRca(j.ticket))}>view RCA report</button> ` : null}
+      ${rcaReports.length ? html`<button data-readonly="1" onClick=${stop(() => window.viewRca(j.ticket))}>view RCA report</button> ` : null}
       <button onClick=${stop(() => window.cleanRca(j.ticket))}>delete logs</button>` : null}
-    ${j.has_spec ? html`<button onClick=${stop(() => window.viewSpec(j.ticket))}>view spec</button> ` : null}
+    ${j.has_spec ? html`<button data-readonly="1" onClick=${stop(() => window.viewSpec(j.ticket))}>view spec</button> ` : null}
     ${last?.note ? html`<div class="dline" style="color:var(--muted)">${headline(last.note, 200)}</div>` : null}
     ${ev ? html`<div class="dline" style="margin-top:6px"><b>activity</b></div><div class="ev"><span class="ts">${ev.ts || ""}</span> ${headline(ev.text, 200)}</div>
-      <button onClick=${stop(() => window.viewActivity(j.ticket))}>see activity</button>` : null}
-    ${dec.length ? html`<div class="dline" style="margin-top:6px"><button onClick=${stop(() => window.viewDecisions(j.ticket))}>see decisions (${dec.length})</button>
+      <button data-readonly="1" onClick=${stop(() => window.viewActivity(j.ticket))}>see activity</button>` : null}
+    ${dec.length ? html`<div class="dline" style="margin-top:6px"><button data-readonly="1" onClick=${stop(() => window.viewDecisions(j.ticket))}>see decisions (${dec.length})</button>
       ${pend ? html` <span class="pill warn">${pend} waiting for you</span>` : null}</div>` : null}
     ${j.findings || j.reviews?.length ? html`<div class="dline" style="color:var(--muted)">${j.findings ? "findings.md " : ""}${j.reviews?.join(" ") || ""}</div>` : null}
-    ${s.phase === "needs-refinement" && j.questions?.length ? html`<button onClick=${stop(() => window.openModal(j))}>Answer ${j.questions.length} refinement questions</button>` : null}
+    ${s.phase === "needs-refinement" && j.questions?.length ? html`<button data-readonly="1" onClick=${stop(() => window.openModal(j))}>Answer ${j.questions.length} refinement questions</button>` : null}
   </${"div"}>`;
 }

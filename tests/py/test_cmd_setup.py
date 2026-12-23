@@ -39,7 +39,7 @@ def test_happy_links_the_skill_and_adds_the_approval_rules(cli, sandbox, engine)
     link = claude(sandbox) / "skills" / "factory"
     assert link.is_symlink() and os.readlink(link) == str(engine / ".claude" / "skills" / "factory")
     deny = json.loads((claude(sandbox) / "settings.json").read_text())["permissions"]["deny"]
-    assert deny == ["Bash(*dash.sh decide*)", "Bash(*factory decide*)"]
+    assert deny == ["Bash(*dash.sh decide*)", "Bash(*factory decide*)", "Bash(*factory key*)"]
 
 
 def test_happy_it_can_be_run_again_and_keeps_other_settings(cli, sandbox, engine):
@@ -50,7 +50,8 @@ def test_happy_it_can_be_run_again_and_keeps_other_settings(cli, sandbox, engine
     cli.python("setup")
     st = json.loads((claude(sandbox) / "settings.json").read_text())
     assert st["model"] == "x" and st["permissions"]["allow"] == ["Bash(ls)"]
-    assert st["permissions"]["deny"] == ["Bash(rm *)", "Bash(*dash.sh decide*)", "Bash(*factory decide*)"]
+    assert st["permissions"]["deny"] == ["Bash(rm *)", "Bash(*dash.sh decide*)", "Bash(*factory decide*)",
+                                      "Bash(*factory key*)"]
 
 
 def test_happy_older_sub_agent_links_are_removed(cli, sandbox, engine):
@@ -113,4 +114,4 @@ def test_parity_with_the_script(cli, sandbox, engine):
     b = cli.python("setup")
     # the last line names the next step, which is a command now
     assert a.returncode == b.rc == 0 and a.stdout.splitlines()[:-1] == b.out.splitlines()[:-1]
-    assert json.loads((claude(sandbox) / "settings.json").read_text())["permissions"]["deny"][-1] == "Bash(*factory decide*)"
+    assert json.loads((claude(sandbox) / "settings.json").read_text())["permissions"]["deny"][-1] == "Bash(*factory key*)"

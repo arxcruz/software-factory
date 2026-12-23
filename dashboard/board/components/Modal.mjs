@@ -66,7 +66,7 @@ export function Modal({onClose}) {
       onClick=${e => { if (e.target === e.currentTarget && pressed.current) onClose(); }}>
     <div class="modal-card" role="dialog" aria-modal="true" ref=${card} style=${style}
         onMouseUp=${e => { if (e.target === e.currentTarget) remember({w: e.currentTarget.offsetWidth, h: e.currentTarget.offsetHeight}); }}>
-      <div class="modal-head">
+      <div class="modal-head" data-readonly="1">
         <span class="t" id="modal-title"><${Title} ticket=${m.ticket} suffix=${m.suffix} url=${m.url} /></span>
         <span class="modal-tools">
           <button title="smaller text" aria-label="smaller text" onClick=${() => setZoom(-0.1)}>A−</button>

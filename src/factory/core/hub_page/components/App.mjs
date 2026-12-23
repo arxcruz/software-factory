@@ -1,5 +1,6 @@
 import {html, useEffect, useState, api} from "/ui/lib.mjs";
 import {ConfirmHost} from "/ui/components/Confirm.mjs";
+import {Lock} from "/ui/components/Lock.mjs";
 import {Toasts, flash} from "/ui/components/Toasts.mjs";
 import {ProjectCard} from "/hub/components/ProjectCard.mjs";
 import {NewProject} from "/hub/components/NewProject.mjs";
@@ -28,7 +29,8 @@ export function App() {
     } catch (e) { setNotice(e.message); }
     load();
   };
-  return html`<header><h1>software-factory</h1><button class="primary" id="new" onClick=${() => setFormOpen(true)}>new project</button></header>
+  return html`<${Lock} />
+    <header><h1>software-factory</h1><button class="primary" id="new" onClick=${() => setFormOpen(true)}>new project</button></header>
     <main>
       ${formOpen ? html`<${NewProject} agents=${agents} onCancel=${() => setFormOpen(false)} onCreated=${() => { setFormOpen(false); load(); }} />` : null}
       ${settingsFor ? html`<${Settings} name=${settingsFor} agents=${agents} setAgents=${setAgents}

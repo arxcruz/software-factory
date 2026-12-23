@@ -34,9 +34,9 @@ export function ProjectCard({project: p, act, openSettings, openUrl = url => win
     <div class="who"><div class="name">${p.name}</div><div class="dir">${p.dir}</div></div>
     <span class=${"chip " + state}>${stateLabel(p)}</span>
     ${p.waiting ? html`<span class="chip busy" title="decide on this project's board">${p.waiting + (p.waiting === 1 ? " approval waiting" : " approvals waiting")}</span>` : null}
-    ${p.board === "running" ? html`<button onClick=${() => openUrl(p.url)}>open</button><button onClick=${() => act(p.name, "stop")}>stop</button>`
+    ${p.board === "running" ? html`<button data-readonly="1" onClick=${() => openUrl(p.url)}>open</button><button onClick=${() => act(p.name, "stop")}>stop</button>`
       : !p.problem ? html`<button class="primary" disabled=${p.board === "busy"} onClick=${() => act(p.name, "start")}>start board</button>` : null}
-    ${!p.problem ? html`<button onClick=${() => openSettings(p.name)}>settings</button>` : null}
+    ${!p.problem ? html`<button data-readonly="1" onClick=${() => openSettings(p.name)}>settings</button>` : null}
     ${p.board !== "running" ? html`<button title=${p.can_delete ? "unregister; you can also delete the directory" : "unregister; the directory is kept"} disabled=${looking} onClick=${remove}>${looking ? "checking…" : "remove"}</button>` : null}
   </div>`;
 }

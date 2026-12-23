@@ -52,7 +52,9 @@ setting goes into `build_config`, its test in `tests/py/test_project_config.py`,
 - Keep behavior changes separate from refactors.
 - The approval guard is a security control: `factory decide` must stay refused for agents
   (`FACTORY_AGENT=1`, plus the deny rule in `.claude/settings.json`). Changes there need tests
-  for both layers.
+  for both layers. So is the key: every `POST` of a board and of the hub needs `X-Factory-Key`,
+  checked once at the top of `do_POST`, and `factory key` is refused for agents too (with its own
+  deny rule). Tests use `FACTORY_KEY_FILE` on a temp file (the `web_key` fixture), never the real key.
 - Use made-up names in tests and examples (`example.com`, `alice`, `PROJ-1`). Never commit
   real hosts, tickets, tokens or logs.
 

@@ -60,6 +60,17 @@ export FACTORY_AGENT_ENV="$SBX/no-agent.env"
 # for the real factory, not for this temporary one, so it is dropped.
 unset FACTORY_AGENT
 export FACTORY_ENGINE_CONFIG="$SBX/no-engine-config.yaml"
+# Every POST to a board or the hub needs the owner's secret key. The suite has a key of its own, in its own
+# file (never the real one); the boards it starts make it on first use and read it from the environment.
+export FACTORY_KEY_FILE="$SBX/web.key"
+# The one curl wrapper: a POST carries the key as X-Factory-Key, anything else goes out as it is (a GET never
+# carries the key). The tests of a missing or a wrong key call `command curl` on purpose.
+curl() {
+  local a post=0
+  for a in "$@"; do [[ "$a" == POST || "$a" == -d ]] && post=1; done
+  if (( post )) && [[ -s "$FACTORY_KEY_FILE" ]]; then command curl -H "X-Factory-Key: $(< "$FACTORY_KEY_FILE")" "$@"
+  else command curl "$@"; fi
+}
 # Never read the developer's real config.yaml: the suite has its own.
 export FACTORY_CONFIG="$SBX/config.yaml"
 cat > "$FACTORY_CONFIG" <<'EOF'
@@ -1432,8 +1443,13 @@ t "review fixes: the board answers only its own page (Host and Origin), so anoth
   b2=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Origin: null" -d '{}' "$U")
   b3=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Host: evil.example" -d '{}' "$U")
   b4=$(curl -s -o /dev/null -w '%{http_code}' -H "Host: evil.example:$PORTH2" "http://127.0.0.1:$PORTH2/api/jobs")
+  # no key and a wrong key (plain curl, on purpose): refused before the route runs, even for a POST that would 404
+  nk=$(command curl -s -o "$SBX/nk.out" -w '%{http_code}' -X POST -d '{}' "$U")
+  wk=$(command curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Factory-Key: not-the-key" -d '{}' "$U")
+  nkgood=$(command curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Factory-Key: $(< "$FACTORY_KEY_FILE")" -d '{}' "$U")
   { kill $SRVH2 && wait $SRVH2; } 2>/dev/null
-  assert_eq "404 404 200" "$ok1 $ok2 $ok3" "own page and tools" && assert_eq "403 403 403 403" "$b1 $b2 $b3 $b4" "foreign" && ok || :
+  assert_eq "404 404 200" "$ok1 $ok2 $ok3" "own page and tools" && assert_eq "403 403 403 403" "$b1 $b2 $b3 $b4" "foreign" \
+    && assert_eq "403 403 404" "$nk $wk $nkgood" "key" && grep -q '"error": "locked' "$SBX/nk.out" && ok || fail "key: $nk $wk $nkgood $(cat "$SBX/nk.out")"
 t "push comment (#38): off by default, its own policy, independent of tracker_comment"
   rm -rf "$SBX/jobs-pc"; mkdir -p "$SBX/jobs-pc/PC-1"; echo '{"phase":"review","repos":[]}' > "$SBX/jobs-pc/PC-1/state.json"
   got=$(JOBS_DIR="$SBX/jobs-pc" "$PY" - "$LIB" <<'PYX'
@@ -1851,6 +1867,7 @@ const run = new Function("calls", `
   const confirmModal = async () => true, alert = () => {};
   const askNotifications = () => {}, notify = () => {}, refresh = () => {}, setTimeout = () => {};
   const fetch = async (u) => { calls.push(u); return {ok: true, json: async () => ({checked: []})}; };
+  const postJSON = (u, b) => fetch(u, {method: "POST"});   // the page's helper (it adds the key); the calls are what is checked
   ${body}
   return requestCheck("T-1").then(requestCheckAll);`);
 run(calls).then(() => console.log(calls.join(" ")));

@@ -148,6 +148,7 @@ def sandbox(tmp_path):
         FACTORY_AGENT_ENV=str(tmp_path / "no-agent.env"),  # never start a real agent
         FACTORY_CONFIG=str(tmp_path / "config.yaml"),
         FACTORY_STUBS=str(stubs),
+        FACTORY_KEY_FILE=str(tmp_path / "web.key"),   # the same file the `web_key` fixture uses: never the owner's
         HOME=str(tmp_path / "home"),
         PATH=f"{bindir}{os.pathsep}{env['PATH']}",
         PYTHONPATH=str(SRC),
@@ -333,6 +334,45 @@ def no_real_clones(monkeypatch, request):
         return
     from factory.core import projects
     monkeypatch.setattr(projects, "clone_repos", lambda folder, say, repos=None: [])
+
+
+class WebKey:
+    """The secret key the board and the hub ask for on every POST, in a temp file."""
+    HEADER = "X-Factory-Key"
+
+    def __init__(self, path):
+        self.path = path
+
+    @property
+    def key(self):
+        from factory.core import webkey
+        return webkey.load_or_create()
+
+    def headers(self, extra=None):
+        """The headers of a POST that carries the key."""
+        return {self.HEADER: self.key, **(extra or {})}
+
+    def post(self, url, body=b"{}", headers=None, keyed=True):
+        """(status, text) of a POST. `keyed=False` sends no key; `headers` may override it."""
+        import urllib.error
+        import urllib.request
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        request = urllib.request.Request(url, data=data, method="POST")
+        for name, value in {**(self.headers() if keyed else {}), **(headers or {})}.items():
+            request.add_header(name, value)
+        try:
+            with urllib.request.urlopen(request, timeout=10) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+
+@pytest.fixture(autouse=True)
+def web_key(monkeypatch, tmp_path):
+    """FACTORY_KEY_FILE points at a temp file, so no test ever touches the owner's real key."""
+    path = tmp_path / "web.key"
+    monkeypatch.setenv("FACTORY_KEY_FILE", str(path))
+    return WebKey(path)
 
 
 @pytest.fixture(autouse=True)

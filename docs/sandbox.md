@@ -93,7 +93,8 @@ builder to try again.
 **Without a launcher** (the default) the agent starts directly, as before, and **the checks run on
 this machine as you**, with your logins, keys and home directory: tests a builder wrote run like
 anything you run. They too get `FACTORY_AGENT=1`, so `factory decide` refuses them, but code can unset
-a variable: only a sandbox limits what a check can reach. The gate's output says so (`NOT SANDBOXED: ...`, also in `factory verify`), and
+a variable, and it can read the key file that unlocks the board: only a sandbox limits what a check
+can reach, and `agent.sandbox_checks: required` (below) is the answer when that matters. The gate's output says so (`NOT SANDBOXED: ...`, also in `factory verify`), and
 the board's progress line reads `running checks (attempt 1/3) (not sandboxed: on this machine as
 you)`. To refuse that instead, set
 
@@ -166,12 +167,29 @@ no release yet (0.2.9 is older): until the next one, build Arapuca from its main
 Tried on a Swift app (225 tests) and on the factory's own suites (pytest, `tests/run.sh`, the
 JavaScript tests).
 
-**The listener flag also opens the way out to this machine.** With `--allow-network-listeners` on
-macOS a check has no internet, but it can connect to every local port, the factory's board included,
-and the board takes an approval from any program on this machine. So a check could press *Approve*.
-A check that runs with no launcher can do the same, and can read your logins and files too, so the
-sandbox with this flag is still the better of the two. Until the board asks for a key, leave the flag
-out where the tests start no server, and leave neither kind of project running unattended.
+**The listener flag also opens the way out to this machine.** With `--allow-network-listeners` a check
+has no internet, but it can connect to local ports, the factory's board included. A sandboxed check
+still cannot approve anything: every `POST` to a board or to the hub needs the secret key (header
+`X-Factory-Key`), and the key lives in `~/.config/software-factory/web.key`, a place the launchers do not
+let a check read. `factory key` prints it (the owner pastes it once into each page, see
+[board.md](board.md)); an agent is refused it, and setup adds a deny rule for it to each Claude
+workspace (`Bash(*factory key*)`, a guard against printing it by accident, not the real protection).
+The sandbox test (`tests/py/test_webkey.py`, needs Arapuca) runs a check that tries to read the key
+and to `POST /api/decide/1`: it gets 403 and the request stays pending.
+
+**What is still open:**
+
+- **A check can still read.** A `GET` of the board's state is not protected, only what changes
+  something is.
+- **A check that runs without a sandbox** runs as you and can read the key file. The answer is
+  `agent.sandbox_checks: required` (above): the job stops instead of running the checks unsandboxed.
+- **Local ports.** Nothing limits which local ports a sandboxed check can reach.
+- **The key sits in `localStorage` of each page, per port.** You paste it once for the hub and once for
+  each board. If a program takes the board's port (say, while the board restarts) the key can reach it
+  in two ways: you load that program's page, which can read the `localStorage` of that address, **or**
+  your page is still open and a click on it sends the key, in the `POST` header, to the new program.
+  Loading its page is therefore not the only case. If this may have happened, run
+  `factory key --rotate`: the old key stops working and every page asks for the new one.
 
 ### A Python project: the factory on itself
 
@@ -190,7 +208,8 @@ repos:
 
 - `-v ...:ro` lets the checks read the virtualenv, which the worktree only links to; they cannot
   change it. Use the full path in both places.
-- the listener flag is there because the suites start test boards (read the warning above).
+- the listener flag is there because the suites start test boards (see above: they use a key of
+  their own, in a temporary file).
 - `required` makes the job stop, instead of running the checks as you, if the launcher goes missing.
 
 Nine tests are skipped inside, those of the sandboxes themselves (`test_sandbox_arapuca.py`, 4, and

@@ -14,3 +14,13 @@ def local_request(headers, post):
         return False
     origin = headers.get("Origin")
     return not post or origin is None or origin.lower() == f"http://{host}"
+
+
+KEY_HEADER = "X-Factory-Key"
+LOCKED = "locked: send the key in the X-Factory-Key header (run `factory key` in a terminal)"
+
+
+def authorized(headers):
+    """Whether a POST carries the owner's secret key. Only the header counts: not a cookie, a query or a body."""
+    from factory.core import webkey
+    return webkey.check(headers.get(KEY_HEADER))

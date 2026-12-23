@@ -1,5 +1,5 @@
 // The columns. What they show comes from `boardState`, which app.mjs fills after each poll.
-import {html, useState, useEffect, createStore, useStore} from "/ui/lib.mjs";
+import {html, useState, useEffect, createStore, useStore, postJSON} from "/ui/lib.mjs";
 import {showError} from "/ui/components/Toasts.mjs";
 import {byColumn, DROP_PHASE} from "/board/cards.mjs";
 import {Card, TodoCard} from "/board/components/Card.mjs";
@@ -25,18 +25,18 @@ export const BACKLOG_COLUMN = ["backlog", "Backlog", []];
 export async function drop(ticket, column, {todoTickets, jobs, backlogTickets = new Set(), refresh = () => window.refresh()}) {
   if (backlogTickets.has(ticket) && !jobs[ticket] && !todoTickets.has(ticket)) {
     if (column !== "todo") return;
-    const r = await fetch("/api/claim/" + ticket, {method: "POST"});
+    const r = await postJSON("/api/claim/" + ticket);
     if (r.ok) refresh(); else showError(await said(r, "could not take it"));
     return;
   }
   if (todoTickets.has(ticket) && !jobs[ticket]) {          // a ticket that gained a job meanwhile is a regular card
-    const r = await fetch("/api/jira-start/" + ticket, {method: "POST"});
+    const r = await postJSON("/api/jira-start/" + ticket);
     if (r.ok) refresh(); else showError(await said(r, "start failed"));
     return;
   }
   const phase = DROP_PHASE[column];
   if (!phase) return;
-  const r = await fetch("/api/phase/" + ticket, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({phase})});
+  const r = await postJSON("/api/phase/" + ticket, {phase});
   if (r.ok) refresh(); else showError(await said(r, "phase change failed"));
 }
 

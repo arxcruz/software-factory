@@ -18,7 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from factory import agents
-from factory.core import agent_profiles, localonly, page, relabel, repo_edit, paths, project_config, project_removal, projects, serve
+from factory.core import agent_profiles, localonly, page, relabel, repo_edit, paths, project_config, project_removal, projects, serve, webkey
 from factory.errors import FactoryError
 
 DEFAULT_PORT = 8760
@@ -361,6 +361,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not localonly.local_request(self.headers, True):
             return self._json(403, {"error": "this hub only answers requests from this machine"})
+        # one check for every POST route, before anything is read, written or started
+        if not localonly.authorized(self.headers):
+            return self._json(403, {"error": localonly.LOCKED})
         if "application/json" not in (self.headers.get("Content-Type") or ""):
             return self._json(415, {"error": "send JSON"})
         path = urlparse(self.path).path
@@ -371,6 +374,8 @@ class Handler(BaseHTTPRequestHandler):
             form = json.loads(self.rfile.read(length) or b"{}")
         except ValueError:
             return self._json(400, {"error": "not valid JSON"})
+        if path == "/api/unlock":
+            return self._json(200, {"ok": True})   # the page tests a pasted key with this; it sets nothing
         try:
             if path == "/api/projects":
                 folder = create_project(form)
@@ -403,6 +408,7 @@ def make_server(port=None):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    webkey.load_or_create()               # the key every POST needs; `factory key` prints it
     server = make_server()
     url = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"software-factory hub: {url} (Ctrl-C to stop)")

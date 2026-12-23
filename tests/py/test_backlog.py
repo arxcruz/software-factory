@@ -283,16 +283,11 @@ def test_happy_the_refresh_reads_the_backlog_after_the_waiting_tasks_and_leaves_
 
 def post(board, path):
     import threading
-    import urllib.error
-    import urllib.request
+    from conftest import WebKey
     srv = board.ThreadingHTTPServer(("127.0.0.1", 0), board.Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        try:
-            r = urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{srv.server_address[1]}{path}", data=b"{}", method="POST"))
-            return r.status, r.read().decode()
-        except urllib.error.HTTPError as e:
-            return e.code, e.read().decode()
+        return WebKey(None).post(f"http://127.0.0.1:{srv.server_address[1]}{path}")
     finally:
         srv.shutdown()
 

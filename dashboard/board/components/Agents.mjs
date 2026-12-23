@@ -1,5 +1,5 @@
 // Agents: the engine's own and the ones a pack adds, with a way to run one on a job. Not on the cards.
-import {html, useState, createStore, useStore} from "/ui/lib.mjs";
+import {html, useState, createStore, useStore, postJSON} from "/ui/lib.mjs";
 import {flash, showError} from "/ui/components/Toasts.mjs";
 
 export const agentsView = createStore({d: null});
@@ -21,7 +21,7 @@ export function Agents() {
   if (!d) return null;
   const run = async name => {
     const ticket = chosen[name] || d.tickets[0];
-    const r = await fetch(`/api/agents/${name}/run`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({ticket})});
+    const r = await postJSON(`/api/agents/${name}/run`, {ticket});
     if (!r.ok) flash((await r.text()) || "could not start", true); else flash(`${name} started on ${ticket}`);
     setTimeout(() => window.viewAgents(true), 1500);
   };
