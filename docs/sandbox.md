@@ -105,6 +105,10 @@ agent:
 and a job whose repository has checks stops with `refusing to run the repository's checks` until a
 launcher is set. It is off by default so that existing projects keep working.
 
+Without a sandbox a change to a file the checks always execute (`conftest.py`, `setup.py`,
+`pyproject.toml`, `Makefile` and the like) also stops the job before the checks run: read it by hand
+first. In a sandbox the checks run it, and the job's activity names the file.
+
 What the launcher program must do is yours to decide (mounts, network, which environment it
 passes). Checks often run `git` (linters, pre-commit), so mount the project at the same path inside
 (see above). `bin/setup.sh --configure` and `--import` keep the `agent:` section when they rewrite

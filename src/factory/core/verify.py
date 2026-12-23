@@ -42,6 +42,14 @@ def _names_ours(changed):
     return lambda ln: any(f in ln for f in changed) or bool(at and at.search(ln))
 
 
+def sandboxed():
+    """True when the checks run through a launcher. One that cannot be read is no sandbox."""
+    try:
+        return bool(launcher.checks_command())
+    except FactoryError:
+        return False
+
+
 def unsandboxed_note(repo):
     """' (not sandboxed: on this machine as you)' when `repo` has checks and they would run
     without a launcher, for the board's progress line; '' otherwise (a bad launcher is reported

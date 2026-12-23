@@ -47,3 +47,39 @@ def test_edge_the_builders_progress_names_the_failed_check(tmp_path, monkeypatch
     steps = []
     assert fixer.edit({}, tmp_path, "app", wt, "x", lambda p, w: "done", steps.append) == "done"
     assert steps[-1] == FAILED.strip()
+
+
+def edit_a_file_the_checks_run(tmp_path, monkeypatch, launcher):
+    """The builder edits conftest.py, with this checks launcher. (the steps shown, how often the checks ran)"""
+    wt = tmp_path / "wt"
+    wt.mkdir()
+    (wt / ".git").write_text("gitdir: elsewhere\n")
+    monkeypatch.setattr(fixer, "git", lambda path, *a, **k: "tests/conftest.py\na.txt" if "--name-only" in a else "")
+    monkeypatch.setattr(fixer, "prompt_for", lambda *a, **k: "")
+    monkeypatch.setattr(verify, "unsandboxed_note", lambda repo: "")
+    monkeypatch.setenv("FACTORY_CHECKS_LAUNCHER", launcher)
+    monkeypatch.delenv("FACTORY_AGENT_LAUNCHER", raising=False)
+    ran, steps = [], []
+    monkeypatch.setattr(fixer, "gate", lambda *a: ran.append(1) or (True, ""))
+    try:
+        fixer.edit({}, tmp_path, "app", wt, "x", lambda p, w: "done", steps.append)
+    except fixer.FixError as e:
+        steps.append(f"{e.signal}: {e}")
+    return steps, len(ran)
+
+
+def test_error_without_a_sandbox_a_change_to_a_file_the_checks_execute_stops_before_they_run(tmp_path, monkeypatch):
+    steps, ran = edit_a_file_the_checks_run(tmp_path, monkeypatch, "")
+    assert ran == 0 and steps[-1].startswith("risky-edit: the change edits tests/conftest.py, which the checks execute")
+    assert "sandbox" in steps[-1]       # the other way out is named
+
+
+def test_happy_in_a_sandbox_such_a_change_is_checked_and_the_owner_is_told(tmp_path, monkeypatch):
+    steps, ran = edit_a_file_the_checks_run(tmp_path, monkeypatch, "box run --")
+    assert ran == 1
+    assert "the change edits tests/conftest.py, which the checks execute: they run it in the sandbox" in steps
+
+
+def test_edge_a_launcher_that_cannot_be_read_is_no_sandbox(tmp_path, monkeypatch):
+    steps, ran = edit_a_file_the_checks_run(tmp_path, monkeypatch, "box 'oops")
+    assert ran == 0 and steps[-1].startswith("risky-edit:")

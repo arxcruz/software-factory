@@ -17,8 +17,8 @@ from factory.core import paths, verify
 from factory.errors import FactoryError
 
 ENGINE = Path(__file__).resolve().parents[2]
-# Files that run code when the repo's checks run. A change here is left for
-# a person to read before anything executes it.
+# Files that run code when the repo's checks run. Without a sandbox for the checks a change here is
+# left for a person to read before anything executes it.
 EXECUTED_BY_CHECKS = ("tox.ini", "setup.py", "setup.cfg", "pyproject.toml", "noxfile.py",
                       "conftest.py", "Makefile", ".pre-commit-config.yaml")
 ATTEMPTS = 3
@@ -208,9 +208,12 @@ def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda st
             if not changed:
                 raise FixError("the builder changed nothing. It said:\n\n" + FACTORY_BLOCK.sub("", summary).strip()[:3000], "no-edit")
             risky = [f for f in changed if Path(f).name in EXECUTED_BY_CHECKS]
-            if risky:
+            if risky and not verify.sandboxed():
                 raise FixError(f"the change edits {', '.join(risky)}, which the checks execute; "
-                               "review it by hand", "risky-edit")
+                               "review it by hand, or run this project's checks in a sandbox "
+                               "(docs/sandbox.md)", "risky-edit")
+            if risky:
+                progress(f"the change edits {', '.join(risky)}, which the checks execute: they run it in the sandbox")
             progress(f"running checks (attempt {attempt}/{ATTEMPTS}){verify.unsandboxed_note(repo)}")
             passed, output = gate(job, repo, gate_base)
             if passed:
