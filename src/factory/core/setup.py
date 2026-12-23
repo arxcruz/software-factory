@@ -16,7 +16,7 @@ from pathlib import Path
 from factory.core import paths, proc
 from factory.errors import FactoryError
 
-DENY_RULES = ("Bash(*dash.sh decide*)", "Bash(*factory decide*)")
+DENY_RULES = ("Bash(*dash.sh decide*)", "Bash(*factory decide*)", "Bash(*factory key*)")
 OLD_AGENT_LINKS = ("factory-builder", "factory-intake", "factory-reviewer")
 
 

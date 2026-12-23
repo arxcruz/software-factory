@@ -1,6 +1,6 @@
 // Root-cause analyses: a job's report, the window for a build that has no ticket (paste a link, watch the
 // run, read earlier ones) and one such build's report.
-import {html, useState, useEffect, createStore, useStore} from "/ui/lib.mjs";
+import {html, useState, useEffect, createStore, useStore, postJSON} from "/ui/lib.mjs";
 import {flash, askNotifications} from "/ui/components/Toasts.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Html} from "/board/components/Html.mjs";
@@ -38,14 +38,14 @@ function Builds() {
     const link = url.trim();
     if (!link) return;
     askNotifications();
-    const r = await fetch("/api/build-rca", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({url: link})});
+    const r = await postJSON("/api/build-rca", {url: link});
     if (!r.ok) { flash(await said(r, "rca request failed"), true); return; }
     flash("RCA started"); setUrl("");
     window.viewBuildRcas();
   };
   const clean = async (id, bytes) => {
     if (!await confirmModal(`Delete the RCA of ${id}?\nThe report and its downloaded logs (${(bytes / 1048576).toFixed(0)} MB) are both removed.`)) return;
-    const r = await fetch("/api/build-rca-clean", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({id})});
+    const r = await postJSON("/api/build-rca-clean", {id});
     if (!r.ok) { flash(await said(r, "delete failed"), true); return; }
     flash("RCA deleted");
     window.viewBuildRcas();

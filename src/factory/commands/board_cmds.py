@@ -3,7 +3,7 @@ approval requests and the owner's decisions."""
 import json
 import os
 
-from factory.core import decisions
+from factory.core import decisions, webkey
 from factory.errors import FactoryError
 from factory.registry import add_object, command
 
@@ -55,6 +55,18 @@ def decide(args):
     if os.environ.get("FACTORY_AGENT"):
         raise FactoryError("decide is the owner's action: an agent cannot approve or decline a request")
     decisions.decide(args.id, args.verdict, args.note)
+
+
+def _key_args(parser):
+    parser.add_argument("--rotate", action="store_true", help="make a new key; every browser must be unlocked again")
+
+
+@command("key", "Print the key the board and the hub ask for on every POST. The owner's action only.",
+         arguments=_key_args)
+def key(args):
+    if os.environ.get("FACTORY_AGENT"):
+        raise FactoryError("key is the owner's: an agent cannot read the key that unlocks the board")
+    print(webkey.rotate() if args.rotate else webkey.load_or_create())
 
 
 def _decisions_args(parser):

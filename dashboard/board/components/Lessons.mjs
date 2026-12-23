@@ -1,7 +1,7 @@
 // Lessons: what the curator proposes to teach the agents, decided by you. Nothing here is on a job card.
 // The rule boxes and the incident filters are the component's own state, so the page redrawing the rest never
 // wipes what is being typed.
-import {html, useState, useEffect, createStore, useStore} from "/ui/lib.mjs";
+import {html, useState, useEffect, createStore, useStore, postJSON} from "/ui/lib.mjs";
 import {flash, showError} from "/ui/components/Toasts.mjs";
 
 export const lessonsView = createStore({d: null});
@@ -66,7 +66,7 @@ export function Lessons() {
   const act = async (id, what) => {
     const body = {};
     if (what === "approve" && rules[id] !== undefined) body.rule = rules[id];
-    const r = await fetch(`/api/lessons/${id}/${what}`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    const r = await postJSON(`/api/lessons/${id}/${what}`, body);
     if (!r.ok) { flash(`${id}: ${await said(r, "failed")}`, true); return; }
     const out = await r.json();
     flash({approve: out.merged ? `${id} approved: the rule was already in the pack`
@@ -78,7 +78,7 @@ export function Lessons() {
     window.viewLessons(true); window.refresh();
   };
   const post = async (url, good, bad) => {
-    const r = await fetch(url, {method: "POST"});
+    const r = await postJSON(url);
     if (!r.ok) flash((await r.text()) || bad, true); else flash(good);
     window.viewLessons(true);
   };

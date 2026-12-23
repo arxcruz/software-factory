@@ -384,8 +384,10 @@ def board(tmp_path, monkeypatch):
 
 
 def ask(b, path, body=None):
+    from conftest import WebKey
+    sent = {"Content-Type": "application/json", **(WebKey(None).headers() if body is not None else {})}   # a POST carries the key
     request = urllib.request.Request(f"http://127.0.0.1:{b.port}{path}", method="POST" if body is not None else "GET",
-                                     data=None if body is None else json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+                                     data=None if body is None else json.dumps(body).encode(), headers=sent)
     try:
         with urllib.request.urlopen(request, timeout=10) as r:
             return r.status, json.loads(r.read())

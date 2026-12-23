@@ -1,8 +1,24 @@
 # The board
 
 Each project has its own board page (the hub's **open** button, or `factory serve`). It shows the project's jobs
-as cards in columns, and is where you steer the work. It has no login and answers only requests from your
-machine. For the vocabulary see [concepts.md](concepts.md).
+as cards in columns, and is where you steer the work. It answers only requests from your machine, and
+anything that changes something needs your key (see [Unlocking the board](#unlocking-the-board)). For the
+vocabulary see [concepts.md](concepts.md).
+
+## Unlocking the board
+
+The first time you open a board (or the hub) in a browser it shows a red bar, *Locked: run `factory key` in a
+terminal and paste the key here*. The board is drawn as usual and you can read everything, but the buttons that
+change something are disabled.
+
+1. Run `factory key` in a terminal. It prints the key.
+2. Paste it in the bar and press **Unlock**. A wrong key says *wrong key*.
+
+The page keeps the key in the browser's `localStorage` and sends it only with a `POST`, as the `X-Factory-Key`
+header; never in a URL and never with a read. A browser keeps one key per address and port, so you paste it once
+for the hub and once for each board. If you run `factory key --rotate`, the next click is refused and the bar
+comes back: paste the new key. If a program may have taken the board's port while its page was open, rotate the
+key (see [sandbox.md](sandbox.md)).
 
 ## The top bar
 

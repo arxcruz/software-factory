@@ -9,7 +9,8 @@ def test_sandbox_is_isolated(sandbox):
     assert sandbox.env["HOME"].startswith(str(sandbox.root))
     assert not any(k.startswith("FACTORY_") and k not in (
         "FACTORY_PROFILES_DIR", "FACTORY_AGENT_ENV", "FACTORY_CONFIG", "FACTORY_STUBS",
-        "FACTORY_ROOT", "FACTORY_LEGACY", "FACTORY_DIR", "FACTORY_ENGINE_CONFIG") for k in sandbox.env)
+        "FACTORY_ROOT", "FACTORY_LEGACY", "FACTORY_DIR", "FACTORY_ENGINE_CONFIG",
+        "FACTORY_KEY_FILE") for k in sandbox.env)
 
 
 def test_recorder_keeps_arguments_exactly(sandbox):

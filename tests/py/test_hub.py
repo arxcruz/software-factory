@@ -27,8 +27,9 @@ def box(sandbox, monkeypatch):
 
 
 @pytest.fixture
-def server(box):
+def server(box, web_key):
     srv = hub.make_server(0)
+    srv.key_headers = web_key.headers()
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
     thread.start()
     srv.base = f"http://127.0.0.1:{srv.server_address[1]}"
@@ -38,11 +39,13 @@ def server(box):
 
 
 def call(server, path, body=None, headers=None, raw=None, method=None):
-    """(status, parsed body) of one request to the hub."""
+    """(status, parsed body) of one request to the hub. A POST carries the key (`headers` may override it)."""
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     req = urllib.request.Request(server.base + path, data=data, method=method)
     if data is not None:
         req.add_header("Content-Type", "application/json")
+        for k, v in server.key_headers.items():
+            req.add_header(k, v)
     for k, v in (headers or {}).items():
         req.add_header(k, v)
     try:
@@ -198,6 +201,7 @@ def test_security_the_pages_own_origin_may_post(server):
 def test_security_a_post_needs_json(server):
     req = urllib.request.Request(server.base + "/api/projects", data=b"name=x", method="POST")
     req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    req.add_header(*next(iter(server.key_headers.items())))
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(req, timeout=10)
     assert e.value.code == 415
@@ -209,6 +213,7 @@ def test_security_bad_and_huge_bodies(server):
     conn = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
     conn.putrequest("POST", "/api/projects")  # claims a huge body and never sends it: refused unread
     conn.putheader("Content-Type", "application/json")
+    conn.putheader(*next(iter(server.key_headers.items())))
     conn.putheader("Content-Length", "200000")
     conn.endheaders()
     assert conn.getresponse().status == 413

@@ -32,6 +32,7 @@ is done by the headless runner (`factory`), started in the background.
   POST /api/refresh              `factory refresh` on jobs with merge requests, and the
                                  waiting tasks (also on a timer)
   POST /api/update-repos         factory sync
+  POST /api/unlock               {"ok": true} when X-Factory-Key is right (every POST needs it)
   GET  /api/issue-drafts         the new-issue drafts, and what a new task of the tracker can carry
   GET  /api/issue-draft/<id>     one draft: the interview so far, whether the agent is working
   POST /api/issue-draft          a new issue: {request}; the interview agent starts
@@ -82,7 +83,7 @@ from factory import lessons  # noqa: E402
 from factory import pack  # noqa: E402
 from factory.core import decisions as board  # noqa: E402
 from factory.core import drafts  # noqa: E402
-from factory.core import localonly  # noqa: E402
+from factory.core import localonly, webkey  # noqa: E402
 from factory.core import refine as refinement  # noqa: E402
 from factory.core import download  # noqa: E402
 from factory.core import refresh as repo_refresh  # noqa: E402
@@ -1026,11 +1027,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local_request(True):
             return self._json(403, "this board only answers requests from its own page")
+        # one check for every POST route, before anything is read, written or started
+        if not localonly.authorized(self.headers):
+            return self._json(403, {"error": localonly.LOCKED})
         length = int(self.headers.get("Content-Length") or 0)
         try:
             payload = json.loads(self.rfile.read(length) or b"{}")
         except json.JSONDecodeError:
             return self._json(400, {"error": "invalid JSON"})
+        if self.path == "/api/unlock":
+            return self._json(200, {"ok": True})   # the page tests a pasted key with this; it sets nothing
         m = re.fullmatch(r"/api/agents/([a-z][a-z0-9-]*)/run", self.path)
         if m:
             ticket = payload.get("ticket")
@@ -1392,6 +1398,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     drafts.jobs_dir = lambda: JOBS_DIR   # new-issue drafts live in this board's jobs/
+    webkey.load_or_create()              # the key every POST needs; `factory key` prints it
     url = f"http://127.0.0.1:{PORT}/"
     print(f"software-factory board: {url} (Ctrl-C to stop)")
     threading.Thread(target=_refresh_timer, daemon=True).start()

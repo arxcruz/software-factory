@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 
 from conftest import ROOT
+from test_cmd_setup import engine  # noqa: F401  (the workspace fixture)
 
 
 def test_agents_are_started_with_the_agent_marker(monkeypatch, tmp_path):
@@ -51,6 +52,30 @@ def test_the_project_denies_both_ways_of_deciding():
 def test_setup_writes_both_rules_into_a_workspace():
     text = (ROOT / "src" / "factory" / "core" / "setup.py").read_text()
     assert "Bash(*dash.sh decide*)" in text and "Bash(*factory decide*)" in text
+
+
+KEY_RULE = "Bash(*factory key*)"
+
+
+def test_the_key_command_is_denied_to_a_claude_session():
+    from factory.core import setup
+    assert KEY_RULE in setup.DENY_RULES
+    assert KEY_RULE in json.loads((ROOT / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+
+
+def test_setup_gives_a_workspace_the_key_rule(cli, sandbox, engine):
+    assert cli.python("setup").rc == 0
+    deny = json.loads((sandbox.root / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+    assert deny.count(KEY_RULE) == 1
+
+
+def test_setup_adds_the_key_rule_to_a_settings_file_that_lacks_it(cli, sandbox, engine):
+    settings = sandbox.root / ".claude" / "settings.json"
+    settings.parent.mkdir(parents=True, exist_ok=True)
+    settings.write_text(json.dumps({"permissions": {"deny": ["Bash(rm *)", "Bash(*factory decide*)"]}}))
+    assert cli.python("setup").rc == 0 and cli.python("setup").rc == 0
+    deny = json.loads(settings.read_text())["permissions"]["deny"]
+    assert deny[:2] == ["Bash(rm *)", "Bash(*factory decide*)"] and deny.count(KEY_RULE) == 1
 
 
 def test_the_command_refuses_for_an_agent(cli, sandbox):

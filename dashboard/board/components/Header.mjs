@@ -1,6 +1,6 @@
 // The board's top bar: the refresh buttons, the shortcuts to the windows, the default agent profile.
 // The windows themselves are views of the Modal; this opens them through `window` (the board's actions).
-import {html, useState, useEffect, useRef, api, createStore, useStore} from "/ui/lib.mjs";
+import {html, useState, useEffect, useRef, api, createStore, useStore, postJSON} from "/ui/lib.mjs";
 import {flash, showError} from "/ui/components/Toasts.mjs";
 import {boardState, setFilter} from "/board/components/Board.mjs";
 import {FILTERS, counts} from "/board/cards.mjs";
@@ -44,7 +44,7 @@ export function Header() {
   const refreshStatus = async () => {
     setBusy("status");
     try {
-      const j = await (await fetch("/api/refresh", {method: "POST"})).json();
+      const j = await (await postJSON("/api/refresh")).json();
       if (j.status === "already running") flash("a refresh is already running");
       else { const s = refreshSummary(j); flash(s.text, s.bad); }
     } catch (err) { showError("refresh failed: " + err); }
@@ -53,7 +53,7 @@ export function Header() {
   const refreshRepos = async () => {
     setBusy("repos");
     try {
-      const j = await (await fetch("/api/update-repos", {method: "POST"})).json();
+      const j = await (await postJSON("/api/update-repos")).json();
       flash((j.output || "repos are up to date").trim(), !j.ok);
     } catch (err) { showError("update failed: " + err); }
     setBusy(""); call("refresh");
@@ -68,14 +68,14 @@ export function Header() {
     <button id="refresh" disabled=${busy === "status"} title="Run bin/check.sh on jobs with submitted MRs" onClick=${refreshStatus}>${busy === "status" ? "refreshing…" : "refresh status"}</button>
     <span id="refresh-state" class="note">${refreshText(refresh)}</span>
     <button id="update-repos" disabled=${busy === "repos"} title="Fetch remotes, rebase main branches and job worktrees (factory sync)" onClick=${refreshRepos}>${busy === "repos" ? "refreshing repos…" : "refresh repos"}</button>
-    <button id="new-issue-btn" title="Open a new issue in the tracker: an agent checks it against the repositories and asks you a few questions first" onClick=${() => call("viewNewIssue")}>new issue</button>
-    <button id="project-chat" title="Ask about the whole project: standup, factory problems" onClick=${() => window.viewOutput(".project")}>project chat</button>
-    <button id="agents-btn" title="The agents the factory runs, and the ones your pack adds" onClick=${() => call("viewAgents")}>agents</button>
-    <button id="lessons-btn" title="What the factory proposes to learn from its mistakes" onClick=${() => call("viewLessons")}>lessons<span id="lessons-n">${lessonsPending ? html` <span class="pill warn">${lessonsPending}</span>` : ""}</span></button>
-    <button id="build-rca-btn" title="Root-cause a CI build from its link, no ticket needed" onClick=${() => call("viewBuildRcas")}>RCA build</button>
+    <button id="new-issue-btn" data-readonly="1" title="Open a new issue in the tracker: an agent checks it against the repositories and asks you a few questions first" onClick=${() => call("viewNewIssue")}>new issue</button>
+    <button id="project-chat" data-readonly="1" title="Ask about the whole project: standup, factory problems" onClick=${() => window.viewOutput(".project")}>project chat</button>
+    <button id="agents-btn" data-readonly="1" title="The agents the factory runs, and the ones your pack adds" onClick=${() => call("viewAgents")}>agents</button>
+    <button id="lessons-btn" data-readonly="1" title="What the factory proposes to learn from its mistakes" onClick=${() => call("viewLessons")}>lessons<span id="lessons-n">${lessonsPending ? html` <span class="pill warn">${lessonsPending}</span>` : ""}</span></button>
+    <button id="build-rca-btn" data-readonly="1" title="Root-cause a CI build from its link, no ticket needed" onClick=${() => call("viewBuildRcas")}>RCA build</button>
     <span id="default-profile">${(profiles.allowed || []).length < 2 ? "" : html`default profile <select onChange=${setProfile}>${profiles.allowed.map(n =>
       html`<option value=${n} selected=${n === profiles.default}>${n}</option>`)}</select>`}</span>
-    ${Object.entries(FILTERS).map(([key, label]) => html`<button class=${"filter" + (board.filter[key] ? " on" : "") + (key === "failing" && n[key] ? " crit" : "")} id=${"filter-" + key}
+    ${Object.entries(FILTERS).map(([key, label]) => html`<button data-readonly="1" class=${"filter" + (board.filter[key] ? " on" : "") + (key === "failing" && n[key] ? " crit" : "")} id=${"filter-" + key}
         title=${"Dim the cards that are not " + label} aria-pressed=${!!board.filter[key]} onClick=${() => setFilter(key, !board.filter[key])}>${label} (${n[key]})</button>`)}
     <button id="check-all" title="Check every job that has a merge request" onClick=${() => call("requestCheckAll")}>check all</button>
   </div>`;

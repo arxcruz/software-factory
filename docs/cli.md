@@ -26,6 +26,7 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 | `factory import profile` | A profile made from this clone's agent.env. | `bin/profile.sh import` |
 | `factory init pack` | A private local pack of agents and lessons. | `bin/pack.sh init` |
 | `factory interview` | Interview the owner about a new issue: questions, then a draft of it. | new |
+| `factory key` | Print the secret key every POST to a board or the hub needs (made on first use); `--rotate` makes a new one. The owner's action only: never an agent's. | new |
 | `factory list agents` | Every agent, where it comes from, what is wrong with it. | `bin/pack.sh agents` |
 | `factory list decisions` | Every request and its verdict, as JSON. | `bin/dash.sh decisions` |
 | `factory list jobs` | One line per job: ticket, phase, summary, merge requests. | `bin/run.sh jobs` |
@@ -61,6 +62,24 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 | `factory sync` | Update repository clones and job worktrees from their remotes. | `bin/update.sh` |
 | `factory test` | Run the factory's test suites (no network; git hosts are faked). | `bin/test.sh` |
 | `factory verify` | Check a job's changes in one repository (YAML, lint, the repo's own checks). | `bin/gate.sh` |
+
+## Unlocking the board
+
+Every `POST` to a project's board and to the hub (every button that changes something) needs a secret key,
+sent as the `X-Factory-Key` header. The factory makes it on first use and keeps it in
+`~/.config/software-factory/web.key` (mode 0600, in a folder of mode 0700; `FACTORY_KEY_FILE` names
+another place). It is never in an argument, an environment variable, a log or a project folder.
+
+- `factory key` prints it. Paste it once into each page that asks (see [board.md](board.md#unlocking-the-board)).
+- `factory key --rotate` makes a new one and every page asks again. The servers read the file when it
+  changes, so nothing restarts. Do it if the key may have leaked (see the port takeover in
+  [sandbox.md](sandbox.md)).
+- Both refuse to run when `FACTORY_AGENT` is set, as `decide` does, and setup adds `Bash(*factory key*)` to
+  the deny rules of each workspace's `.claude/settings.json` next to the ones for `decide`. A deny rule is a
+  guard against printing the key by accident, not the real protection: that is the key file, which a
+  sandboxed check cannot read.
+- **Existing workspaces** get the new rule only when setup runs again: run `factory setup` (for a project,
+  `factory --project <name> setup`) in each of them.
 
 ## Conventions
 

@@ -55,7 +55,7 @@ def sources():
 
 
 @SKIP
-@pytest.mark.parametrize("script", ["settings.mjs", "ui.mjs", "markdown.mjs"])
+@pytest.mark.parametrize("script", ["settings.mjs", "ui.mjs", "markdown.mjs", "lock.mjs"])
 def test_happy_the_components_work_against_the_fake_dom(script):
     r = subprocess.run(["node", "--no-warnings", "--import", "./register.mjs", script], cwd=JS, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0 and r.stdout.strip().endswith("all passed"), r.stdout + r.stderr

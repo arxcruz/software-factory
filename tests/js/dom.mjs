@@ -120,12 +120,14 @@ class Document extends Node {
   createElement(tag) { return new Element(this, "http://www.w3.org/1999/xhtml", tag); }
   createTextNode(data) { return new Text(this, String(data)); }
   getElementById(id) { return this.body.querySelector("#" + id); }
+  querySelectorAll(sel) { return this.body.querySelectorAll(sel); }
+  querySelector(sel) { return this.body.querySelector(sel); }
 }
 
 // install the globals a page expects and return the document
 export function installDom() {
   const document = new Document();
-  const store = new Map();
+  const store = new Map([["factory.key", "test-key"]]);   // the page tests run unlocked: the owner has pasted the key
   Object.assign(globalThis, {document, window: globalThis, Node, Event, Element, innerWidth: 1000, innerHeight: 800,
     localStorage: {getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k)},
     requestAnimationFrame: cb => setTimeout(cb, 0), cancelAnimationFrame: id => clearTimeout(id)});
