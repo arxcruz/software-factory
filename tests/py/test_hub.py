@@ -369,6 +369,19 @@ def test_happy_a_broken_config_does_not_stop_a_new_project(box):
     assert yaml.safe_load((box.root / "b" / "config.yaml").read_text())["project"]["dashboard_port"] == 8765
 
 
+def test_happy_the_settings_carry_the_trust_setting_and_a_post_saves_it(server, box):
+    folder = projects.create("a", str(box.root / "a"), answers={}, say=lambda s: None)
+    status, data = call(server, "/api/projects/a/settings")
+    assert status == 200 and data["settings"]["trust"] == {"users": [], "by_permission": True}
+    status, data = call(server, "/api/projects/a/settings", {"trust": {"users": ["Bob", "carol"], "by_permission": False}})
+    assert status == 200 and data["settings"]["trust"] == {"users": ["Bob", "carol"], "by_permission": False}
+    assert yaml.safe_load((folder / "config.yaml").read_text())["trust"] == {"users": ["Bob", "carol"], "by_permission": False}
+    before = (folder / "config.yaml").read_text()
+    status, data = call(server, "/api/projects/a/settings", {"trust": {"users": "not a login"}})
+    assert status == 400 and any("trust.users" in p for p in data["problems"])
+    assert (folder / "config.yaml").read_text() == before
+
+
 def test_happy_a_hidden_field_stays_hidden_whatever_its_class_sets(server):
     """Found in a browser: `.row {display:grid}` beat the hidden attribute, so the Zuul fields always showed."""
     text = call(server, "/hub/style.css")[1]

@@ -3,7 +3,7 @@ import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Check, Choice, Field, Pills, Text} from "/ui/components/Field.mjs";
 import {POLICY_CHOICES, POLICY_HELP, SANDBOXES, sandboxNote, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
 
-const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox"];
+const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox", "Trust"];
 
 // text size and window size, remembered in the browser, like the board's windows
 const KEY = "factory.settings";
@@ -140,11 +140,14 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
       <${Field} label="More Arapuca flags" help="for what the checks need beyond the worktree, e.g. -v /private/tmp (Swift), -v /path/to/.venv:ro, --allow-network-listeners (tests that start a server)" hidden=${!shown("sandbox.flags")}>${text("sandbox.flags", {id: "s-sandbox-flags", placeholder: "none"})}<//>
       <${Field} label="Command" help="put in front of each check, which runs in the job's worktree" hidden=${!shown("sandbox.command")}>${text("sandbox.command", {id: "s-sandbox-command", placeholder: "box run --"})}<//>
       <div class=${note.bad ? "err" : "note"} id="s-sandbox-note">${note.text}</div>
-      <${Field} label="Refuse to run the checks without a sandbox"><${Check} id="s-sandbox-required" checked=${values["sandbox.required"]} onChange=${set("sandbox.required")} /><//>`];
+      <${Field} label="Refuse to run the checks without a sandbox"><${Check} id="s-sandbox-required" checked=${values["sandbox.required"]} onChange=${set("sandbox.required")} /><//>`,
+    html`<${Field} label="Trusted logins" help="comma separated: people whose comments and issues reach the agents besides the owner">${text("trust.users", {id: "s-trust-users", placeholder: "none"})}<//>
+      <${Field} label="Trust anyone who can write to the repository"><${Check} id="s-trust-permission" checked=${values["trust.by_permission"]} onChange=${set("trust.by_permission")} /><//>`];
   const helps = {2: "Off: nothing starts unless you start it from the board. On: the factory looks for waiting tasks on its own and works on them, within the approvals below.",
     3: "What the factory may do without asking. ask = it waits for you on the board; auto = it just does it; never = it does not. Merging is always never.",
     5: "The code the project works on. A new repository is cloned when you save (a wrong address stops the save). Changing own repository / fork or the upstream updates the existing clone's remotes. Removing one keeps its clone and worktrees on disk. The name of an existing repository cannot be changed: remove it and add it again.",
     6: "Each repository's checks run code an agent may have written. A sandbox keeps that code to the job's worktree, away from your logins, keys and other files. Arapuca works on macOS and Linux and is installed by you; sandbox-exec is macOS's own. Chosen per project.",
+    7: "Text from anyone else (comments, issues, merge requests) is held back from the agents until you let it through on the board. The owner is always trusted. Reviewers on a merge request from a fork cannot be looked up by permission: list them here.",
     4: "An agent profile says which agent works on the project's tasks (claude, opencode, codex or agy) and with which model. One is needed before any task can start. Profiles belong to this machine: every project can use them."};
   // a drag that starts inside the window (the resize corner, a text selection) and ends outside it is not a backdrop click
   const style = {"--mz": size.zoom};

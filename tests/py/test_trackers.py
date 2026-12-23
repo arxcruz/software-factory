@@ -180,10 +180,10 @@ def test_happy_jira_closes_through_its_workflow(monkeypatch):
 
 def test_happy_a_forge_task_has_title_labels_and_comments(calls):
     calls.answers["user"] = {"login": "me"}
-    calls.answers["repos/o/r/issues/5/comments"] = [{"user": {"login": "bob"}, "body": "hello"}]
-    calls.answers["repos/o/r/issues/5"] = {"title": "T", "state": "open", "body": "B",
+    calls.answers["repos/o/r/issues/5/comments"] = [{"id": 1, "user": {"login": "bob"}, "body": "hello"}]
+    calls.answers["repos/o/r/issues/5"] = {"title": "T", "state": "open", "body": "B", "user": {"login": "me"},
                                            "assignees": [{"login": "me"}], "labels": [{"name": "bug"}]}
-    got = tracker.task(forge("github"), "issue-5")
+    got = tracker.task({**forge("github"), "project": {"owner": "me"}, "trust": {"users": ["bob"]}}, "issue-5")
     assert got["summary"] == "T" and got["assigned_to_me"] is True
     assert "Labels: bug" in got["markdown"] and "**bob**" in got["markdown"]
 

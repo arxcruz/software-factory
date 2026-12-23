@@ -46,7 +46,7 @@ from factory import profiles
 from factory import tracker
 from factory import useragents
 from factory.core import decisions as board
-from factory.core import download, drafts, launcher, paths, refresh, tasks
+from factory.core import download, drafts, held, launcher, paths, refresh, tasks
 from factory.core import fix_rounds as rounds
 from factory.core import refine as refinement
 from factory.core import state as jobstate
@@ -423,24 +423,26 @@ def propose_replies(cfg, job, replies, fixes, stamp):
 FETCH_ROUNDS = 3
 
 
-def fetch_one(cfg, item):
-    """One read-only lookup an agent asked for: (title, Markdown)."""
+def fetch_one(cfg, item, ticket=None):
+    """One read-only lookup an agent asked for: (title, Markdown). What an author who is not trusted wrote
+    is left out (kept for the owner under `ticket`, the job asking)."""
     try:
-        if item.get("url"):
-            match = forge.MR_URL.search(str(item["url"]))
-            if not match:
-                raise forge.ForgeError("only merge request links can be fetched")
-            return str(item["url"]), forge.read_mr(cfg, *match.groups())
-        if item.get("task"):
-            key = str(item["task"])
-            if not tracker.valid_id(cfg, key):
-                raise forge.ForgeError("bad task key")
-            return key, tracker.task(cfg, key)["markdown"]
-        if item.get("repo") and item.get("mr"):
-            host, project = forge.project_of(cfg, item["repo"])
-            return f"{item['repo']} !{item['mr']}", forge.read_mr(cfg, host, project, item["mr"])
-        if item.get("repo"):
-            return f"open MRs of {item['repo']}", forge.list_mrs(cfg, item["repo"])
+        with paths.use_jobs_dir(JOBS_DIR):
+            if item.get("url"):
+                match = forge.MR_URL.search(str(item["url"]))
+                if not match:
+                    raise forge.ForgeError("only merge request links can be fetched")
+                return str(item["url"]), forge.read_mr(cfg, *match.groups(), ticket=ticket)
+            if item.get("task"):
+                key = str(item["task"])
+                if not tracker.valid_id(cfg, key):
+                    raise forge.ForgeError("bad task key")
+                return key, tracker.task(cfg, key)["markdown"]
+            if item.get("repo") and item.get("mr"):
+                host, project = forge.project_of(cfg, item["repo"])
+                return f"{item['repo']} !{item['mr']}", forge.read_mr(cfg, host, project, item["mr"], ticket=ticket)
+            if item.get("repo"):
+                return f"open MRs of {item['repo']}", forge.list_mrs(cfg, item["repo"], ticket=ticket)
         raise forge.ForgeError("nothing to fetch")
     except (forge.ForgeError, tracker.TrackerError, ValueError, KeyError, TypeError,
             subprocess.TimeoutExpired) as e:
@@ -450,7 +452,7 @@ def fetch_one(cfg, item):
 def fetched(cfg, job, items):
     sections = []
     for item in items[:6]:
-        title, text = fetch_one(cfg, item)
+        title, text = fetch_one(cfg, item, job.name)
         dash("note", job.name, f"fetched for the agent: {title}")
         sections.append(f"## Fetched: {title}\n\n{text}")
     return "\n\n".join(sections)
@@ -638,12 +640,22 @@ def fetch(cfg, job, requested=None):
     ask puts the question on the board, and the job waits (phase fetch) until it is answered."""
     dash("note", job.name, "fetching the task")
     try:
-        task = tracker.task(cfg, job.name)
+        with paths.use_jobs_dir(JOBS_DIR):
+            task = tracker.task(cfg, job.name)
     except tracker.TrackerError as e:
         raise RunnerError(str(e))
-    (job / "ticket.md").write_text(task["markdown"])
+    (job / "ticket.md").write_text(task["markdown"])   # rewritten on every fetch: a text let through shows up here
     update_state(job, summary=task["summary"], assignee=task["assignee"] or "",
                  assigned_to_me=bool(task["assigned_to_me"]))
+    if task.get("held"):                  # counts and ids only: the text is on the board
+        dash("note", job.name, held.summary(task["held"]))
+    if task.get("held") or "held" in read_json(job / "state.json", {}):
+        update_state(job, held=task.get("held") or [])
+    if task.get("issue_held"):
+        # never starts on its own: the owner reads the text on the board and lets exactly that text through
+        dash("note", job.name, "the author of this task is not trusted: its title and description are held back "
+                               "and no agent has read them. Read them on the board, then press start.")
+        return False
     if not task["assigned_to_me"]:
         if not take_assignment(cfg, job, task, requested):
             return False
@@ -1009,11 +1021,16 @@ def start(ticket, job, requested):
 def research(ticket, job, requested):
     """Investigate a task before speccing it: research/<T>/research.md."""
     cfg = config.load()
-    if not (job / "ticket.md").is_file():
+    if not (job / "ticket.md").is_file() or held.touched(ticket):   # a text let through is read again
         try:
-            (job / "ticket.md").write_text(tracker.task(cfg, ticket)["markdown"])
+            with paths.use_jobs_dir(JOBS_DIR):
+                task = tracker.task(cfg, ticket)
         except tracker.TrackerError as e:
             raise RunnerError(str(e))
+        if task.get("issue_held"):        # research never lets text through
+            raise RunnerError("the author of this task is not trusted: its title and description are held back. "
+                              "Let them through on the board first")
+        (job / "ticket.md").write_text(task["markdown"])
     name, env, adapter = prepare(cfg, job, requested)
     parts = [pack.prompt("research"),
              f"Job {ticket}. Your working directory is its folder."]

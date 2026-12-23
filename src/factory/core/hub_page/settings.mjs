@@ -91,6 +91,7 @@ export function initialValues(data) {
     "ci.type": data.ci.type, "ci.api": data.ci.api || "", "ci.tenant": data.ci.tenant || "",
     "scheduler.enabled": !!data.scheduler.enabled, "scheduler.interval_minutes": String(data.scheduler.interval_minutes),
     "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).join(", "),
+    "trust.users": ((data.trust || {}).users || []).join(", "), "trust.by_permission": (data.trust || {}).by_permission !== false,
     repos: repoRows(data.repos)};
   const agent = data.agent || {}, sandbox = sandboxOf(agent.checks_launcher);
   values["sandbox.kind"] = sandbox.kind; values["sandbox.flags"] = sandbox.flags; values["sandbox.command"] = sandbox.command;
@@ -147,6 +148,10 @@ export function changesFor(data, values) {
   const required = get("sandbox.required") ? "required" : "";
   if (launcher !== (agent.checks_launcher || "").trim() || required !== (agent.sandbox_checks || ""))
     changes.agent = {checks_launcher: launcher, sandbox_checks: required};
+  // who may reach the agents: sent only when it changed, so a file with no trust section is not rewritten
+  const trust = data.trust || {}, users = words(get("trust.users")), byPermission = !!get("trust.by_permission");
+  if (JSON.stringify(users) !== JSON.stringify(trust.users || []) || byPermission !== (trust.by_permission !== false))
+    changes.trust = {users, by_permission: byPermission};
   // the repositories are sent as a whole list, and only when the owner changed something in it
   if (JSON.stringify(repoAnswers(get("repos"))) !== JSON.stringify(repoAnswers(repoRows(data.repos)))) changes.repos = repoAnswers(get("repos"));
   return changes;

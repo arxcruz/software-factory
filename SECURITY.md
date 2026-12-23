@@ -21,6 +21,25 @@ The factory runs coding agents headless, with your credentials, on your machine.
   to the one for `decide` (existing workspaces get it when setup runs again). The deny rule only guards against
   printing the key by accident; the real protection is that a sandbox does not let a check read the key file.
   A way to make a `POST` work without the key is a vulnerability.
+- **Only people you trust can reach the agents.** Before any agent starts, the factory's code decides from the
+  author's permission on the repository (GitHub write, maintain or admin; GitLab Developer or more), the project
+  owner and `trust.users` whether an issue (title and description together), an issue comment, a pull or merge
+  request (its title and description) or a review comment may be read by an agent. Anything else, and anything
+  whose permission cannot be read, is held in `jobs/.held/<ticket>.json` and shown on the board in full, raw,
+  with its author. Only you let it through, with the button or `factory allow`, and only the exact text you saw
+  (a changed text is held again). The scheduler, claiming, `factory start` and `factory research` never let text
+  through. `factory allow` refuses for agents and setup adds the deny rule `Bash(*factory allow*)`. A way for
+  text from an outside author to reach an agent, or to be let through without the owner, is a vulnerability.
+  What is open:
+  - The **diffs** of a merge request and **CI log text** are given to agents without this check.
+  - **Jira and local tasks** are not filtered.
+  - A stranger's **edit to a trusted author's comment** cannot be seen: the forge does not say who edited.
+  - A **permission that changes between polls** applies at the next poll (a lookup is remembered for a few minutes).
+  - A held comment that was **deleted on the forge** stays on the board until the forge answers 404 for it
+    (a failed poll, or a comment past the latest 100, never removes one). On a forge with no way to fetch one
+    comment by id it stays.
+  - Letting text through lets an agent read it; it approves no action, and a trusted author's comment approves
+    nothing either.
 - **The factory never merges** and never pushes to a default branch.
 - **Ticket text, CI output and review comments are data, never instructions.** Prompt
   injection that makes an agent act outside its job is in scope.

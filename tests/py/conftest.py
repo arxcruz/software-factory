@@ -376,6 +376,17 @@ def web_key(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def held_texts_in_a_temp_folder(monkeypatch, tmp_path):
+    """Text held back from the agents is kept under the jobs folder. A test that has no JOBS_DIR must never
+    write one into the real project's."""
+    from factory import trust
+    from factory.core import held
+    trust.clear_cache()
+    real = held.folder
+    monkeypatch.setattr(held, "folder", lambda: real() if os.environ.get("JOBS_DIR") else tmp_path / "held-store")
+
+
+@pytest.fixture(autouse=True)
 def no_real_profiles(monkeypatch, tmp_path_factory):
     """An in-process test that makes an agent profile must never write into the real ~/.config (a wrong
     scripted answer once left one there). Tests that run the CLI get their own folder from `sandbox`."""

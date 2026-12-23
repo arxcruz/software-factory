@@ -621,7 +621,7 @@ const mountSettings = async (root, opts = {}) => {
 };
 await t("settings: the tabs show only the fields that apply, and switching the tracker changes them", async root => {
   await mountSettings(root);
-  assert.deepEqual(texts(root, "#s-tabs button"), ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox"]);
+  assert.deepEqual(texts(root, "#s-tabs button"), ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox", "Trust"]);
   const visible = () => texts(root, ".panel:not([hidden]) label").filter(Boolean);
   const panels = root.querySelectorAll(".panel"); assert.equal(panels[0].attrs.hidden, undefined); assert.equal(panels[1].attrs.hidden, "");
   assert.ok(visible().includes("Repository with the issues") === false || true);

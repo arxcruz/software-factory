@@ -262,3 +262,63 @@ def test_happy_the_interview_asks_again_until_a_fork_has_its_upstream(monkeypatc
     assert "an answer is needed" in capsys.readouterr().out
     repo = pc.load(path)["repos"][0] if hasattr(pc, "load") else yaml.safe_load(path.read_text())["repos"][0]
     assert repo["upstream"] == "git@github.com:them/app.git"
+
+
+# ---- editing the trust section -------------------------------------------------------------------
+
+TRUSTED = """\
+# my notes
+project:
+  name: scrubby   # do not rename
+  owner: alice
+scheduler:
+  enabled: false   # off for now
+  interval_minutes: 15
+extra_section:
+  keep: me
+repos:
+  - name: app
+    origin: git@github.com:alice/app.git
+    checks: [make test]
+"""
+
+
+def test_happy_editing_trust_changes_only_that_section_and_keeps_a_backup(tmp_path):
+    f = tmp_path / "config.yaml"
+    f.write_text(TRUSTED)
+    assert pc.current(f)["trust"] == {"users": [], "by_permission": True}      # none in the file: the defaults
+    assert pc.edit(f, {"trust": {"users": "Bob, carol", "by_permission": "no"}}, lambda s: None) is True
+    after = f.read_text()
+    assert yaml.safe_load(after)["trust"] == {"users": ["Bob", "carol"], "by_permission": False}
+    assert pc.current(f)["trust"] == {"users": ["Bob", "carol"], "by_permission": False}
+    for kept in ("# my notes", "  name: scrubby   # do not rename", "  enabled: false   # off for now", "  keep: me"):
+        assert kept in after.splitlines()
+    assert list(tmp_path.glob("config.yaml.bak-*"))
+    pc.edit(f, {"trust": {"users": ["Bob"]}}, lambda s: None)                  # by_permission stays as it was
+    assert pc.current(f)["trust"] == {"users": ["Bob"], "by_permission": False}
+
+
+def test_happy_an_unchanged_trust_leaves_the_file_as_it_is(tmp_path):
+    f = tmp_path / "config.yaml"
+    f.write_text(TRUSTED)
+    pc.edit(f, {"trust": {"users": ["bob"], "by_permission": True}}, lambda s: None)
+    written = f.read_text()
+    for backup in tmp_path.glob("config.yaml.bak-*"):
+        backup.unlink()
+    assert pc.edit(f, {"trust": {"users": ["bob"], "by_permission": True}}, lambda s: None) is False
+    assert f.read_text() == written and not list(tmp_path.glob("config.yaml.bak-*"))
+
+
+def test_error_a_bad_login_is_refused_with_the_text_a_new_project_gets(tmp_path):
+    f = tmp_path / "config.yaml"
+    f.write_text(TRUSTED)
+    with pytest.raises(pc.InvalidAnswers) as new:
+        pc.build_config({"project": {"name": "x"}, "trust": {"users": ["a b"]}})
+    with pytest.raises(pc.InvalidAnswers) as edited:
+        pc.edit(f, {"trust": {"users": ["a b"]}}, lambda s: None)
+    assert [p for p in new.value.problems if p.startswith("trust.")] == edited.value.problems
+    with pytest.raises(pc.InvalidAnswers, match="trust.by_permission"):
+        pc.edit(f, {"trust": {"users": [], "by_permission": "maybe"}}, lambda s: None)
+    with pytest.raises(pc.InvalidAnswers, match="trust.who"):
+        pc.edit(f, {"trust": {"who": 1}}, lambda s: None)
+    assert f.read_text() == TRUSTED and not list(tmp_path.glob("config.yaml.bak-*"))

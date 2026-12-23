@@ -33,6 +33,8 @@ is done by the headless runner (`factory`), started in the background.
                                  waiting tasks (also on a timer)
   POST /api/update-repos         factory sync
   POST /api/unlock               {"ok": true} when X-Factory-Key is right (every POST needs it)
+  POST /api/allow                let one held text through: {ticket, repo, kind, id, sha256}
+  GET  /api/held/<t>             what was held back from the agents for a job, in full (the owner's page only)
   GET  /api/issue-drafts         the new-issue drafts, and what a new task of the tracker can carry
   GET  /api/issue-draft/<id>     one draft: the interview so far, whether the agent is working
   POST /api/issue-draft          a new issue: {request}; the interview agent starts
@@ -86,6 +88,7 @@ from factory.core import drafts  # noqa: E402
 from factory.core import localonly, webkey  # noqa: E402
 from factory.core import refine as refinement  # noqa: E402
 from factory.core import download  # noqa: E402
+from factory.core import held  # noqa: E402
 from factory.core import refresh as repo_refresh  # noqa: E402
 from factory.core import page  # noqa: E402
 from factory.core import tasks as task_cache  # noqa: E402
@@ -202,6 +205,22 @@ def load_todo_tickets(job_tickets):
         out.append(t)
     return out
 
+
+
+def held_title(records):
+    """The owner's board shows the title of an outside task (the cache holds a placeholder: no agent reads
+    this file). It comes from what was held under the task's own ticket."""
+    out = []
+    for t in records:
+        if t.get("outside") and t.get("summary") == "(held: outside author)":
+            try:
+                found = [i for i in held.items(t["ticket"]) if i.get("kind") == "title+description"]
+            except FactoryError:
+                found = []
+            if found:
+                t = dict(t, title=str(found[0].get("text") or "").split("\n\n", 1)[0])
+        out.append(t)
+    return out
 
 
 def load_backlog(taken):
@@ -677,6 +696,33 @@ def _write_json(path, data):
     tmp.replace(path)
 
 
+def forget_held_ref(ticket, repo, kind, ident):
+    """The owner let one item through: drop its reference from the job's state.json (the job's own list
+    and each repo's), so the card's held count no longer includes it. References carry no text."""
+    path = JOBS_DIR / ticket / "state.json"
+    state = _read_json(path, None)
+    if not isinstance(state, dict):
+        return
+    want = (str(repo), str(kind), str(ident))
+
+    def keep(refs):
+        return [r for r in refs if not (isinstance(r, dict)
+                                        and (str(r.get("repo")), str(r.get("kind")), str(r.get("id"))) == want)]
+
+    changed = False
+    holders = [state] + [r for r in state.get("repos") or []
+                         if isinstance(r, dict) and str(r.get("name") or r.get("repo")) == str(repo)]
+    for holder in holders:
+        refs = holder.get("held")
+        if isinstance(refs, list):
+            left = keep(refs)
+            if len(left) != len(refs):
+                holder["held"] = left
+                changed = True
+    if changed:
+        _write_json(path, state)
+
+
 _FIELDS = {"at": 0, "value": None}
 STALLED_AFTER = 20      # seconds without a run before a draft's agent counts as not started
 
@@ -882,6 +928,8 @@ def scheduled_tick(settings):
             # only your own tasks, one per tick
             if todo.get("matched") != "assigned" or not tracker.valid_id(task_settings(), ticket):
                 continue
+            if todo.get("outside") and todo.get("reason") != "let through":
+                continue         # text from outside the owner's circle: only the owner starts it, on the board
             create_job(ticket)
             if not start_runner(ticket, "start"):
                 started.append(ticket)
@@ -950,13 +998,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"jobs": jobs, "messages": load_messages(),
                              "decisions": load_decisions(),
                              "lessons_pending": lessons.pending_count(),
-                             "todo_tickets": load_todo_tickets(
-                                 {j["ticket"] for j in jobs}),
+                             "todo_tickets": held_title(load_todo_tickets(
+                                 {j["ticket"] for j in jobs})),
                              "task_url": tracker.url_template(task_settings()),
                              "todo_rule": todo_rule(),
                              "backlog_enabled": tracker.backlog_enabled(task_settings()),
-                             "backlog_tickets": load_backlog({j["ticket"] for j in jobs}
-                                                             | {t["ticket"] for t in load_todo_tickets({})}),
+                             "backlog_tickets": held_title(load_backlog(
+                                 {j["ticket"] for j in jobs} | {t["ticket"] for t in load_todo_tickets({})})),
                              "refresh": dict(LAST_REFRESH),
                              "profiles": project_profiles(),
                              "now": datetime.now(timezone.utc).isoformat()})
@@ -982,6 +1030,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"ticket": ticket, "report": report.read_text()})
             except OSError as e:
                 return self._json(500, f"could not read report: {e}")
+        elif self.path.split("?", 1)[0].startswith("/api/held/"):
+            # What was held back from the agents, in full and raw, for the owner only (this board answers
+            # this machine only). Plain text: the page shows it in a <pre>, never as Markdown.
+            ticket = self.path.split("?", 1)[0].rsplit("/", 1)[-1]
+            try:
+                found = [dict(i, allowed=held.allowed(ticket, i, i.get("sha256"))) for i in held.items(ticket)]
+            except FactoryError:
+                return self._json(404, "no such job")
+            self._json(200, {"ticket": ticket, "items": found})
         elif self.path == "/api/agents":
             self._json(200, agents_state())
         elif self.path == "/api/lessons":
@@ -1037,6 +1094,28 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(400, {"error": "invalid JSON"})
         if self.path == "/api/unlock":
             return self._json(200, {"ok": True})   # the page tests a pasted key with this; it sets nothing
+        if self.path == "/api/allow":
+            # The owner let one held text through: exactly the one named by (repo, kind, id), exactly the text
+            # whose hash they saw. Not a hub action, and never an agent's (it needs the key).
+            fields = {k: payload.get(k) for k in ("ticket", "repo", "kind", "id", "sha256")}
+            if any(not isinstance(v, (str, int)) or isinstance(v, bool) or str(v).strip() == ""
+                   for v in fields.values()):
+                return self._json(400, "ticket, repo, kind, id and sha256 are all needed")
+            ticket = str(fields["ticket"])
+            if "/" in ticket or ".." in ticket:
+                return self._json(400, "not a job")
+            found = held.lookup(fields["repo"], fields["kind"], fields["id"], ticket)
+            if len(found) != 1:
+                return self._json(404 if not found else 409,
+                                  "nothing is held under that reference" if not found
+                                  else "more than one item matches that reference: nothing was let through")
+            try:
+                held.allow(ticket, fields["repo"], fields["kind"], fields["id"], fields["sha256"])
+            except FactoryError as e:
+                return self._json(409, str(e).strip() or "not let through")
+            forget_held_ref(ticket, fields["repo"], fields["kind"], fields["id"])
+            task_cache.rewrite_ticket(ticket)      # ticket.md is a snapshot: write it again before the next run
+            return self._json(200, {"ok": True})
         m = re.fullmatch(r"/api/agents/([a-z][a-z0-9-]*)/run", self.path)
         if m:
             ticket = payload.get("ticket")

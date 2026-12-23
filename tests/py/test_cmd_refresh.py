@@ -17,6 +17,10 @@ ZUUL_INCOMPLETE = ("Build **succeeded** (**check** pipeline / **components** ten
                    "https://zuul.example/t/components/buildset/0123abcd\n")
 
 
+# the people whose comments these tests read: they are trusted by name (anyone else is held back)
+TRUST = "trust: {users: [alice, bob, carol, someone]}\n"
+
+
 def glab_note(body, ts, user="someone", system=False, position=None, nid=1, resolved=None):
     n = {"id": nid, "body": body, "created_at": ts, "author": {"username": user}, "system": system}
     if position:
@@ -37,7 +41,7 @@ def gitlab_job(sandbox, repos, ticket="T-1", status="submitted", never_merge=Fal
     wt.parent.mkdir(parents=True, exist_ok=True)
     git("worktree", "add", "-q", "-b", f"factory/{ticket}", wt, "main", cwd=clone)
     flags = "flags: [never-merge]" if never_merge else "flags: []"
-    sandbox.write_config(CONFIG.split("repos:")[0] + f"repos:\n  - {{name: {repo}, {flags}}}\n")
+    sandbox.write_config(CONFIG.split("repos:")[0] + TRUST + f"repos:\n  - {{name: {repo}, {flags}}}\n")
     sandbox.tools.reply("glab", f"api projects/acme%2F{repo}/merge_requests/42/notes", stdout=json.dumps(list(notes)))
     sandbox.tools.reply("glab", f"api projects/acme%2F{repo}/merge_requests/42",
                         stdout=json.dumps(mr or {"state": mr_state, "web_url": f"https://gitlab.example.com/acme/{repo}/-/merge_requests/42"}))
@@ -139,8 +143,8 @@ def test_happy_github_merges_conversation_inline_and_review_comments(cli, sandbo
                                     "mr": {"url": "https://github.com/acme/app/pull/7", "number": 7, "state": "opened"}}])
     wt.parent.mkdir(parents=True, exist_ok=True)
     git("worktree", "add", "-q", "-b", "factory/T-1", wt, "main", cwd=clone)
-    sandbox.write_config(CONFIG.split("repos:")[0] + "repos:\n  - {name: app, flags: []}\n")
-    user = lambda login, typ="User": {"login": login, "type": typ}
+    sandbox.write_config(CONFIG.split("repos:")[0] + TRUST + "repos:\n  - {name: app, flags: []}\n")
+    user =lambda login, typ="User": {"login": login, "type": typ}
     sandbox.tools.reply("gh", "api repos/acme/app/issues/7/comments", stdout=json.dumps([
         {"id": 1, "body": "talk", "created_at": "2026-02-01T00:00:00Z", "user": user("alice")},
         {"id": 2, "body": "bot says", "created_at": "2026-02-01T01:00:00Z", "user": user("ci-bot", "Bot")}]))
@@ -204,6 +208,8 @@ def test_parity_with_the_script(cli, sandbox, repos):
     final = sandbox.state("T-1")
     for k in ("updated", "last_checked_at"):
         final.pop(k), st_a.pop(k)
+    for r in final["repos"]:
+        assert r.pop("held") == []  # the script has no trust check; nobody was held back here
     assert final["repos"] == st_a["repos"]
 
 

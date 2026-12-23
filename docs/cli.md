@@ -26,6 +26,7 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 | `factory import profile` | A profile made from this clone's agent.env. | `bin/profile.sh import` |
 | `factory init pack` | A private local pack of agents and lessons. | `bin/pack.sh init` |
 | `factory interview` | Interview the owner about a new issue: questions, then a draft of it. | new |
+| `factory allow <ticket> <repo> <kind> <id> <sha256>` | Let one held text from an outside author reach the agents: exactly the text whose hash you saw on the board. Refuses an unknown, ambiguous or changed item. The owner's action only: never an agent's. | new |
 | `factory key` | Print the secret key every POST to a board or the hub needs (made on first use); `--rotate` makes a new one. The owner's action only: never an agent's. | new |
 | `factory list agents` | Every agent, where it comes from, what is wrong with it. | `bin/pack.sh agents` |
 | `factory list decisions` | Every request and its verdict, as JSON. | `bin/dash.sh decisions` |
