@@ -51,7 +51,7 @@ let DEC_OPEN = null;
 let AGENTS_OPEN = false, LESSONS_PENDING = 0, LESSONS_OPEN = false;
 // The decisions window: the list is loaded here, drawn by components/Decisions.mjs
 async function viewDecisions(ticket, update) {
-  if (update && DEC_OPEN !== ticket) return;
+  if (update && (!ticket || DEC_OPEN !== ticket)) return;   // no ticket: closed since the update was asked for
   if (!await loadDecisions(ticket) || update) return;
   OUTPUT_OPEN = null; DEC_OPEN = ticket;
   setModalTitle(ticket, " — decisions");

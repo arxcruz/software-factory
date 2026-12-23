@@ -1249,6 +1249,20 @@ await t("app: the window title is given the task's link (none for the project wi
   assert.equal(said, "A-1: could not run build:1: the builder changed nothing. It said: Why I stopped …", "a long reason is one short line in the notice");
 });
 
+await t("app: the approvals window closed right after an approval is not loaded again", async () => {
+  const calls = [], later = [], realTimeout = globalThis.setTimeout;
+  globalThis.fetch = async url => { calls.push(url); return url.startsWith("/api/decisions/") && url !== "/api/decisions/T-1" ? {ok: false, text: async () => '"no such job"'} : {ok: true, json: async () => url === "/api/jobs" ? {jobs: [], decisions: []} : []}; };
+  document.querySelectorAll = () => [];
+  await app.actions.viewDecisions("T-1");
+  globalThis.setTimeout = (fn, ms, ...rest) => ms === 1800 ? later.push(fn) : realTimeout(fn, ms, ...rest);
+  try { await app.actions.decide(5, "approved"); } finally { globalThis.setTimeout = realTimeout; }
+  assert.equal(later.length, 1, "an open approvals window is loaded again a moment later");
+  app.actions.closeModal(); calls.length = 0; later[0](); await settle();
+  assert.deepEqual(calls.filter(u => u.startsWith("/api/decisions/")), [], "no request once it is closed");
+  assert.ok(!toasts.get().list.some(x => /no such job/.test(x.text)));
+  delete document.querySelectorAll;
+});
+
 await t("app: a window open on a job that disappeared is closed once with a notice, and the project chat stays", async () => {
   const jobs = [{ticket: "T-1", running: false, events: []}]; const calls = [];
   globalThis.fetch = async url => { calls.push(url); return url.startsWith("/api/output/") ? {ok: true, json: async () => ({entries: [], chat: [], activity: [], live: []})} : {ok: true, json: async () => ({jobs, decisions: [], todo_tickets: [], backlog_tickets: []})}; };
