@@ -3,6 +3,7 @@
 The builder agent only edits files in one worktree. Everything else is
 done here: preconditions, gate, amending the single commit, pushing.
 """
+import hashlib
 import json
 import os
 import re
@@ -22,6 +23,7 @@ ENGINE = Path(__file__).resolve().parents[2]
 EXECUTED_BY_CHECKS = ("tox.ini", "setup.py", "setup.cfg", "pyproject.toml", "noxfile.py",
                       "conftest.py", "Makefile", ".pre-commit-config.yaml")
 ATTEMPTS = 3
+CONTINUES = 2       # how many times in a row a retry goes on from kept work; then it starts from nothing
 # the builder's machine-readable answer (title, description): read by the builder module, never shown to the owner
 FACTORY_BLOCK = re.compile(r"```factory\s*\n.*?\n```", re.S)
 
@@ -172,7 +174,8 @@ def both_ends(text, start=12000, end=6000):
     return text if len(text) <= start + end else f"{text[:start]}\n[...]\n{text[-end:]}"
 
 
-def prompt_for(job, repo, instructions, project_rules, failure="", template="fix.md", cfg=None):
+def prompt_for(job, repo, instructions, project_rules, failure="", template="fix.md", cfg=None,
+               continued=False):
     parts = [pack.prompt(template.removesuffix(".md"), cfg),
              f"Job {job.name}, repository {repo}. Your working directory is its worktree."]
     if project_rules.is_file():
@@ -180,15 +183,65 @@ def prompt_for(job, repo, instructions, project_rules, failure="", template="fix
     if (job / "spec.md").is_file():
         parts.append("## Spec\n\n" + (job / "spec.md").read_text())
     parts.append("## What to do now\n\n" + instructions)
+    if continued:
+        parts.append("## This work is already begun\n\nThe worktree holds the uncommitted work of an earlier run "
+                     "that the checks stopped. Read it, keep what is right and correct the rest: do not start over.")
     if failure:
         parts.append("## The checks failed after your last edit\n\n" + both_ends(failure))
     return "\n\n".join(parts)
 
 
+def _kept_file(job, repo):
+    return job / "fixes" / f".kept-{repo}.json"
+
+
+def _same_work(job, instructions, template):
+    """Identifies what was asked for: kept work is only continued for the same instructions and spec."""
+    spec = job / "spec.md"
+    asked = [template, instructions, spec.read_text() if spec.is_file() else ""]
+    return hashlib.sha256(json.dumps(asked).encode()).hexdigest()
+
+
+def _continue_kept(job, repo, worktree, key, progress):
+    """Put the work of the last run, stopped by the checks, back into the worktree (staged).
+    Returns its record, or None when there is none, it was for something else, or it no longer fits."""
+    try:
+        kept = json.loads(_kept_file(job, repo).read_text())
+        patch = job / "fixes" / Path(kept["patch"]).name
+        if kept["key"] != key or kept["continued"] >= CONTINUES or not patch.is_file():
+            return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    r = subprocess.run(["git", "-C", str(worktree), "apply", "--index", "--whitespace=nowarn", str(patch.resolve())],
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:       # nothing was applied: git apply does all of it or none
+        progress("the work kept from the last run does not fit the code any more: starting again")
+        return None
+    return kept
+
+
+def _check_edit(job, repo, changed, gate_base, progress, which):
+    """Run the checks on what is staged. Returns (passed, the report)."""
+    risky = [f for f in changed if Path(f).name in EXECUTED_BY_CHECKS]
+    if risky and not verify.sandboxed():
+        raise FixError(f"the change edits {', '.join(risky)}, which the checks execute; "
+                       "review it by hand, or run this project's checks in a sandbox "
+                       "(docs/sandbox.md)", "risky-edit")
+    if risky:
+        progress(f"the change edits {', '.join(risky)}, which the checks execute: they run it in the sandbox")
+    progress(f"running checks ({which}){verify.unsandboxed_note(repo)}")
+    passed, output = gate(job, repo, gate_base)
+    if passed:
+        for line in let_through(job, repo):
+            progress(line)
+    return passed, output
+
+
 def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda step: None,
          template="build.md", empty_ok=False):
     """Let the builder edit until the checks pass; the result is left staged.
-    On failure the worktree is restored and the attempt saved as a patch.
+    On failure the worktree is restored and the attempt saved as a patch. When it was the checks that
+    stopped it, the next run for the same instructions and spec goes on from that patch.
 
     run_builder(prompt, worktree) -> the agent's summary.
     """
@@ -198,12 +251,23 @@ def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda st
     gate_base = git(worktree, "rev-parse", "HEAD~1", check=False) if template == "fix.md" else None
     pointer = (worktree / ".git").read_text()
     rules = config.config_path().with_name("project.md")
-    failure = ""
+    key = _same_work(job, instructions, template)
+    failure = summary = ""
+    kept = None
     try:
+        kept = _continue_kept(job, repo, worktree, key, progress)
+        if kept:        # the checks first: the reason they failed may be gone, and the builder needs today's
+            summary = str(kept.get("summary") or "")
+            progress("continuing from the work of the last run")
+            changed = git(worktree, "diff", "--cached", "--name-only").splitlines()
+            passed, failure = _check_edit(job, repo, changed, gate_base, progress, "on the work of the last run")
+            if passed:
+                _kept_file(job, repo).unlink(missing_ok=True)
+                return summary
         for attempt in range(1, ATTEMPTS + 1):
             progress(f"builder is editing (attempt {attempt}/{ATTEMPTS})")
             summary = run_builder(
-                prompt_for(job, repo, instructions, rules, failure, template, cfg), worktree)
+                prompt_for(job, repo, instructions, rules, failure, template, cfg, continued=bool(kept)), worktree)
             if (worktree / ".git").read_text() != pointer:
                 raise FixError("the builder touched .git: refusing to continue", "touched-git")
             git(worktree, "add", "-A")
@@ -212,28 +276,29 @@ def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda st
                 return summary
             if not changed:
                 raise FixError("the builder changed nothing. It said:\n\n" + FACTORY_BLOCK.sub("", summary).strip()[:3000], "no-edit")
-            risky = [f for f in changed if Path(f).name in EXECUTED_BY_CHECKS]
-            if risky and not verify.sandboxed():
-                raise FixError(f"the change edits {', '.join(risky)}, which the checks execute; "
-                               "review it by hand, or run this project's checks in a sandbox "
-                               "(docs/sandbox.md)", "risky-edit")
-            if risky:
-                progress(f"the change edits {', '.join(risky)}, which the checks execute: they run it in the sandbox")
-            progress(f"running checks (attempt {attempt}/{ATTEMPTS}){verify.unsandboxed_note(repo)}")
-            passed, output = gate(job, repo, gate_base)
+            passed, failure = _check_edit(job, repo, changed, gate_base, progress, f"attempt {attempt}/{ATTEMPTS}")
             if passed:
-                for line in let_through(job, repo):
-                    progress(line)
+                _kept_file(job, repo).unlink(missing_ok=True)
                 return summary
-            failure = output
         raise FixError(f"checks still fail after {ATTEMPTS} attempts:\n{failure[-800:]}", "checks-failed")
     except Exception as e:
-        if getattr(e, "signal", ""):
-            incidents.record_for_job(job, template.removesuffix(".md"), e.signal, str(e), step=repo)
-        patch = git(worktree, "diff", "--cached", start, check=False)
+        signal = getattr(e, "signal", "")
+        if signal:
+            incidents.record_for_job(job, template.removesuffix(".md"), signal, str(e), step=repo)
+        # as git wrote it (bytes, binary files too), so that it can be applied again
+        patch = subprocess.run(["git", "-C", str(worktree), "diff", "--cached", "--binary", start],
+                               capture_output=True, timeout=300).stdout
         if patch:  # keep the attempt, leave the worktree as it was
             (job / "fixes").mkdir(exist_ok=True)
-            (job / "fixes" / f"failed-{repo}-{int(time.time())}.patch").write_text(patch + "\n")
+            # a name of its own: a failure in the same second must not replace work that is kept for a retry
+            stem, n = f"failed-{repo}-{int(time.time())}", 1
+            while (saved := job / "fixes" / (f"{stem}.patch" if n == 1 else f"{stem}-{n}.patch")).exists():
+                n += 1
+            saved.write_bytes(patch)
+            if signal in ("checks-failed", "checks-unrunnable"):
+                times = kept["continued"] + (signal == "checks-failed") if kept else 0
+                _kept_file(job, repo).write_text(json.dumps(
+                    {"patch": saved.name, "key": key, "summary": summary, "continued": times}, indent=2) + "\n")
         if (worktree / ".git").read_text() == pointer:
             git(worktree, "reset", "--hard", start, check=False)
             git(worktree, "clean", "-fd", check=False)

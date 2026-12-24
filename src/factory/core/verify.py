@@ -36,6 +36,7 @@ FAILURE = re.compile("|".join((
     r"^\s*Failed\s+\S|\*\*\*Failed|' failed \(",      # .NET, CTest, Xcode
     r"\berror(:|\[\w+\]|\s+\w+\d+:|  )",             # gcc, clang, rustc, tsc, ESLint
 )))
+PLACE = re.compile(r"^\s*(\S*\.\w+):\d+(?:[:\s]|$)")       # "path/file.ext:12: ...", as linters and compilers print a finding
 HUNK = re.compile(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@")
 
 
@@ -293,7 +294,20 @@ def _run_checks(wt, base, say):
         if ours:
             say(f"  CHECK FAIL (findings in our changed files): {command}")
             for ln in ours[:SHOWN]:
-                say(f"    {ln}")
+                say(f"    {ln if len(ln) <= LINE else ln[:LINE] + ' [cut]'}")
+            # a line that names our file is often not the one that says what went wrong
+            rest = [ln for ln in log if not names_ours(ln)]
+            # a change here can break a file it does not touch, so an error there is shown too; a
+            # finding that does not look like an error (an old lint remark) is only counted
+            aside = [ln for ln in rest if PLACE.match(ln) and not FAILURE.search(ln)]
+            if rest := [ln for ln in rest if ln not in aside]:
+                say("  the rest of what the check said (not all of it has to be about this change):")
+                for ln in _telling(rest):
+                    say(f"    {ln}")
+            if aside:
+                files = list(dict.fromkeys(PLACE.match(ln).group(1) for ln in aside))
+                say(f"  and {len(aside)} line(s) about files this change does not touch: {', '.join(files[:10])}"
+                    + (" ..." if len(files) > 10 else ""))
             ok = False
         elif _fails_on_base(wrapper, wt, base, command, log, say):
             say(f"  {PRE_EXISTING} (it fails on the base commit too): {command}")

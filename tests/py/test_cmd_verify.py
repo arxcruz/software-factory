@@ -124,6 +124,42 @@ def test_error_a_check_that_names_our_file_fails(cli, sandbox, repos, tmp_path):
     assert "    src/mine.txt:3 broken" in r.out and "other.txt:1 old" not in r.out
 
 
+def test_error_the_reason_is_shown_with_the_lines_that_name_our_file(cli, sandbox, repos, tmp_path):
+    # seen on a real job: the builder got only the places in its test file, never the error itself
+    check = tmp_path / "check.sh"
+    check.write_text("#!/usr/bin/env bash\ncat <<'END'\n"
+                     "tests/test_new.py:85: in head\n    return git(where)\n"
+                     "/usr/lib/python3.12/subprocess.py:1955: in _execute_child\n    raise child_exception\n"
+                     "E   FileNotFoundError: [Errno 2] No such file or directory: 'repos/app'\n"
+                     "FAILED tests/test_new.py::test_a_missing_folder\nEND\nexit 1\n")
+    check.chmod(0o755)
+    wt = setup(sandbox, repos, config_extra=f', checks: ["{check}"]')
+    commit(wt, {"tests/test_new.py": "x\n"})
+    r = cli.python("verify", "T-1", "app")
+    assert r.rc == 1 and "CHECK FAIL (findings in our changed files)" in r.out
+    assert "    tests/test_new.py:85: in head" in r.out and "    FAILED tests/test_new.py::test_a_missing_folder" in r.out
+    assert "E   FileNotFoundError: [Errno 2] No such file or directory: 'repos/app'" in r.out
+    assert r.out.count("tests/test_new.py:85") == 1, "each line once"
+
+
+@pytest.mark.parametrize("ours,said,shown", [
+    ("api.h", "In file included from other.c:1:\napi.h:3:5: note: declared here\n"
+              "other.c:10:5: error: too few arguments to function 'open_it'",
+     "    other.c:10:5: error: too few arguments to function 'open_it'"),
+    ("a.go", "# example.com/app\n./a.go:4:2: declared and not used: x\n./b.go:12:5: undefined: Foo",
+     "  and 1 line(s) about files this change does not touch: ./b.go"),
+])
+def test_error_what_the_change_breaks_in_another_file_is_said(cli, sandbox, repos, tmp_path, ours, said, shown):
+    check = tmp_path / "check.sh"
+    check.write_text(f"#!/usr/bin/env bash\ncat <<'END'\n{said}\nEND\nexit 1\n")
+    check.chmod(0o755)
+    wt = setup(sandbox, repos, config_extra=f', checks: ["{check}"]')
+    commit(wt, {ours: "x\n"})
+    r = cli.python("verify", "T-1", "app")
+    assert r.rc == 1 and "CHECK FAIL (findings in our changed files)" in r.out
+    assert shown in r.out.splitlines()
+
+
 def test_happy_a_failure_that_does_not_name_our_files_is_pre_existing(cli, sandbox, repos, tmp_path):
     check = tmp_path / "check.sh"
     check.write_text("#!/usr/bin/env bash\necho 'elsewhere.txt:1 broken'\nexit 1\n")

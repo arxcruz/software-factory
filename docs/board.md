@@ -58,6 +58,12 @@ A stopped or dead fix or push shows a red `fix stopped` pill and counts in the *
 red border is unchanged: it still means failing CI or a job that stopped for a human. The pill goes away when you
 dismiss the step or the fix runs again.
 
+**Retry** on a build or fix that the checks stopped goes on from its work instead of starting over. The factory
+keeps the last attempt in the job's `fixes/` folder and puts it back, runs the checks on it, and only then asks
+the builder, with the new report. It starts from nothing when the spec or the instructions changed, when the work
+no longer fits the code, or after two continued runs that failed too. The activity says "continuing from the work
+of the last run".
+
 You can drag a card to another column to move the job to that stage (dropping sets the job's phase, as before); a move the runner refuses shows the reason in
 the corner. A task from the Backlog can only be dropped on To do. That *claims* it: the job is created and the
 task is assigned to you (asking first when someone else holds it), and nothing else happens until you press
