@@ -216,6 +216,10 @@ def test_happy_a_pid_running_the_board_script_is_ours(tmp_path):
     script.write_text("import time\ntime.sleep(30)\n")
     child = subprocess.Popen([sys.executable, str(script), "--no-open"])
     try:
+        # Linux shows an empty command line for a moment while the program starts
+        deadline = time.monotonic() + 5
+        while not serve._command_line(child.pid) and time.monotonic() < deadline:
+            time.sleep(0.02)
         assert serve._is_ours(child.pid) is True
     finally:
         child.kill()
