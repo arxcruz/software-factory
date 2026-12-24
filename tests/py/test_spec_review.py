@@ -111,6 +111,28 @@ def test_happy_the_reviewer_reads_the_task_and_the_spec_read_only_and_gives_a_ve
     assert "prompt of spec-review" in seen["prompt"] and "add a thing" in seen["prompt"] and "the spec text" in seen["prompt"]
 
 
+def test_happy_the_reviewer_is_told_what_was_already_asked_for(run, monkeypatch):
+    monkeypatch.delenv("FACTORY_AGENT", raising=False)      # these are the owner's own decisions
+    first = run.board.request("T-1", "spec:approve", "spec ready")
+    run.board.decide(first, "declined", "also support forks")
+    second = run.board.request("T-1", "spec:approve", "spec ready")
+    run.board.decide(second, "declined", "- add a time limit", by="spec-review")
+    run.sandbox.make_job("T-2")
+    other = run.board.request("T-2", "spec:approve", "spec ready")
+    run.board.decide(other, "declined", "another job's note")
+    seen, did = reviewer(run, monkeypatch, '```factory\n{"approved": true, "summary": "s", "findings": []}\n```')
+    assert run.runner.review_spec(run.cfg(), run.job, None, did)[0] is True
+    asked = seen["prompt"].split("## Changes already asked for in earlier versions of this spec")[1]
+    assert asked.index("### The owner\n\nalso support forks") < asked.index("### The spec reviewer\n\n- add a time limit")
+    assert "another job's note" not in seen["prompt"]
+
+
+def test_edge_a_first_spec_has_no_earlier_changes_section(run, monkeypatch):
+    seen, did = reviewer(run, monkeypatch, '```factory\n{"approved": true, "summary": "s", "findings": []}\n```')
+    run.runner.review_spec(run.cfg(), run.job, None, did)
+    assert "Changes already asked for" not in seen["prompt"]
+
+
 def test_happy_a_no_without_findings_uses_the_summary_as_the_reason(run, monkeypatch):
     seen, did = reviewer(run, monkeypatch, '```factory\n{"approved": false, "summary": "too vague", "findings": []}\n```')
     assert run.runner.review_spec(run.cfg(), run.job, None, did) == (False, ["too vague"], "too vague")

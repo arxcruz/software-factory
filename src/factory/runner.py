@@ -680,6 +680,17 @@ def spec_decision(job):
 SPEC_REVIEWER = "spec-review"
 
 
+def spec_changes_asked(job):
+    """What the owner and the reviewer asked to change in this job's earlier specs, oldest first."""
+    asked = []
+    for d in board.all_decisions():
+        if d.get("ticket") == job.name and d.get("action") == "spec:approve" and d.get("status") == "declined" \
+                and str(d.get("note") or "").strip():
+            who = "The spec reviewer" if d.get("decided_by") == SPEC_REVIEWER else "The owner"
+            asked.append(f"### {who}\n\n{str(d['note']).strip()}")
+    return asked
+
+
 def review_spec(cfg, job, requested, decision):
     """The spec reviewer reads the new spec. Returns (approved, findings), or None when it could not decide
     (the card then stays for the owner, with the reason)."""
@@ -696,6 +707,9 @@ def review_spec(cfg, job, requested, decision):
                         ("The spec to review", job / "spec.md")):
         if path.is_file():
             parts.append(f"## {title}\n\n" + path.read_text())
+    asked = spec_changes_asked(job)
+    if asked:       # without them the reviewer could send back what the owner asked for
+        parts.append("## Changes already asked for in earlier versions of this spec\n\n" + "\n\n".join(asked))
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     (job / "runs").mkdir(exist_ok=True)
     dash("note", job.name, f"spec reviewer is reading the spec ({name})")

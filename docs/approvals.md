@@ -62,7 +62,10 @@ the job's folder.
 
 By default you read every spec and approve it. With `spec_review: auto` (off until you switch it on), the
 `spec-review` agent reads each new spec first: against the task, your answers and research notes, the project
-rules and the cloned repositories (it can only read). Then:
+rules and the cloned repositories (it can only read). It also gets what you or it asked to change in earlier versions
+of the spec. It looks for what would make the result wrong: two jobs at once, a step that stops halfway, a retry, a
+service that does not answer, older files, another way to the same action. Wording and style are no reason to send
+a spec back. Rules of your own go in the project's `project.md`, which every agent reads. Then:
 
 - **It approves**: the approval is recorded as *approved by spec-review*, with its one-line summary, on the card and
   in the job's decision history, and the build starts as it does after your own approval
