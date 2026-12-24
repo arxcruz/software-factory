@@ -65,7 +65,32 @@ def scoped(cfg, job):
     return sorted(names, key=lambda n: "never-merge" in flags.get(n, []))
 
 
-def prepare_worktree(cfg, job, repo, memory, save):
+def spec_age_note(worktree, base, recorded, repo):
+    """Compare the commit the spec was written against with the one the worktree really starts from (the
+    merge base of its HEAD and the default branch, not the clone's branch as it is now). Returns a
+    sentence when they differ, else None. Any failure of the comparison gives None."""
+    try:
+        if not recorded:
+            return None
+        start = None
+        for ref in (base, f"upstream/{base}", f"origin/{base}"):
+            if fixer.git(worktree, "rev-parse", "--verify", "--quiet", ref + "^{commit}", check=False):
+                start = fixer.git(worktree, "merge-base", "HEAD", ref)
+                break
+        if not start or start == recorded:
+            return None
+        if subprocess.run(["git", "-C", str(worktree), "merge-base", "--is-ancestor", recorded, start],
+                          capture_output=True, timeout=60).returncode == 0:
+            kind = "newer"
+        else:
+            kind = "different"
+        return (f"{repo}: the build starts from a {kind} commit than the spec was written against "
+                f"(spec {recorded[:10]}, build {start[:10]})")
+    except Exception:
+        return None
+
+
+def prepare_worktree(cfg, job, repo, memory, save, note=None):
     """A fresh factory branch at the default branch, or the one we left."""
     try:
         worktrees.create(job.name, repo)
@@ -74,6 +99,11 @@ def prepare_worktree(cfg, job, repo, memory, save):
     worktree = job / "worktrees" / repo
     entry = next((r for r in cfg["repos"] if r["name"] == repo), {})
     base = entry.get("default_branch", "main")
+    if note:
+        recorded = memory.get("written_against")
+        said = spec_age_note(worktree, base, recorded.get(repo) if isinstance(recorded, dict) else None, repo)
+        if said:
+            note(said)
     branch = fixer.git(worktree, "branch", "--show-current")
     prefix = cfg["prefixes"]["branch"]
     if branch in ("", base, "main", "master") or (prefix and not branch.startswith(prefix)):
@@ -191,7 +221,7 @@ def build(cfg, job, ctx, memory, save):
     ctx.phase("build", "building the approved spec")
     for repo in repos:
         ctx.progress(f"{repo}: preparing the worktree")
-        _, _, done = prepare_worktree(cfg, job, repo, memory, save)
+        _, _, done = prepare_worktree(cfg, job, repo, memory, save, ctx.progress)
         if done:
             continue
         others = ", ".join(r for r in repos if r != repo) or "none"

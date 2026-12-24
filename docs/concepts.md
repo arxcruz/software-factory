@@ -84,6 +84,32 @@ Each repository of a project is one or the other. Your own repository has an `or
 and the pull request is opened inside it. A fork also has an `upstream` (the original); the branch goes to your
 fork and the pull request goes to the upstream.
 
+## When the clones are updated
+
+The spec agent, the spec reviewer and the research agent read the clones, so before each of them starts the
+factory brings every clone up to the remote's default branch (`upstream` for a fork). This is read-only: it
+fetches, then fast-forwards the default branch (`merge --ff-only`). It never pushes, rebases, resets or checks
+out, and never touches a job's worktree (`factory sync` is the command that does those things). When a job's
+worktree is made for the build, the clone is updated as before.
+
+A clone is left exactly as it is, with a note on the job's card naming the repository and the reason, when:
+
+- the fetch failed or took too long (each git command gets 60 s; git never asks for a password: prompts are
+  off and ssh runs with `BatchMode=yes`, unless you set `GIT_SSH_COMMAND` or `core.sshCommand` yourself);
+- the clone has uncommitted changes, or is on another branch than the default branch;
+- the default branch has diverged from the remote, or a rebase or merge is in progress;
+- another job is updating the same clone and did not finish in time. Updates of one clone take turns through a
+  lock file in `.git` (`factory-update.lock`, released if the process dies; a refresh waits 60 s, the build 120 s);
+- the repository is not cloned or its folder is missing.
+
+A clone that is only ahead of the remote is not out of date. The agent always runs, whatever the note says.
+
+The commit of each clone as the spec agent started is written by the factory (not the agent) at the end of
+`spec.md`, in a `## Written against` block with one `repo: commit` line per repository, and kept in the job's
+`runner.json`. When the build starts it compares that commit with the one the job's worktree really starts from
+(where its branch left the default branch). If the build starts from a newer or a different commit, a note says so
+with both short commits; the build goes on. A spec written before this existed has no record and gets no note.
+
 ## Label prefix
 
 The factory marks tasks with labels such as `factory:todo`, `factory:in-progress`, `factory:done`. `factory` is the

@@ -46,7 +46,7 @@ from factory import profiles
 from factory import tracker
 from factory import useragents
 from factory.core import decisions as board
-from factory.core import download, drafts, held, launcher, paths, refresh, tasks
+from factory.core import download, drafts, held, launcher, paths, refresh, tasks, worktrees
 from factory.core import fix_rounds as rounds
 from factory.core import refine as refinement
 from factory.core import state as jobstate
@@ -691,10 +691,41 @@ def spec_changes_asked(job):
     return asked
 
 
+def refresh_clones(cfg, job):
+    """Before an agent reads the clones: bring each up to its remote's default branch, read-only
+    (worktrees.refresh_clone). A clone that may be out of date gets a note on the card; the agent runs anyway.
+    Returns {repo: commit the agent will read} (a repo that is not cloned is left out)."""
+    commits = {}
+    for r in cfg.get("repos") or []:
+        try:
+            commit, warning = worktrees.refresh_clone(r, r.get("default_branch", "main"))
+        except Exception as e:          # never stops the agent
+            commit, warning = None, f"could not be updated: {e}"
+        if commit:
+            commits[r["name"]] = commit
+        if warning:
+            dash("note", job.name, f"{r['name']} may be out of date for this agent: {warning}")
+    return commits
+
+
+def written_against(job, commits):
+    """Record by code which commits a spec was written against: a `## Written against` block at the
+    end of spec.md (replacing any the agent wrote) and the same map in runner.json."""
+    spec = job / "spec.md"
+    text = re.sub(r"\n*^## Written against\b.*?(?=^## |\Z)", "\n\n", spec.read_text(), flags=re.S | re.M).rstrip()
+    if commits:
+        text += "\n\n## Written against\n\n" + "".join(f"{n}: {c}\n" for n, c in commits.items())
+    spec.write_text(text.rstrip("\n") + "\n")
+    memory = read_json(job / "runner.json", {})
+    memory["written_against"] = commits
+    write_json(job / "runner.json", memory)
+
+
 def review_spec(cfg, job, requested, decision):
     """The spec reviewer reads the new spec. Returns (approved, findings), or None when it could not decide
     (the card then stays for the owner, with the reason)."""
     name, env, adapter = prepare(cfg, job, requested)
+    refresh_clones(cfg, job)
     parts = [pack.prompt(SPEC_REVIEWER, cfg), f"Job: {job.name}. Your working directory is its folder."]
     rules = FACTORY_DIR / "project.md"
     if rules.is_file():
@@ -791,6 +822,7 @@ def write_and_review(cfg, job, requested, feedback=""):
 def write_spec(cfg, job, requested, feedback=""):
     """Run the spec agent: it either asks questions or returns a spec."""
     name, env, adapter = prepare(cfg, job, requested)
+    commits = refresh_clones(cfg, job)       # read right now: another job may move a clone while the agent works
     parts = [pack.prompt("spec"),
              f"Job: {job.name}. Your working directory is its folder."]
     rules = FACTORY_DIR / "project.md"
@@ -853,6 +885,7 @@ def write_spec(cfg, job, requested, feedback=""):
     if not scope or not text:
         raise RunnerError("the spec names no repository the factory may change")
     (job / "spec.md").write_text(text + "\n")
+    written_against(job, commits)
     state = read_json(job / "state.json", {})
     for repo in scope:
         jobstate.scope(job.name, repo)
@@ -1046,6 +1079,7 @@ def research(ticket, job, requested):
                               "Let them through on the board first")
         (job / "ticket.md").write_text(task["markdown"])
     name, env, adapter = prepare(cfg, job, requested)
+    refresh_clones(cfg, job)
     parts = [pack.prompt("research"),
              f"Job {ticket}. Your working directory is its folder."]
     rules = FACTORY_DIR / "project.md"
