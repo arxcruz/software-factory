@@ -6,6 +6,9 @@ import subprocess
 from pathlib import Path
 from urllib.parse import quote
 
+from factory import trust
+from factory.core import held
+
 
 class ForgeError(Exception):
     pass
@@ -97,40 +100,78 @@ def _get(host, path):
     return _run(["glab", "api", "--hostname", host, path])
 
 
-def read_mr(cfg, host, project, number):
-    """A merge request as Markdown: description, comments and diff."""
+HELD_TITLE = "(held: outside author)"
+
+
+def repo_name_of(cfg, host, project):
+    """The job's name for a forge project (what a held item is filed under), else the project path."""
+    for r in cfg.get("repos", []):
+        url = (r.get("upstream") or r.get("origin") or "").removesuffix(".git")
+        if r.get("host") == host and re.sub(r"^(?:\w+://)?(?:[^@/]+@)?[^:/]+[:/]", "", url) == project:
+            return r["name"]
+    return project
+
+
+def held_comment(who):
+    return f"> [comment by {who} held back: author not trusted]"
+
+
+def held_mr(number, who):
+    return f"[merge request !{number} by {who}: held back, author not trusted]"
+
+
+def read_mr(cfg, host, project, number, ticket=None):
+    """A merge request as Markdown: description, comments and diff. The title, the description and each
+    comment of an author who is not trusted are left out (kept for the owner under `ticket`, when given)."""
     if host not in allowed_hosts(cfg):
         raise ForgeError(f"{host} is not a host of this project")
     number = int(number)
     if not re.fullmatch(r"[\w./-]+", project) or ".." in project:
         raise ForgeError(f"bad project path '{project}'")
+    repo = repo_name_of(cfg, host, project)
+
+    def admit(kind, ident, who, uid, text, ts=None, file=None, line=None):
+        return trust.admit(cfg, host, project, ticket, repo, kind, ident, who, text, ts, uid, file, line,
+                           mr=number)[0]
+
     comments, diffs = [], []
     if "github" in host:
         base = f"repos/{project}"
         mr = _get(host, f"{base}/pulls/{number}")
         author, body, state = mr["user"]["login"], mr.get("body"), mr.get("state")
-        for c in (_get(host, f"{base}/issues/{number}/comments?per_page=100") or []) + \
-                 (_get(host, f"{base}/pulls/{number}/comments?per_page=100") or []):
-            comments.append((c.get("id"), c["user"]["login"], c.get("path"), c.get("line"),
-                             False, c.get("body", "")))
+        uid = None
+        for kind, route in (("comment", f"{base}/issues/{number}/comments?per_page=100"),
+                            ("review-comment", f"{base}/pulls/{number}/comments?per_page=100")):
+            for c in _get(host, route) or []:
+                who, text = (c.get("user") or {}).get("login"), c.get("body") or ""
+                if not admit(kind, c.get("id"), who, None, text, c.get("created_at"), c.get("path"), c.get("line")):
+                    text = held_comment(who)
+                comments.append((c.get("id"), who, c.get("path"), c.get("line"), False, text))
         for f in _get(host, f"{base}/pulls/{number}/files?per_page=100") or []:
             diffs.append((f.get("filename"), f.get("patch") or ""))
     else:
         base = f"projects/{quote(project, safe='')}/merge_requests/{number}"
         mr = _get(host, base)
         author = (mr.get("author") or {}).get("username")
+        uid = (mr.get("author") or {}).get("id")
         body, state = mr.get("description"), mr.get("state")
         for thread in _get(host, f"{base}/discussions?per_page=100") or []:
             for n in thread.get("notes", []):
                 if n.get("system"):
                     continue
                 pos = n.get("position") or {}
-                comments.append((n.get("id"), (n.get("author") or {}).get("username"),
-                                 pos.get("new_path"), pos.get("new_line"),
-                                 n.get("resolved"), n.get("body", "")))
+                who, text = (n.get("author") or {}).get("username"), n.get("body") or ""
+                if not admit("comment", n.get("id"), who, (n.get("author") or {}).get("id"), text,
+                             n.get("created_at"), pos.get("new_path"), pos.get("new_line")):
+                    text = held_comment(who)
+                comments.append((n.get("id"), who, pos.get("new_path"), pos.get("new_line"),
+                                 n.get("resolved"), text))
         for d in _get(host, f"{base}/diffs?per_page=100") or []:
             diffs.append((d.get("new_path"), d.get("diff") or ""))
-    parts = [f"# {project} !{number} — {mr.get('title')} ({state}, by {author})",
+    title = mr.get("title")
+    if not admit("merge request", number, author, uid, held.issue_text(title, body), mr.get("created_at")):
+        title, body = HELD_TITLE, held_mr(number, author)
+    parts = [f"# {project} !{number} — {title} ({state}, by {author})",
              body or "(no description)", "## Comments"]
     parts += [f"- id {i}, {who}{f' on {path}:{line}' if path else ''}"
               f"{' (resolved)' if done else ''}: {text[:2000]}"
@@ -140,17 +181,25 @@ def read_mr(cfg, host, project, number):
     return "\n\n".join(parts)[:120000]
 
 
-def list_mrs(cfg, repo):
+def list_mrs(cfg, repo, ticket=None):
     host, project = project_of(cfg, repo)
     if "github" in host:
-        items = [(m["number"], m["user"]["login"], m["title"])
+        items = [(m["number"], m["user"]["login"], None, m["title"], m.get("body"))
                  for m in _get(host, f"repos/{project}/pulls?state=open&per_page=50") or []]
     else:
-        items = [(m["iid"], (m.get("author") or {}).get("username"), m["title"])
+        items = [(m["iid"], (m.get("author") or {}).get("username"), (m.get("author") or {}).get("id"),
+                  m["title"], m.get("description"))
                  for m in _get(host, f"projects/{quote(project, safe='')}/merge_requests"
                                      "?state=opened&order_by=updated_at&per_page=50") or []]
+    name = repo_name_of(cfg, host, project)
+    shown = []
+    for n, who, uid, title, body in items:       # an outside author's title is not shown
+        if not trust.admit(cfg, host, project, ticket, name, "merge request", n, who,
+                           held.issue_text(title, body), None, uid, mr=n)[0]:
+            title = HELD_TITLE
+        shown.append((n, who, title))
     return f"# Open merge requests of {repo} ({project})\n\n" + "\n".join(
-        f"- !{n} by {who}: {title}" for n, who, title in items)
+        f"- !{n} by {who}: {title}" for n, who, title in shown)
 
 
 # --- CI that lives in the forge: GitHub Actions and GitLab CI -----------------

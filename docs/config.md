@@ -61,6 +61,39 @@ tasks.
 `type` is `zuul`, `github-actions`, `gitlab-ci` or `none`. Zuul also takes `api`, `tenant`, `bot` and
 `log_downloader` (see [INSTALL.md](../INSTALL.md#ci)).
 
+`bot` is the **exact account name** (any case) of the comments that carry Zuul's results; it defaults to `zuul`.
+A name that only contains `zuul` is an ordinary author. A Zuul app on GitHub is named like `name[bot]`, which
+the default does not match: set `bot` to that name. Results are read from comments only when `type` is `zuul`
+(a missing `type` is not Zuul), and the `bot` account is left out of the human comments only then too.
+
+## `trust`
+
+Who may reach the agents. On a public repository anyone can write an issue or a comment, so the factory
+checks the author of every text before an agent starts, from the author's **permission on the repository**
+as the forge reports it:
+
+```yaml
+trust:
+  users: [alice, bob]     # always trusted, besides the project owner (compared without case)
+  by_permission: true     # GitHub write, maintain or admin; GitLab Developer (30) or more
+```
+
+Both keys are optional (the defaults are the ones shown, with no `users`). The `project.owner` is always
+trusted. An author who is none of these, or whose permission cannot be read (an error, a timeout, a 404, a
+403), is **outside**: the text is held back from the agents and shown to you on the board, raw, with its author
+and an "outside" mark. See [board.md](board.md#text-from-outside) for how you let one through.
+
+- **Reviewers of a merge request from a fork:** GitHub answers 403 to the permission lookup unless the caller
+  can push, so every reviewer there counts as outside (the board shows the reason `forge refused (403)`).
+  Add the people you trust to `trust.users`.
+- A successful lookup is remembered for a few minutes; a failed one never is.
+- **In the hub:** the project's settings have a **Trust** tab: *Trusted logins* (comma separated; the people whose
+  comments and issues reach the agents besides the owner) and *Trust anyone who can write to the repository*
+  (`by_permission`). A login may hold letters, digits and `_ . [ ] @ -`. The tab sends the section only when you
+  changed it; the rest of `config.yaml`, comments included, stays as it is and a backup is kept.
+- **Run setup again** (`factory setup`) after updating: it adds the deny rule `Bash(*factory allow*)` to the
+  workspace's `.claude/settings.json`, so a Claude session cannot let text through for you.
+
 ## `profiles`
 
 `default` is the agent profile new jobs use; `allowed` lists the profiles the project may use. A project needs one

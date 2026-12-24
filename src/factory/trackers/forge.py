@@ -4,7 +4,11 @@ import re
 import subprocess
 from urllib.parse import quote
 
+from factory import trust
+from factory.core import held
 from factory.trackers.base import Backend, TrackerError, register
+
+HELD_TITLE = "(held: outside author)"
 
 
 class Forge(Backend):
@@ -64,6 +68,56 @@ class Forge(Backend):
     def names_of(self, issue):
         return [a.get("login") or a.get("username") for a in issue.get("assignees") or []]
 
+    # --- who may reach the agents (factory.trust) ------------------------------------------------
+
+    def screen(self, cfg, ticket, issue):
+        """The author of an issue and what that means for its text: {author, outside, reason, withheld}.
+        An outside author's title and description are withheld together, and kept for the owner in
+        jobs/.held/<ticket>.json unless the owner let exactly this text through."""
+        host, repo = self.repo(cfg)
+        login, uid = self.author_of(issue)
+        number = ticket.split("-", 1)[1]
+        ok, reason = trust.admit(cfg, host, repo, ticket, repo, "title+description", number, login,
+                                 held.issue_text(issue.get("title"), self.body_of(issue)),
+                                 issue.get("created_at"), uid)
+        return {"author": login, "outside": not ok or reason == "let through", "reason": reason,
+                "withheld": not ok}
+
+    def checker(self, cfg, ticket):
+        """check(kind, id, login, uid, text, ts) -> (shown, reason) for the texts of one issue."""
+        host, repo = self.repo(cfg)
+        return lambda kind, ident, login, uid, text, ts: trust.admit(
+            cfg, host, repo, ticket, repo, kind, ident, login, text, ts, uid)
+
+    def forget_deleted(self, cfg, ticket, listed):
+        """Held comments of this issue that were not listed stay held. Only a 404 for the comment itself
+        removes one (a failed request or a comment past the first 100 is no reason to forget it)."""
+        host, repo = self.repo(cfg)
+        for item in held.items(ticket, repo):
+            if item.get("kind") != "comment" or str(item.get("id")) in listed:
+                continue
+            try:
+                self.api(cfg, self.comment_path(repo, ticket.split("-", 1)[1], item.get("id")))
+            except TrackerError as e:
+                if held.is_not_found(str(e)):
+                    held.remove(ticket, repo, "comment", item.get("id"))
+            except (ValueError, subprocess.SubprocessError):
+                pass
+
+    def record(self, cfg, ticket, issue, people):
+        host, repo = self.repo(cfg)
+        comments = self.api(cfg, self.issue_path(cfg, ticket) + self.comments_route) or []
+        out = _task_record(ticket, issue, people, self.body_of(issue), comments, self.me(cfg),
+                           repo=repo, check=self.checker(cfg, ticket), author_of=self.author_of)
+        self.forget_deleted(cfg, ticket, {str(c.get("id")) for c in comments if isinstance(c, dict)})
+        return out
+
+    def decorate(self, record, info):
+        record.update(author=info["author"], outside=info["outside"], reason=info["reason"])
+        if info["withheld"]:
+            record["summary"] = HELD_TITLE
+        return record
+
     def todos(self, cfg):
         host, repo = self.repo(cfg)
         rules = self.todo_rules(cfg)
@@ -79,10 +133,12 @@ class Forge(Backend):
                     continue  # github lists pull requests as issues
                 number = issue.get("number") or issue.get("iid")
                 people = self.names_of(issue)
-                found.setdefault(f"issue-{number}", {
+                if f"issue-{number}" in found:
+                    continue
+                found[f"issue-{number}"] = self.decorate({
                     "ticket": f"issue-{number}", "summary": issue.get("title", ""),
                     "project": repo, "status": issue.get("state", ""), "matched": matched,
-                    "assignee": ", ".join(people), "people": people})
+                    "assignee": ", ".join(people), "people": people}, self.screen(cfg, f"issue-{number}", issue))
         if found:
             me = me or self.me(cfg)       # to tell the owner's own tasks from other people's
             for record in found.values():
@@ -115,9 +171,10 @@ class Forge(Backend):
         for issue in newest:
             people = self.names_of(issue)
             number = issue.get("number") or issue.get("iid")
-            out.append({"ticket": f"issue-{number}", "summary": issue.get("title", ""), "project": repo,
-                        "status": issue.get("state", ""), "matched": "backlog", "assignee": ", ".join(people),
-                        "mine": me in people})
+            out.append(self.decorate({
+                "ticket": f"issue-{number}", "summary": issue.get("title", ""), "project": repo,
+                "status": issue.get("state", ""), "matched": "backlog", "assignee": ", ".join(people),
+                "mine": me in people}, self.screen(cfg, f"issue-{number}", issue)))
         return out
 
     def url_template(self, cfg):
@@ -170,12 +227,22 @@ class GitHub(Forge):
         return (f"repos/{repo}/issues?state=open&sort=created&direction=desc&per_page=100&page={page}"
                 + (f"&labels={quote(label)}" if label else ""))
 
+    comments_route = "/comments?per_page=100"
+
+    def author_of(self, issue):
+        user = issue.get("user") or {}
+        return user.get("login"), user.get("id")
+
+    def body_of(self, issue):
+        return issue.get("body")
+
+    def comment_path(self, repo, number, comment_id):
+        return f"repos/{repo}/issues/comments/{int(comment_id)}"
+
     def task(self, cfg, ticket):
-        path = self.issue_path(cfg, ticket)
-        issue = self.api(cfg, path)
+        issue = self.api(cfg, self.issue_path(cfg, ticket))
         people = [a.get("login") for a in issue.get("assignees") or []]
-        comments = self.api(cfg, path + "/comments?per_page=100") or []
-        return _task_record(ticket, issue, people, issue.get("body"), comments, self.me(cfg))
+        return self.record(cfg, ticket, issue, people)
 
     def assign_to_me(self, cfg, ticket):
         # PATCH replaces the whole list, so the owner ends up the only assignee
@@ -226,12 +293,22 @@ class GitLab(Forge):
         return (f"projects/{quote(repo, safe='')}/issues?state=opened&order_by=created_at&sort=desc&per_page=100&page={page}"
                 + (f"&labels={quote(label)}" if label else ""))
 
+    comments_route = "/notes?per_page=100"
+
+    def author_of(self, issue):
+        user = issue.get("author") or {}
+        return user.get("username"), user.get("id")
+
+    def body_of(self, issue):
+        return issue.get("description")
+
+    def comment_path(self, repo, number, comment_id):
+        return f"projects/{quote(repo, safe='')}/issues/{number}/notes/{int(comment_id)}"
+
     def task(self, cfg, ticket):
-        path = self.issue_path(cfg, ticket)
-        issue = self.api(cfg, path)
+        issue = self.api(cfg, self.issue_path(cfg, ticket))
         people = [a.get("username") for a in issue.get("assignees") or []]
-        comments = self.api(cfg, path + "/notes?per_page=100") or []
-        return _task_record(ticket, issue, people, issue.get("description"), comments, self.me(cfg))
+        return self.record(cfg, ticket, issue, people)
 
     def assign_to_me(self, cfg, ticket):
         mine = (self.api(cfg, "user") or {}).get("id")
@@ -269,16 +346,40 @@ class GitLab(Forge):
         return fields
 
 
-def _task_record(ticket, issue, people, body, comments, me):
+def _task_record(ticket, issue, people, body, comments, me, repo=None, check=None, author_of=None):
+    """The task as Markdown for an agent. `check(kind, id, login, uid, text, ts) -> (shown, reason)` says
+    whether a text may reach an agent (without it none may). The title and the description of an issue
+    written by someone outside are held together; so is each outside comment. The record carries only
+    references to what was held, never its text."""
+    check = check or (lambda *a: (False, "unknown"))
+    number = ticket.split("-", 1)[-1]
+    login, uid = (author_of or (lambda i: ((i.get("user") or i.get("author") or {}).get("login")
+                                           or (i.get("author") or {}).get("username"), None)))(issue)
+    shown, _ = check("title+description", number, login, uid,
+                     f"{issue.get('title') or ''}\n\n{body or ''}", issue.get("created_at"))
+    title = issue.get("title", "") if shown else HELD_TITLE
+    text = (body or "(empty)") if shown else f"[issue #{number} by {login}: held back, author not trusted]"
+    refs = [] if shown else [{"repo": repo, "kind": "title+description", "id": number}]
     labels = [l["name"] if isinstance(l, dict) else l for l in issue.get("labels") or []]
-    parts = [f"# {ticket} — {issue.get('title', '')}",
+    parts = [f"# {ticket} — {title}",
              f"State: {issue.get('state')} · Assignees: {', '.join(people) or 'none'}",
              "Labels: " + (", ".join(labels) or "none"),
-             "## Description\n\n" + (body or "(empty)")]
-    written = [f"**{(c.get('user') or c.get('author') or {}).get('login') or (c.get('author') or {}).get('username')}**:\n"
-               f"{c.get('body', '')}" for c in comments if not c.get("system")]
+             "## Description\n\n" + text]
+    written = []
+    for c in comments:
+        if c.get("system"):
+            continue
+        who = (c.get("user") or c.get("author") or {}).get("login") or (c.get("author") or {}).get("username")
+        cid = (c.get("author") or {}).get("id") if c.get("author") else (c.get("user") or {}).get("id")
+        ok, _ = check("comment", c.get("id"), who, cid, c.get("body") or "", c.get("created_at"))
+        if ok:
+            written.append(f"**{who}**:\n{c.get('body', '')}")
+        else:
+            refs.append({"repo": repo, "kind": "comment", "id": c.get("id")})
+            written.append(f"> [comment by {who} held back: author not trusted]")
     if written:
         parts.append("## Comments\n\n" + "\n\n".join(written))
-    return {"summary": issue.get("title", ""), "status": issue.get("state", ""),
+    return {"summary": title, "status": issue.get("state", ""),
             "assigned_to_me": me in people, "assignee": ", ".join(people) or None,
+            "issue_held": not shown, "held": refs,
             "markdown": "\n\n".join(parts) + "\n"}

@@ -33,6 +33,25 @@ def backlog(exclude):
         raise FactoryError(f"backlog: {e}")
 
 
+def rewrite_ticket(ticket, say=lambda text: None):
+    """After a text was let through: the job's ticket.md is a snapshot, so write it again before the next agent
+    run. Best effort (the next fetch or research writes it too). The spec is not touched."""
+    from factory.core import paths
+    target = paths.job_dir(ticket) / "ticket.md"
+    if not target.is_file():
+        return False
+    from factory import tracker
+    try:
+        cfg = config.load()
+        task = tracker.task(cfg, ticket)
+    except Exception as e:
+        say(f"ticket.md was not refreshed ({e}); the next fetch will")
+        return False
+    target.write_text(task["markdown"])
+    say("ticket.md refreshed")
+    return True
+
+
 def save(records, out):
     """Write the list as the board's cache file, atomically."""
     write_json(out, records, indent=None)

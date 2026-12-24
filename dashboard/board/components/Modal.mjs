@@ -9,9 +9,10 @@ import {Lessons} from "/board/components/Lessons.mjs";
 import {Agents} from "/board/components/Agents.mjs";
 import {Questions} from "/board/components/Questions.mjs";
 import {NewIssue} from "/board/components/NewIssue.mjs";
+import {Held} from "/board/components/Held.mjs";
 
 // the windows, by the name the board asks for
-export const VIEWS = {decisions: Decisions, spec: Spec, output: Output, rca: Rca, lessons: Lessons, agents: Agents, questions: Questions, newIssue: NewIssue};
+export const VIEWS = {decisions: Decisions, spec: Spec, output: Output, rca: Rca, lessons: Lessons, agents: Agents, questions: Questions, newIssue: NewIssue, held: Held};
 
 const KEY = "factory.modal";
 

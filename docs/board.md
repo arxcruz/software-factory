@@ -117,6 +117,32 @@ window then takes the issue's title, with a link to it. The interview is kept wi
 
 Drafts are kept: close the window and the draft is in the list when you open it again.
 
+## Text from outside
+
+A card or a task whose text was written by someone the project does not trust (see
+[config.md](config.md#trust)) carries the author and an **outside** mark with the reason (`no permission`,
+`forge refused (403)`, `unknown`, `edited since you let it through`). No agent has read that text: the agents get a
+placeholder such as `[issue #7 by eve: held back, author not trusted]`, and the job's files carry only a count, ids
+and authors.
+
+- **Read and let through** on a card opens the held texts in full and raw (plain text, so an HTML comment or hidden
+  markup shows). **Let through** sends the item's repository, kind and id with the hash of the text you saw; a
+  text that changed since is refused. The same is `factory allow <ticket> <repo> <kind> <id> <sha256>`. It lets an
+  agent read that one text; it approves no action. `ticket.md` is written again before the next run.
+- **Start** on an outside task shows its title and description first; **Let through and start** records the hash
+  and starts the job. If the text changes before the job fetches it, the job holds it again and stops with a
+  message. The scheduler, claiming, `factory start` and `factory research` never let text through, even for a task
+  assigned to you or carrying a label (issue templates can set both).
+- The held view says "An agent reads an item only after you let it through"; an item you already let through shows
+  a **let through** mark in place of the button (it is also dropped from the card's held count). The same applies
+  to the title and description of an issue and to comments.
+- A held comment stays on the board while later polls run. It is released once when you let it through or its
+  author becomes trusted, and held again when its text is edited. The board's own refresh shows it once and keeps
+  the item; the runner's poll then gives it to the agents once (and, for an author who is trusted now, drops the
+  item). A held item belongs to one merge request: a poll of another merge request never releases, holds or
+  removes it. Only a 404 from the forge for that comment itself
+  removes it; a failed poll, a 403 or a comment past the latest 100 never does.
+
 ## Messages and notifications
 
 Short messages appear in the corner and go away by themselves; an error stays until you close it. The board asks

@@ -61,7 +61,7 @@ FIX_ROUNDS_MAX = 10
 CIS = ("zuul", "github-actions", "gitlab-ci", "none")
 FLAGS = ("context-only", "never-merge")
 REPO_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-SECTIONS = ("project", "prefixes", "tracker", "ci", "factory_issues", "profiles", "agent", "runner", "scheduler")
+SECTIONS = ("project", "prefixes", "tracker", "ci", "trust", "factory_issues", "profiles", "agent", "runner", "scheduler")
 
 HEADER = """\
 # software-factory project config. Yours to edit; ignored by git.
@@ -152,11 +152,31 @@ def _tracker(problems, answers):
 
 
 def _ci(problems, answers):
+    """ci.bot is the exact account name of the CI's comments (a Zuul app on GitHub is `name[bot]`)."""
     ci = dict(answers.get("ci") or {})
     ci["type"] = _one_of(problems, "ci.type", ci.get("type", "none"), CIS)
     if ci["type"] in ("github-actions", "gitlab-ci"):
         return {"type": ci["type"]}
     return ci
+
+
+def _trust(problems, answers):
+    """Who may reach the agents besides the owner: `users` (logins, any case) and whether the forge's
+    write permission counts (`by_permission`, on by default). None when the project sets nothing."""
+    t = answers.get("trust")
+    if t is None:
+        return None
+    if not isinstance(t, dict):
+        problems.append("trust: expected users and by_permission")
+        return None
+    for key in t:
+        if key not in ("users", "by_permission"):
+            problems.append(f"trust.{key}: not one of users, by_permission")
+    users = _words(t.get("users"))
+    for name in users:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.\[\]@-]*", name):
+            problems.append(f"trust.users: {name!r} is not a login")
+    return {"users": users, "by_permission": _flag(problems, "trust.by_permission", t.get("by_permission"), True)}
 
 
 def _policy(problems, answers):
@@ -332,6 +352,7 @@ def build_config(answers):
         "prefixes": _prefixes(answers),
         "tracker": _tracker(problems, answers),
         "ci": _ci(problems, answers),
+        "trust": _trust(problems, answers),
         "profiles": _profiles(problems, answers),
         "scheduler": _scheduler(problems, answers),
         "repos": _repos(problems, answers),
@@ -371,7 +392,7 @@ def write(path, data, say=print):
 # are. Only the text of the sections being changed is replaced, then the result is read back and
 # checked before anything is written.
 
-EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci", "prefixes", "repos", "agent")
+EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci", "prefixes", "repos", "agent", "trust")
 
 
 def _load(path):
@@ -393,7 +414,12 @@ def current(path):
     policy = dict(POLICY, new_task="show")
     policy.update(data.get("policy") or {})
     prefixes = config.normalize(data)["prefixes"]
+    trust = data.get("trust") if isinstance(data.get("trust"), dict) else {}
+    users = trust.get("users") or []
+    users = [users] if isinstance(users, str) else users
     return {"scheduler": scheduler, "policy": policy, "profiles": data.get("profiles") or {},
+            "trust": {"users": [str(u) for u in users] if isinstance(users, list) else [],
+                      "by_permission": trust.get("by_permission", True) is not False},
             "prefixes": {"label": prefixes["label"], "branch": prefixes["branch"]},
             "tracker": data.get("tracker") or {"type": "local"}, "ci": data.get("ci") or {"type": "none"},
             "agent": data.get("agent") if isinstance(data.get("agent"), dict) else {},
@@ -458,7 +484,8 @@ def edit(path, changes, say=print):
         if key == "profiles":               # the profiles section is set as a whole; {} switches it off
             answers = dict(change)
         builders = {"scheduler": _scheduler, "policy": _policy, "profiles": _profiles,
-                    "tracker": _tracker, "ci": _ci, "prefixes": _edited_prefixes, "agent": _agent}
+                    "tracker": _tracker, "ci": _ci, "prefixes": _edited_prefixes, "agent": _agent,
+                    "trust": _trust}
         wanted[key] = builders[key](problems, {key: answers})
     if problems:
         raise InvalidAnswers(problems)

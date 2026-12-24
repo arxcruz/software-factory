@@ -70,8 +70,9 @@ export function TodoCard({task, taskUrl, filter = {}, backlog = false}) {
       onDragStart=${startDrag(task.ticket)} onDragEnd=${endDrag}>
     <div class="card-top"><a class="ticket" href=${taskLink(taskUrl, task.ticket)} target="_blank" rel="noopener" onClick=${e => e.stopPropagation()}>${task.ticket}</a>
       <span class="pill muted">${backlog ? "backlog" : "todo"}</span></div>
-    ${task.summary ? html`<div class="sum">${task.summary}</div>` : ""}
+    ${task.title || task.summary ? html`<div class="sum">${task.title || task.summary}</div>` : ""}
     <div class="meta">${task.project || ""}${task.status ? " · " + task.status : ""}</div>
+    ${task.author ? html`<div class="meta">by ${task.author}${task.outside ? html` <span class="badge warn" title=${task.reason || ""}>outside</span> ${task.reason || ""}` : ""}</div>` : ""}
     <${Assignee} name=${task.assignee} mine=${task.mine} />
     ${why ? html`<div class="badges"><span class="badge">${why}</span></div>` : ""}
     <div class="card-actions">${backlog ? "" : html`<${Button} title="Investigate before speccing" name="researchTask" ticket=${task.ticket} cls="a-research" icon="research">research</${Button}>`}<${Button}

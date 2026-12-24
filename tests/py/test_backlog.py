@@ -15,7 +15,8 @@ from test_project_edit import make
 
 
 def cfg_of(kind="github", **backlog):
-    cfg = {"tracker": {"type": kind, "repo": "o/r", "host": f"{kind}.example"}, "prefixes": {"label": "factory"}}
+    cfg = {"tracker": {"type": kind, "repo": "o/r", "host": f"{kind}.example"}, "prefixes": {"label": "factory"},
+           "project": {"owner": "me"}}
     if backlog:
         cfg["tracker"]["backlog"] = backlog
     return cfg
@@ -110,12 +111,14 @@ def issue(n, created, labels=(), who=(), **more):
 
 def test_happy_github_lists_every_open_issue_newest_first_without_pull_requests_and_without_taken_ones(forge_calls):
     forge_calls.table["user"] = {"login": "me"}
-    forge_calls.table["repos/o/r/issues"] = [issue(5, "2026-05"), issue(4, "2026-04", pull_request={}), issue(3, "2026-03", who=["me"]),
+    forge_calls.table["repos/o/r/issues"] = [issue(5, "2026-05"), issue(4, "2026-04", pull_request={}), issue(3, "2026-03", who=["me"], user={"login": "me"}),
                                              issue(2, "2026-02", who=["ana"]), issue(1, "2026-01")]
     got = tracker.backlog(cfg_of(enabled=True, limit=3), {"issue-5"})
     assert [t["ticket"] for t in got] == ["issue-3", "issue-2", "issue-1"]           # 5 is taken, 4 is a pull request
     assert [(t["assignee"], t["mine"]) for t in got] == [("me", True), ("ana", False), ("", False)]
-    assert got[0] == {"ticket": "issue-3", "summary": "issue 3", "project": "o/r", "status": "open", "matched": "backlog", "assignee": "me", "mine": True}
+    assert got[0] == {"ticket": "issue-3", "summary": "issue 3", "project": "o/r", "status": "open", "matched": "backlog", "assignee": "me", "mine": True,
+                      "author": "me", "outside": False, "reason": "owner"}
+    assert got[1]["outside"] is True and got[1]["summary"] == "(held: outside author)"     # nobody the owner trusts wrote it
     assert forge_calls[0] == "repos/o/r/issues?state=open&sort=created&direction=desc&per_page=100&page=1"
     assert not any("labels=" in p for p in forge_calls)
 

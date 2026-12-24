@@ -1928,6 +1928,7 @@ printf 'export CLAUDE_CONFIG_DIR=/acct/work\nCLAUDE_BIN=%s\n' "$RS/stubs/claude"
 cp "$RS/profiles/work.env" "$RS/profiles/personal.env"
 cat "$FACTORY_CONFIG" > "$RS/config.yaml"
 echo 'profiles: {default: work, allowed: [work]}' >> "$RS/config.yaml"
+echo 'trust: {users: [bob]}' >> "$RS/config.yaml"
 echo '[]' > "$RS/notes.json"
 export RUNNER_NOTES="$RS/notes.json" AGENT_ARGS="$RS/args" AGENT_ENV_SEEN="$RS/env"
 run() { PATH="$RS/stubs:$PATH" JOBS_DIR="$RS/jobs" FACTORY_CONFIG="$RS/config.yaml" \
@@ -2050,7 +2051,7 @@ fi
 EOF
 chmod +x "$FXR/stubs/"*
 mkdir -p "$FXR/p"; printf 'CLAUDE_BIN=%s\n' "$FXR/stubs/claude" > "$FXR/p/work.env"
-printf 'prefixes: {label: factory, branch: factory/}\ntracker: {type: jira}\nci: {type: zuul, bot: zuul-bot}\nprofiles: {default: work, allowed: [work]}\npolicy: {tracker_label: never, tracker_comment: never, auto_fix: ask, push: ask, log_download: never}\nrepos:\n  - {name: app}\n' > "$FXR/config.yaml"
+printf 'prefixes: {label: factory, branch: factory/}\ntracker: {type: jira}\nci: {type: zuul, bot: zuul-bot}\ntrust: {users: [bob, me]}\nprofiles: {default: work, allowed: [work]}\npolicy: {tracker_label: never, tracker_comment: never, auto_fix: ask, push: ask, log_download: never}\nrepos:\n  - {name: app}\n' > "$FXR/config.yaml"
 echo '[{"author":{"username":"bob"},"created_at":"2099-01-01T00:00:00Z","body":"a should be 3","position":{"new_path":"a.yaml","new_line":1}}]' > "$FXR/notes.json"
 frun() { PATH="$FXR/stubs:$PATH" JOBS_DIR="$FXR/jobs" FACTORY_CONFIG="$FXR/config.yaml" \
          FACTORY_PROFILES_DIR="$FXR/p" RUNNER_NOTES="$FXR/notes.json" "$RUN" "$@" 2>&1; }
@@ -2282,7 +2283,7 @@ esac
 EOF
   chmod +x "$FXR/stubs/"*
   printf 'CLAUDE_BIN=%s\n' "$FXR/stubs/fetch-claude" > "$FXR/p/work.env"
-  printf 'profiles: {default: work, allowed: [work]}\nrepos:\n  - {name: app, host: gitlab.example.com, upstream: "git@gitlab.example.com:team/app.git"}\n' > "$FXR/fetch.yaml"
+  printf 'trust: {users: [bob, al]}\nprofiles: {default: work, allowed: [work]}\nrepos:\n  - {name: app, host: gitlab.example.com, upstream: "git@gitlab.example.com:team/app.git"}\n' > "$FXR/fetch.yaml"
   export FETCH_ARGS="$FXR/fetch-args"; : > "$FETCH_ARGS"; : > "$GLAB_CALLS"
   rm -f "$FXR/jobs/FIX-1"/{runner.json,chat.jsonl}
   say "what does https://gitlab.example.com/team/app/-/merge_requests/9 do?"
@@ -2585,7 +2586,7 @@ t "local comments go to a log beside the task, which is not itself a task"
 t "a task name cannot escape the tasks folder"
   got=$(tk "$TR/local.yaml" '(tracker.valid_id(cfg, "../x"), tracker.valid_id(cfg, "a/b"), tracker.valid_id(cfg, "ok-1"))')
   assert_eq "(False, False, True)" "$got" "ids" && ok || :
-printf 'tracker: {type: github, repo: team/app}\nprefixes: {label: f}\n' > "$TR/gh.yaml"
+printf 'tracker: {type: github, repo: team/app}\nprefixes: {label: f}\ntrust: {users: [bob, me]}\n' > "$TR/gh.yaml"
 cat > "$TR/stubs/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "$TRK_CALLS"
@@ -2593,8 +2594,8 @@ case "$*" in
   *" user") echo '{"login":"me"}' ;;
   *issues\?*assignee=me*) echo '[{"number":7,"title":"Seven","state":"open"},{"number":8,"title":"PR","pull_request":{}}]' ;;
   *issues\?*labels=*) echo '[{"number":7,"title":"Seven"},{"number":9,"title":"Nine","state":"open"}]' ;;
-  */comments\?*) echo '[{"user":{"login":"bob"},"body":"hi"}]' ;;
-  *issues/7) echo '{"title":"Seven","state":"open","body":"fix it","assignees":[{"login":"me"}],"labels":[{"name":"bug"}]}' ;;
+  */comments\?*) echo '[{"id":1,"user":{"login":"bob"},"body":"hi"}]' ;;
+  *issues/7) echo '{"title":"Seven","state":"open","body":"fix it","user":{"login":"me"},"assignees":[{"login":"me"}],"labels":[{"name":"bug"}]}' ;;
   *) echo '{}' ;;
 esac
 EOF
@@ -2640,7 +2641,7 @@ case "$*" in
 esac
 EOF
 chmod +x "$CIA/stubs/"*
-printf 'ci: {type: github-actions}\nrepos:\n  - {name: app, host: github.com}\n' > "$CIA/gh.yaml"
+printf 'ci: {type: github-actions}\ntrust: {users: [bob, amy]}\nrepos:\n  - {name: app, host: github.com}\n' > "$CIA/gh.yaml"
 printf 'ci: {type: gitlab-ci}\nrepos:\n  - {name: app, host: gitlab.example.com}\n' > "$CIA/gl.yaml"
 cirun() { PATH="$CIA/stubs:$PATH" JOBS_DIR="$CIA/jobs" FACTORY_CONFIG="$CIA/$1.yaml" "$FACTORY_DIR/bin/check.sh" CI-$1 2>&1; }
 t "github actions failure marks the repo ci-failed with the job link"

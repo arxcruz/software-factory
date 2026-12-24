@@ -78,6 +78,28 @@ def test_setup_adds_the_key_rule_to_a_settings_file_that_lacks_it(cli, sandbox, 
     assert deny[:2] == ["Bash(rm *)", "Bash(*factory decide*)"] and deny.count(KEY_RULE) == 1
 
 
+ALLOW_RULE = "Bash(*factory allow*)"
+
+
+def test_the_allow_command_is_denied_to_a_claude_session():
+    from factory.core import setup
+    assert setup.DENY_RULES == ("Bash(*dash.sh decide*)", "Bash(*factory decide*)", KEY_RULE, ALLOW_RULE)
+    assert ALLOW_RULE in json.loads((ROOT / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+
+
+def test_setup_gives_a_workspace_the_allow_rule(cli, sandbox, engine):
+    assert cli.python("setup").rc == 0 and cli.python("setup").rc == 0
+    deny = json.loads((sandbox.root / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+    assert deny.count(ALLOW_RULE) == 1
+
+
+def test_allow_refuses_for_an_agent(cli, sandbox):
+    sandbox.make_job("T-1")
+    r = cli.python("allow", "T-1", "app", "comment", "1", "0" * 64, env={"FACTORY_AGENT": "1"})
+    assert r.rc == 1 and "owner's action" in r.err
+    assert not (sandbox.jobs / ".held").exists()
+
+
 def test_the_command_refuses_for_an_agent(cli, sandbox):
     sandbox.make_job("T-1")
     cli.python("request", "T-1", "a", "d")

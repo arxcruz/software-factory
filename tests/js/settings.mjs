@@ -158,5 +158,17 @@ t("the note says when Arapuca is missing, and that without a sandbox the checks 
   assert.ok(sandboxNote({...v, "sandbox.required": true}, {}, {}).text.includes("will not run"));
 });
 
+t("trust: the fields start from the file (or the defaults), and a save sends the section only when it changed", () => {
+  const data = base(), v = initialValues(data);
+  assert.deepEqual([v["trust.users"], v["trust.by_permission"]], ["", true]);                      // no trust section: the defaults
+  assert.equal(changesFor(data, v).trust, undefined);                                              // untouched: nothing is invented
+  const had = {...base(), trust: {users: ["Alice", "bob"], by_permission: false}}, hv = initialValues(had);
+  assert.deepEqual([hv["trust.users"], hv["trust.by_permission"]], ["Alice, bob", false]);
+  assert.equal(changesFor(had, hv).trust, undefined);
+  assert.deepEqual(changesFor(data, {...v, "trust.users": " eve , Carol,, "}).trust, {users: ["eve", "Carol"], by_permission: true});
+  assert.deepEqual(changesFor(data, {...v, "trust.by_permission": false}).trust, {users: [], by_permission: false});
+  assert.deepEqual(changesFor(had, {...hv, "trust.users": ""}).trust, {users: [], by_permission: false});
+});
+
 console.log(failed ? failed + " failed" : "all passed");
 process.exit(failed ? 1 : 0);

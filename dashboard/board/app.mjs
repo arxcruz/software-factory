@@ -12,6 +12,7 @@ import {loadDecisions} from "/board/components/Decisions.mjs";
 import {specView} from "/board/components/Spec.mjs";
 import {loadOutput, outputView} from "/board/components/Output.mjs";
 import {rcaView} from "/board/components/Rca.mjs";
+import {heldView} from "/board/components/Held.mjs";
 import {loadLessons} from "/board/components/Lessons.mjs";
 import {loadAgents} from "/board/components/Agents.mjs";
 import {questionsView} from "/board/components/Questions.mjs";
@@ -147,7 +148,31 @@ async function viewActivity(ticket) {
   outputView.set({activity: Date.now()});
 }
 
+// What was held back from the agents (an outside author's text), raw, for the owner to read. `start` is the
+// confirmation of Start on an outside task: it shows the title and description, and letting them through starts the job.
+async function viewHeld(ticket, start = false) {
+  const r = await fetch("/api/held/" + encodeURIComponent(ticket));
+  if (!r.ok) { showError((await r.text()) || "could not read what was held"); return; }
+  OUTPUT_OPEN = null; DEC_OPEN = null;
+  heldView.set({ticket, items: (await r.json()).items || [], start});
+  setModalTitle(ticket, " — held from outside");
+  showModal("held");
+}
+async function letThrough(ticket, item, start) {
+  const r = await postJSON("/api/allow", {ticket, repo: item.repo, kind: item.kind, id: String(item.id), sha256: item.sha256});
+  if (!r.ok) { showError((await r.text()) || "not let through"); return; }
+  if (start) {
+    askNotifications();
+    const s = await postJSON("/api/jira-start/" + ticket);
+    if (!s.ok) showError((await s.text()) || "could not start");
+    closeModal();
+  } else await viewHeld(ticket);
+  setTimeout(refresh, 1000);
+}
+
 async function startTodo(ticket) {
+  const task = [...TODO_TICKETS, ...BACKLOG].find(t => t.ticket === ticket);
+  if (task?.outside && task.reason !== "let through") { await viewHeld(ticket, true); return; }
   if (!await confirmModal(`Start ${ticket}? It fetches the task, updates the tracker per your policy and writes a spec.`)) return;
   askNotifications();
   const r = await postJSON("/api/jira-start/" + ticket);
@@ -299,4 +324,4 @@ export function start() {
 }
 // what the components call by name (window.*), and what the tests replace
 export const actions = {decide, refresh, closeModal, openModal, viewDecisions, viewSpec, viewOutput, readDiff, viewActivity, viewLessons, viewAgents,
-  viewRca, viewBuildRcas, viewBuildRca, cleanRca, requestRca, requestCheck, requestCheckAll, startTodo, researchTask, startWork, setProfile, follow, viewNewIssue};
+  viewRca, viewBuildRcas, viewBuildRca, cleanRca, requestRca, requestCheck, requestCheckAll, startTodo, researchTask, startWork, setProfile, follow, viewNewIssue, viewHeld, letThrough};

@@ -12,7 +12,8 @@ export function Detail({job: j, decisions = []}) {
   const rcaReports = (j.rca || []).filter(r => r.has_report);
   const last = (s.history || []).slice(-1)[0];
   const ev = (j.events || []).slice(-1)[0];   // only the newest event: full histories made expanded cards unusably tall
-  const dropped = (s.replaced || []).filter(r => r.dropped_by === "owner");
+  const heldRefs = [...(s.held || []), ...(s.repos || []).flatMap(r => r.held || [])];   // ids and authors only
+  const dropped =(s.replaced || []).filter(r => r.dropped_by === "owner");
   const link = (url, text) => html`<a href=${url} target="_blank" rel="noopener">${text}</a>`;
   return html`<${"div"}>
     ${(s.repos || []).map(r => { const url = r.mr?.web_url || r.mr?.url; return html`
@@ -26,6 +27,9 @@ export function Detail({job: j, decisions = []}) {
     ${j.rca?.length ? html`<div class="dline" style="margin-top:6px"><b>rca</b> ${j.rca.map(r => r.build_id + (r.has_report ? " ✓" : " (logs only)")).join(", ")}</div>
       ${rcaReports.length ? html`<button data-readonly="1" onClick=${stop(() => window.viewRca(j.ticket))}>view RCA report</button> ` : null}
       <button onClick=${stop(() => window.cleanRca(j.ticket))}>delete logs</button>` : null}
+    ${heldRefs.length ? html`<div class="dline" style="margin-top:6px"><span class="badge warn">outside</span> ${heldRefs.length} held back from the agents
+      (${[...new Set(heldRefs.map(h => h.author).filter(Boolean))].join(", ") || "authors not trusted"})
+      <button data-readonly="1" onClick=${stop(() => window.viewHeld(j.ticket))}>read and let through</button></div>` : null}
     ${j.has_spec ? html`<button data-readonly="1" onClick=${stop(() => window.viewSpec(j.ticket))}>view spec</button> ` : null}
     ${last?.note ? html`<div class="dline" style="color:var(--muted)">${headline(last.note, 200)}</div>` : null}
     ${ev ? html`<div class="dline" style="margin-top:6px"><b>activity</b></div><div class="ev"><span class="ts">${ev.ts || ""}</span> ${headline(ev.text, 200)}</div>

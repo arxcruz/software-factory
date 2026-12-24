@@ -3,7 +3,7 @@ approval requests and the owner's decisions."""
 import json
 import os
 
-from factory.core import decisions, webkey
+from factory.core import decisions, held, tasks, webkey
 from factory.errors import FactoryError
 from factory.registry import add_object, command
 
@@ -67,6 +67,24 @@ def key(args):
     if os.environ.get("FACTORY_AGENT"):
         raise FactoryError("key is the owner's: an agent cannot read the key that unlocks the board")
     print(webkey.rotate() if args.rotate else webkey.load_or_create())
+
+
+def _allow_args(parser):
+    parser.add_argument("ticket")
+    parser.add_argument("repo", help="the repository the text is in")
+    parser.add_argument("kind", help="what it is: comment, review-comment, review, title+description, merge request")
+    parser.add_argument("id", help="its id there")
+    parser.add_argument("sha256", help="the hash of the full text, as the board shows it")
+
+
+@command("allow", "Let one held text reach the agents (exactly the text you saw). The owner's action only.",
+         arguments=_allow_args)
+def allow(args):
+    if os.environ.get("FACTORY_AGENT"):
+        raise FactoryError("allow is the owner's action: an agent cannot let text from an outside author through")
+    held.allow(args.ticket, args.repo, args.kind, args.id, args.sha256)
+    print(f"let through: {args.repo} {args.kind} {args.id} on {args.ticket}")
+    tasks.rewrite_ticket(args.ticket, print)
 
 
 def _decisions_args(parser):
