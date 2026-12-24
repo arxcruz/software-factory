@@ -612,7 +612,7 @@ function api(table) {
   return log;
 }
 const mountSettings = async (root, opts = {}) => {
-  const log = api({"/api/projects/demo/settings": body => body ? {data: {settings: SETTINGS, relabeled: opts.relabeled}} : {data: {settings: SETTINGS}},
+  const log = api({"/api/projects/demo/settings": body => body ? {data: {settings: opts.settings || SETTINGS, relabeled: opts.relabeled}} : {data: {settings: opts.settings || SETTINGS}},
     "/api/agents": () => ({data: AGENTS}), "/api/profiles": body => ({data: {...AGENTS, profiles: ["work", body.name || body.agent], made: body.name || body.agent}}), ...(opts.table || {})});
   const events = {closed: [], saved: []};
   const view = () => html`<${Settings} name="demo" agents=${opts.agents || AGENTS} setAgents=${() => {}} onClose=${m => events.closed.push(m)} onSaved=${m => events.saved.push(m)} /><${ConfirmHost} />`;
@@ -754,6 +754,16 @@ await t("settings: the model of the profile the project uses is shown and saved 
   assert.deepEqual(urls, ["/api/profiles/work/model", "/api/projects/demo/settings"], "the model first, then the settings");
   assert.deepEqual(log.find(([u]) => u === "/api/profiles/work/model")[1], {model: "claude-sonnet-5-5"});
   assert.equal(events.saved.length, 1);
+});
+await t("settings: the spec reviewer's profile is shown while spec review is `ask`, a removed one by name, and saving keeps or clears it", async root => {
+  const settings = {...SETTINGS, policy: {...SETTINGS.policy, spec_review: "ask"}, profiles: {default: "work", allowed: ["work"], spec_review: "old"}};
+  const {log} = await mountSettings(root, {settings});
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  const field = root.querySelector("#s-spec-review-profile");
+  assert.ok(field, "shown although the reviewer is off");
+  assert.deepEqual(texts(root, "#s-spec-review-profile option"), ["same as the job", "work", "old (not allowed)"]);
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  assert.equal(log.find(([u, b]) => u === "/api/projects/demo/settings" && b)[1].profiles.spec_review, "old", "other saves keep it");
 });
 await t("settings: an unchanged model is not sent; a refused one stops the save and says why", async root => {
   const agents = {...AGENTS, details: {work: {agent: "claude", model: "opus"}}};

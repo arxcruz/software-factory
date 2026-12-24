@@ -49,7 +49,7 @@ class World:
         (self.job / "ticket.md").write_text("# T-1\nadd a thing\n")
         self.notes, self.seen, self.prompts = [], [], []
         monkeypatch.setattr(runner, "dash", lambda kind, ticket, text: self.notes.append(text))
-        monkeypatch.setattr(runner, "prepare", lambda cfg, j, r: ("claude", {}, types.SimpleNamespace(capabilities=())))
+        monkeypatch.setattr(runner, "prepare", lambda cfg, j, r: ("claude", {}, types.SimpleNamespace(capabilities=(), model=lambda env: "")))
         monkeypatch.setattr(runner.pack, "prompt", lambda name, cfg=None: f"prompt of {name}")
         monkeypatch.setattr(runner, "job_phase", lambda *a: None)
         monkeypatch.setattr(runner, "fire", lambda *a: None)

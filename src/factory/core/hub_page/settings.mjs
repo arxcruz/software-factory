@@ -91,6 +91,7 @@ export function initialValues(data) {
     "ci.type": data.ci.type, "ci.api": data.ci.api || "", "ci.tenant": data.ci.tenant || "",
     "scheduler.enabled": !!data.scheduler.enabled, "scheduler.interval_minutes": String(data.scheduler.interval_minutes),
     "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).join(", "),
+    "profiles.spec_review": profiles.spec_review || "",
     "trust.users": ((data.trust || {}).users || []).join(", "), "trust.by_permission": (data.trust || {}).by_permission !== false,
     repos: repoRows(data.repos)};
   const agent = data.agent || {}, sandbox = sandboxOf(agent.checks_launcher);
@@ -98,6 +99,18 @@ export function initialValues(data) {
   values["sandbox.required"] = agent.sandbox_checks === "required";
   for (const [k, v] of Object.entries(data.policy)) values["policy." + k] = typeof v === "number" ? String(v) : v;
   return values;
+}
+
+// the spec reviewer's profile: "" (same as the job) and the allowed profiles; a saved one that is no
+// longer allowed stays in the list, marked, so the page does not look like "same as the job"
+export function reviewerChoices(values) {
+  const dflt = (values["profiles.default"] || "").trim();
+  const allowed = [...(dflt ? [dflt] : []), ...words(values["profiles.allowed"] || "").filter(o => o !== dflt)];
+  const saved = (values["profiles.spec_review"] || "").trim();
+  const labels = {"": "same as the job"};
+  const options = ["", ...allowed];
+  if (saved && !allowed.includes(saved)) { options.push(saved); labels[saved] = saved + " (not allowed)"; }
+  return {options, labels};
 }
 
 // which fields apply to the chosen tracker, CI and unattended-work setting
@@ -121,7 +134,8 @@ export function changesFor(data, values) {
   if (changes.scheduler.enabled) changes.scheduler.interval_minutes = get("scheduler.interval_minutes");
   for (const k of Object.keys(data.policy)) changes.policy[k] = get("policy." + k);
   const dflt = get("profiles.default").trim(), others = words(get("profiles.allowed"));
-  changes.profiles = dflt ? {default: dflt, allowed: [dflt, ...others.filter(o => o !== dflt)]} : {};
+  // spec_review is always sent, "" to clear it: the server keeps the keys a change leaves out
+  changes.profiles = dflt ? {default: dflt, allowed: [dflt, ...others.filter(o => o !== dflt)], spec_review: (get("profiles.spec_review") || "").trim()} : {};
   if (changes.ci.type === "zuul") { changes.ci.api = get("ci.api"); changes.ci.tenant = get("ci.tenant"); }
   if (["github", "gitlab"].includes(changes.tracker.type)) changes.tracker.repo = get("tracker.repo");
   if (changes.tracker.type === "jira") changes.tracker.project = get("tracker.project");

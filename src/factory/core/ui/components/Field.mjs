@@ -7,9 +7,10 @@ export function Field({label, help, hidden, children}) {
 }
 
 // a <select> over a list of values; "" shows as "(none)"
-export function Choice({options, value, onChange, id}) {
+// `labels` ({value: text}) says how some options read, for example "" as "same as the job"
+export function Choice({options, value, onChange, id, labels = {}}) {
   return html`<select id=${id} value=${value} onChange=${ev => onChange(ev.target.value)}>
-    ${options.map(o => html`<option value=${o} selected=${o === value}>${o || "(none)"}</option>`)}</select>`;
+    ${options.map(o => html`<option value=${o} selected=${o === value}>${labels[o] || o || "(none)"}</option>`)}</select>`;
 }
 
 // the same choice as a row of pills, one button each, for a few short options seen at a glance;

@@ -99,6 +99,25 @@ and an "outside" mark. See [board.md](board.md#text-from-outside) for how you le
 `default` is the agent profile new jobs use; `allowed` lists the profiles the project may use. A project needs one
 before any task can start. See [projects.md](projects.md#unattended-work-and-agent-accounts).
 
+`spec_review` (optional, one of `allowed`) is the profile of the spec reviewer, the agent that approves specs
+when `policy.spec_review` is `auto` ([approvals.md](approvals.md#a-reviewer-that-approves-specs-for-you)). It
+applies to that review only: the spec agent, the build and every other step keep using the job's profile, and
+the job's stored profile is not changed. Unset (or empty), the reviewer uses the job's profile, as before. The
+profile may use another agent program than the job's. If the named profile cannot be used (its file is gone,
+it is no longer in `allowed`, its program is missing or its settings are incomplete, for example an opencode
+profile without `provider/model`), nothing is approved: the spec waits for you, with the reason on the card,
+and the job's profile is never used instead. A name that is not in `allowed` is refused when you save it.
+
+A stronger model is worth the cost here. In the issue that asked for this, a mid-size model named a known
+problem in 8 of 11 faulty specs and approved two with security problems; a stronger one named one in all 6, at
+about 8 times the cost per review.
+
+`factory edit project <name> --set profiles.<key>=...` changes that one key and keeps the others
+(`--set profiles.spec_review=strong`; `--set profiles.allowed=work,strong` for a list; an empty value,
+`--set profiles.spec_review=`, removes the key). The settings page does the same, with a *Profile of the spec
+reviewer* choice that is always shown, also while the reviewer is off. Saving an empty profiles section
+(`profiles: {}` from the page) still switches the section off.
+
 ## `agent`
 
 Running in a sandbox (see [sandbox.md](sandbox.md#the-launcher)). Not in the hub's settings: write it in the file.
