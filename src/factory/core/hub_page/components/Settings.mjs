@@ -1,7 +1,7 @@
 import {html, useEffect, useRef, useState, api, problemText} from "/ui/lib.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Check, Choice, Field, Pills, Text} from "/ui/components/Field.mjs";
-import {POLICY_CHOICES, POLICY_HELP, SANDBOXES, sandboxNote, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
+import {POLICY_CHOICES, POLICY_HELP, SANDBOXES, sandboxNote, reviewerChoices, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
 
 const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox", "Trust"];
 
@@ -120,6 +120,8 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
             + "Saved to the profile, so it changes " + sharedWith + "."}>
         <${Text} id="s-profile-model" placeholder="the agent's default" value=${chosenModel} onChange=${v => setModels(m => ({...m, [chosen]: v}))} /><//>` : null}
       <${Field} label="Other profiles that may be used" help="comma separated; the one above is always allowed">${text("profiles.allowed")}<//>
+      <${Field} label="Profile of the spec reviewer" help="used only when the reviewer reads specs (Approvals). A stronger model is worth it here: it costs more per review but finds more of what is wrong with a spec. Empty: the job's own profile">
+        <${Choice} id="s-spec-review-profile" ...${reviewerChoices(values)} value=${values["profiles.spec_review"]} onChange=${set("profiles.spec_review")} /><//>
       <h3 style="margin:14px 0 0;font-size:14px">Make a profile</h3>
       <${Field} label="Agent"><${Choice} options=${agents.agents.map(a => a.name)} value=${made.agent} onChange=${v => setMade(m => ({...m, agent: v}))} /><//>
       <${Field} label="Profile name"><${Text} placeholder="same as the agent" value=${made.name} onChange=${v => setMade(m => ({...m, name: v}))} /><//>

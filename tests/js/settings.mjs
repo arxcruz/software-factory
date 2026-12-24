@@ -1,7 +1,7 @@
 // The settings logic of the hub page (src/factory/core/hub_page/settings.mjs), with no DOM: which fields apply,
 // and what a save sends. usage: node --import ./register.mjs settings.mjs
 import assert from "node:assert/strict";
-import {POLICY_CHOICES, POLICY_HELP, applies, checksLauncherFor, sandboxNote, sandboxOf, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile} from "/hub/settings.mjs";
+import {POLICY_CHOICES, POLICY_HELP, applies, checksLauncherFor, reviewerChoices, sandboxNote, sandboxOf, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile} from "/hub/settings.mjs";
 
 let failed = 0;
 const t = (name, fn) => { try { fn(); console.log("ok   " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n" + (e.stack || e)); } };
@@ -62,9 +62,24 @@ t("the Backlog fields: shown except for local, a default form sends nothing, a s
 });
 t("the profile choice: sent as the default and the only one allowed; none sends an empty section", () => {
   const data = base(), v = initialValues(data);
-  assert.deepEqual(changesFor(data, v).profiles, {default: "work", allowed: ["work"]});
-  assert.deepEqual(changesFor(data, {...v, "profiles.allowed": "a, work, b"}).profiles, {default: "work", allowed: ["work", "a", "b"]});
+  // spec_review is always sent ("" when empty): the server keeps the keys a change leaves out
+  assert.deepEqual(changesFor(data, v).profiles, {default: "work", allowed: ["work"], spec_review: ""});
+  assert.deepEqual(changesFor(data, {...v, "profiles.allowed": "a, work, b"}).profiles, {default: "work", allowed: ["work", "a", "b"], spec_review: ""});
   assert.deepEqual(changesFor(data, {...v, "profiles.default": ""}).profiles, {});
+});
+t("the spec reviewer's profile: loaded, kept when other settings are saved, cleared with an empty text", () => {
+  const data = {...base(), profiles: {default: "work", allowed: ["work", "strong"], spec_review: "strong"}}, v = initialValues(data);
+  assert.equal(v["profiles.spec_review"], "strong");
+  assert.equal(changesFor(data, {...v, "scheduler.enabled": true}).profiles.spec_review, "strong");
+  assert.equal(changesFor(data, {...v, "profiles.spec_review": ""}).profiles.spec_review, "");
+  assert.equal(initialValues(base())["profiles.spec_review"], "");
+});
+t("the reviewer choice: same as the job, the allowed ones, and a saved one no longer allowed by name", () => {
+  const v = initialValues({...base(), profiles: {default: "work", allowed: ["work", "strong"], spec_review: "strong"}});
+  assert.deepEqual(reviewerChoices(v).options, ["", "work", "strong"]);
+  assert.equal(reviewerChoices(v).labels[""], "same as the job");
+  const gone = reviewerChoices({...v, "profiles.allowed": "work", "profiles.spec_review": "old"});
+  assert.deepEqual(gone.options, ["", "work", "old"]); assert.equal(gone.labels.old, "old (not allowed)");
 });
 t("the label prefix is sent only when it changed, with the two questions", () => {
   const data = base(), v = initialValues(data);

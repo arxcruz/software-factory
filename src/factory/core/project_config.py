@@ -12,7 +12,9 @@ Answers (every key optional; what is missing gets the wizard's default):
     tracker    {type: local|github|gitlab|jira, ...fields of that type}
     ci         {type: zuul|github-actions|gitlab-ci|none, ...}
     policy     {<action>: auto|ask|never, spec_review: ask|auto, spec_review_rounds: 1-5, fix_rounds: 1-10, log_download: auto|never, new_task: show|start}
-    profiles   {default: <name or "">, allowed: [names]}
+    profiles   {default: <name or "">, allowed: [names], spec_review: <name in allowed, or "" for the
+               job's own profile>}: the spec reviewer's profile. In an edit only the keys given change;
+               {} switches the section off
     scheduler  {enabled: bool, interval_minutes: int}
     repos      [{name, origin, upstream, fork, default_branch, checks: [..], flags: [..]}]
                fork: yes = a fork (upstream, the original repository, is then required and the
@@ -210,7 +212,17 @@ def _profiles(problems, answers):
     if not default:
         return None
     names = _words(pr.get("allowed") or [default])
-    return {"default": default, "allowed": names if default in names else [default, *names]}
+    out = {"default": default, "allowed": names if default in names else [default, *names]}
+    reviewer = pr.get("spec_review")
+    if reviewer is not None and not isinstance(reviewer, str):
+        problems.append(f"profiles.spec_review: {reviewer!r} is not a profile name (or empty for the job's profile)")
+    elif _text(reviewer):
+        reviewer = _text(reviewer)
+        if reviewer not in out["allowed"]:
+            problems.append(f"profiles.spec_review: {reviewer!r} is not in profiles.allowed "
+                            f"({', '.join(out['allowed'])}); allow it first")
+        out["spec_review"] = reviewer
+    return out
 
 
 def _flag(problems, label, value, default):
@@ -481,8 +493,8 @@ def edit(path, changes, say=print):
             answers = dict(change)          # another kind of CI: the old one's keys do not carry over
         if key == "tracker" and "type" in change and change["type"] != merged["tracker"].get("type"):
             answers = dict(change)
-        if key == "profiles":               # the profiles section is set as a whole; {} switches it off
-            answers = dict(change)
+        if key == "profiles" and not change:    # {} switches the section off; any other change keeps the other keys
+            answers = {}
         builders = {"scheduler": _scheduler, "policy": _policy, "profiles": _profiles,
                     "tracker": _tracker, "ci": _ci, "prefixes": _edited_prefixes, "agent": _agent,
                     "trust": _trust}

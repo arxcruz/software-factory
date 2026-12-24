@@ -77,7 +77,12 @@ a spec back. Rules of your own go in the project's `project.md`, which every age
 - **It cannot decide** (the agent failed, timed out or gave no verdict): nothing is approved; the spec waits for you
   with the reason.
 
-It uses the job's agent profile like the other steps, so it costs a run. Approving is a decision the factory
+It uses the job's agent profile like the other steps, so it costs a run, unless `profiles.spec_review` names a
+profile for it (see [config.md](config.md#profiles)): that profile is used for the review only, and if it cannot
+be used the reviewer does not decide and does not fall back to the job's profile. The activity, the approval
+note and the findings say which profile and model reviewed. A stronger model is worth the cost here: in the
+issue's figures a mid-size model named a known problem in 8 of 11 faulty specs and approved two with security
+problems, a stronger one named one in all 6, at about 8 times the cost per review. Approving is a decision the factory
 otherwise reserves for you: this is the one place an agent's verdict becomes the decision, and only because you
 switched it on for the project.
 

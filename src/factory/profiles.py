@@ -5,6 +5,9 @@ A profile is a shell file in ~/.config/software-factory/profiles/<name>.env
 
     profiles: {default: work, allowed: [work, opencode]}
 
+`profiles.spec_review: <name>` (one of the allowed) is the profile the spec reviewer
+uses instead of the job's.
+
 A project without that section uses the older factory/agent.env.
 """
 import os
@@ -44,8 +47,8 @@ def resolve(cfg, requested=None):
             return "agent.env", legacy_env()
         raise ProfileError("no profile configured: choose an agent for this project (hub: "
                            "settings, Agent accounts), or run factory create profile <name>, "
-                           "then factory edit project <project> --set 'profiles={default: <name>, "
-                           "allowed: [<name>]}'")
+                           "then factory edit project <project> --set profiles.default=<name> "
+                           "--set profiles.allowed=<name>")
     if name not in allowed:
         raise ProfileError(f"profile '{name}' is not allowed for this project "
                            f"(allowed: {', '.join(allowed)})")

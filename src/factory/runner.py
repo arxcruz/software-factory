@@ -724,7 +724,14 @@ def written_against(job, commits):
 def review_spec(cfg, job, requested, decision):
     """The spec reviewer reads the new spec. Returns (approved, findings), or None when it could not decide
     (the card then stays for the owner, with the reason)."""
-    name, env, adapter = prepare(cfg, job, requested)
+    try:
+        name, model, env, adapter = check_step_profile(cfg, job, requested, "spec_review")
+    except RunnerError as e:
+        why = str(e)
+        board.attach(decision, "review", f"The spec reviewer could not decide: {why}")
+        dash("note", job.name, f"the spec reviewer could not decide ({why[:120]}): the spec waits for you")
+        return None
+    who = f"{name}, {model or 'the agent default'}"
     refresh_clones(cfg, job)
     parts = [pack.prompt(SPEC_REVIEWER, cfg), f"Job: {job.name}. Your working directory is its folder."]
     rules = FACTORY_DIR / "project.md"
@@ -743,7 +750,7 @@ def review_spec(cfg, job, requested, decision):
         parts.append("## Changes already asked for in earlier versions of this spec\n\n" + "\n\n".join(asked))
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     (job / "runs").mkdir(exist_ok=True)
-    dash("note", job.name, f"spec reviewer is reading the spec ({name})")
+    dash("note", job.name, f"spec reviewer is reading the spec ({who})")
     timeout = int((cfg.get("runner") or {}).get("timeout", 1800))
     try:
         result = run_agent(adapter, env, "\n\n".join(parts), job, job / "runs" / f"{stamp}-spec-review.jsonl",
@@ -803,17 +810,21 @@ def write_and_review(cfg, job, requested, feedback=""):
         if verdict is None:
             return False
         approved, findings, summary = verdict
+        who = step_who(cfg, job, requested, "spec_review")
+        via = f" ({who})" if who else ""
         if approved:
-            board.decide(decision["id"], "approved", "approved by the spec reviewer" + (f": {summary}" if summary else ""),
-                         by=SPEC_REVIEWER)
+            board.decide(decision["id"], "approved",
+                         f"approved by the spec reviewer{via}" + (f": {summary}" if summary else ""), by=SPEC_REVIEWER)
             dash("note", job.name, "the spec reviewer approved the spec: building")
             return True
         text = "\n".join(f"- {f}" for f in findings)
         if round_ == rounds:
-            board.attach(decision["id"], "review", f"The spec reviewer is not satisfied after {round_} rounds:\n{text}")
+            board.attach(decision["id"], "review",
+                         f"The spec reviewer{via} is not satisfied after {round_} rounds:\n{text}")
             dash("note", job.name, "the spec reviewer is still not satisfied: the spec waits for you, with its findings")
             return False
-        board.decide(decision["id"], "declined", "the spec reviewer asked for these changes:\n" + text, by=SPEC_REVIEWER)
+        board.decide(decision["id"], "declined", f"the spec reviewer{via} asked for these changes:\n" + text,
+                     by=SPEC_REVIEWER)
         dash("note", job.name, f"the spec reviewer sent the spec back (round {round_}): {len(findings)} finding(s)")
         write_spec(cfg, job, requested, "The spec reviewer asked for these changes:\n" + text)
     return False
@@ -1305,12 +1316,58 @@ def prepare(cfg, job, requested):
         override = read_json(JOBS_DIR / ".settings.json", {}).get("default_profile")
         if override in ((cfg.get("profiles") or {}).get("allowed") or []):
             chosen = override
+    return load_profile(cfg, chosen)
+
+
+def load_profile(cfg, chosen):
     name, path = profiles.resolve(cfg, chosen)
     env = profiles.environment(path)
     adapter = agents.get(env.get("FACTORY_AGENT_TYPE", "claude"))
     if "read_only" not in adapter.capabilities:
         raise RunnerError(f"{adapter.name} cannot run read-only: refusing")
     return name, env, adapter
+
+
+def prepare_step(cfg, job, requested, key):
+    """Like `prepare`, for a step that may have a profile of its own (`profiles.<key>`). A named
+    profile is used as it is: the job's profile and `requested` are ignored, and nothing falls back
+    to them. Returns (name, model, env, adapter); the model is what the adapter says, "" if nothing."""
+    own = (cfg.get("profiles") or {}).get(key)
+    if isinstance(own, str) and own.strip():
+        name, env, adapter = load_profile(cfg, own.strip())
+    else:
+        name, env, adapter = prepare(cfg, job, requested)
+    return name, adapter.model(env) or "", env, adapter
+
+
+def step_who(cfg, job, requested, key):
+    """'<profile>, <model>' for the card; "" if it cannot be told."""
+    try:
+        name, model, _, _ = prepare_step(cfg, job, requested, key)
+    except Exception:
+        return ""
+    return f"{name}, {model or 'the agent default'}"
+
+
+def check_step_profile(cfg, job, requested, key):
+    """prepare_step plus a dry build of the adapter's environment, so that every way the profile can
+    be unusable shows up before the agent runs. Returns (name, model, env, adapter) or raises
+    RunnerError with a reason that holds no value from the profile."""
+    own = (cfg.get("profiles") or {}).get(key)
+    if not (isinstance(own, str) and own.strip()):
+        return prepare_step(cfg, job, requested, key)       # as before: the job's profile, errors stop the run
+    label = f"profile '{own.strip()}'"
+    env = {}
+    try:
+        name, model, env, adapter = prepare_step(cfg, job, requested, key)
+        adapter.environment(env, job / ".agent-config", permissions="read_only", read_dirs=read_dirs(job))
+    except (profiles.ProfileError, RunnerError, ValueError) as e:
+        why = str(e)
+        for value in env.values():      # an error must not carry a secret onto the card
+            if isinstance(value, str) and len(value) >= 8 and value in why:
+                why = why.replace(value, "***")
+        raise RunnerError(f"{label}: {why}")
+    return name, model, env, adapter
 
 
 PROJECT = ".project"

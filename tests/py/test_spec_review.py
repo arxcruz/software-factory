@@ -89,7 +89,8 @@ def test_unhappy_questions_instead_of_a_spec_are_not_reviewed(run, monkeypatch):
 
 def reviewer(run, monkeypatch, text=None, error=None):
     runner = run.runner
-    monkeypatch.setattr(runner, "prepare", lambda cfg, j, r: ("claude", {}, None))
+    plain = type("Plain", (), {"model": lambda self, env: ""})()      # the adapter prepare() would return
+    monkeypatch.setattr(runner, "prepare", lambda cfg, j, r: ("claude", {}, plain))
     monkeypatch.setattr(runner.pack, "prompt", lambda name, cfg=None: f"prompt of {name}")
     seen = {}
 
@@ -216,6 +217,139 @@ def test_happy_the_board_and_the_hub_show_it_as_reviewing_not_pending(sandbox, r
     assert hub._waiting(sandbox.root) == 0
     run.board.set_reviewing(did, False)
     assert [d["status"] for d in server.load_decisions()] == ["pending"] and hub._waiting(sandbox.root) == 1
+
+
+# ---- a profile of its own for the reviewer (profiles.spec_review) -----------------------------------
+
+VERDICT = '```factory\n{"approved": true, "summary": "ok", "findings": []}\n```'
+
+
+@pytest.fixture
+def own(run, monkeypatch, tmp_path):
+    """Profile files on disk, a job started with profile 'work', and run_agent / refresh_clones recorded."""
+    runner = run.runner
+    folder = tmp_path / "profiles"
+    folder.mkdir()
+    monkeypatch.setenv("FACTORY_PROFILES_DIR", str(folder))
+    home = tmp_path / "home"
+    (home / ".claude").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+
+    def profile(name, text):
+        (folder / f"{name}.env").write_text(text)
+    profile("work", "FACTORY_MODEL=small\n")
+    profile("strong", "FACTORY_MODEL=big\n")
+    profile("bare", "")
+    profile("oc", "FACTORY_AGENT_TYPE=opencode\nFACTORY_MODEL=prov/model\n")
+    profile("oc-nomodel", "FACTORY_AGENT_TYPE=opencode\n")
+    profile("weird", "FACTORY_AGENT_TYPE=nonesuch\n")
+    profile("cx", "FACTORY_AGENT_TYPE=codex\n")
+    (run.job / "runner.json").write_text(json.dumps({"profile": "work"}))
+    calls = {"agent": [], "clones": 0}
+    monkeypatch.setattr(runner.pack, "prompt", lambda name, cfg=None: "prompt")
+    monkeypatch.setattr(runner, "refresh_clones", lambda cfg, job: calls.update(clones=calls["clones"] + 1) or {})
+
+    def fake(adapter, env, prompt, cwd, log, timeout, permissions="read_only", **options):
+        calls["agent"].append((adapter.name, env.get("FACTORY_MODEL")))
+        return {"text": calls.get("text", VERDICT)}
+    monkeypatch.setattr(runner, "run_agent", fake)
+    (run.job / "spec.md").write_text("the spec text\n")
+    calls["did"] = run.board.request("T-1", "spec:approve", "spec ready")
+    calls["cfg"] = lambda reviewer=None, allowed=("work", "strong", "bare", "oc", "oc-nomodel", "weird", "cx", "gone"): {
+        "policy": {"spec_review": "auto"}, "repos": [],
+        "profiles": dict({"default": "work", "allowed": list(allowed)}, **({"spec_review": reviewer} if reviewer else {}))}
+    calls["card"] = lambda: next(x for x in run.board.all_decisions() if x["id"] == calls["did"])
+    return calls
+
+
+def test_happy_the_reviewer_runs_with_its_own_profile_and_the_activity_names_it(run, own):
+    assert run.runner.review_spec(own["cfg"]("strong"), run.job, None, own["did"])[0] is True
+    assert own["agent"] == [("claude", "big")]
+    assert any("spec reviewer is reading the spec (strong, big)" in a[-1] for a in run.notes)
+    assert json.loads((run.job / "runner.json").read_text()) == {"profile": "work"}
+
+
+def test_happy_without_the_setting_the_reviewer_uses_the_jobs_profile(run, own):
+    run.runner.review_spec(own["cfg"](), run.job, None, own["did"])
+    assert own["agent"] == [("claude", "small")]
+    run.runner.review_spec(own["cfg"](), run.job, "strong", own["did"])       # a job started with another profile
+    assert own["agent"][-1] == ("claude", "big")
+
+
+def test_happy_a_job_started_with_another_profile_still_gets_the_configured_reviewer(run, own):
+    run.runner.review_spec(own["cfg"]("strong"), run.job, "work", own["did"])
+    assert own["agent"] == [("claude", "big")]
+
+
+def test_happy_the_reviewer_may_use_another_agent_program_than_the_job(run, own):
+    run.runner.review_spec(own["cfg"]("oc"), run.job, None, own["did"])
+    assert own["agent"][0][0] == "opencode"
+
+
+def test_happy_the_spec_agent_keeps_the_jobs_profile_before_and_after_a_review_sends_it_back(run, own, monkeypatch):
+    seen = []
+
+    def write_spec(cfg, j, req, feedback=""):
+        seen.append(req)
+        did = run.board.request(j.name, "spec:approve", "spec ready")
+        (j / "runner.json").write_text(json.dumps({"profile": "work", "spec_decision": did}))
+    monkeypatch.setattr(run.runner, "write_spec", write_spec)
+    queue = [(False, ["x"], ""), (True, [], "")]
+    monkeypatch.setattr(run.runner, "review_spec", lambda cfg, j, req, did: queue.pop(0))
+    run.runner.write_and_review(own["cfg"]("strong"), run.job, "work")
+    assert seen == ["work", "work"]
+
+
+@pytest.mark.parametrize("reviewer,why", [("gone", "has no file"), ("elsewhere", "not allowed"),
+                                          ("weird", "unknown agent 'nonesuch'"),
+                                          ("oc-nomodel", "must set FACTORY_MODEL=provider/model")])
+def test_unhappy_an_unusable_reviewer_profile_approves_nothing_and_says_why(run, own, reviewer, why):
+    assert run.runner.review_spec(own["cfg"](reviewer), run.job, None, own["did"]) is None
+    card = own["card"]()
+    assert card["status"] == "pending" and f"profile '{reviewer}'" in card["review"] and why in card["review"]
+    assert "no verdict block" not in card["review"]
+    assert own["agent"] == [] and own["clones"] == 0, "nothing ran, no fallback to the job's profile"
+    assert any("could not decide" in a[-1] and why in a[-1] for a in run.notes)
+
+
+def test_unhappy_a_reviewer_program_that_is_missing_leaves_the_spec_with_the_owner(run, own, monkeypatch):
+    def refuse(cfg, chosen):
+        raise run.runner.RunnerError("codex cannot run read-only: refusing")
+    monkeypatch.setattr(run.runner, "load_profile", refuse)
+    assert run.runner.review_spec(own["cfg"]("strong"), run.job, None, own["did"]) is None
+    assert "cannot run read-only" in own["card"]()["review"] and own["agent"] == []
+
+
+def test_unhappy_a_reply_without_a_verdict_still_says_so(run, own):
+    own["text"] = "nothing"
+    assert run.runner.review_spec(own["cfg"]("strong"), run.job, None, own["did"]) is None
+    assert "no verdict block" in own["card"]()["review"]
+
+
+def test_unhappy_the_reason_holds_no_secret_of_the_profile(run, own, monkeypatch):
+    def leak(cfg, chosen):
+        raise ValueError("bad value sk-secret-123456")
+    monkeypatch.setattr(run.runner, "load_profile", leak)
+    run.runner.review_spec(own["cfg"]("strong"), run.job, None, own["did"])
+    assert "profile 'strong': bad value" in own["card"]()["review"]
+
+
+def test_happy_the_model_comes_from_the_adapter(run, own):
+    (run.sandbox.root / "x").mkdir(exist_ok=True)
+    home = __import__("pathlib").Path(__import__("os").environ["HOME"])
+    (home / ".claude" / "settings.json").write_text('{"model": "from-settings"}')
+    run.runner.review_spec(own["cfg"]("bare"), run.job, None, own["did"])
+    assert any("(bare, from-settings)" in a[-1] for a in run.notes)
+    run.runner.review_spec(own["cfg"]("cx"), run.job, None, own["did"])
+    assert any("(cx, the agent default)" in a[-1] for a in run.notes)
+
+
+def test_happy_the_card_says_which_profile_and_model_reviewed(run, own, monkeypatch):
+    run.board.set_reviewing(own["did"], True)
+    monkeypatch.setattr(run.runner, "write_spec", lambda *a, **k: None)
+    monkeypatch.setattr(run.runner, "spec_decision", lambda job: {"id": own["did"], "status": "pending"})
+    assert run.runner.write_and_review(own["cfg"]("strong"), run.job, None) is True
+    assert own["card"]()["note"] == "approved by the spec reviewer (strong, big): ok"
 
 
 # ---- how many rounds ------------------------------------------------------------------------
