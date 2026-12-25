@@ -1238,6 +1238,94 @@ await t("the search box: filters every column, counts and 'no match', Escape and
   boardState.set({search: "", jobs: [], todos: [], backlog: [], filter: {}});
 });
 
+await t("finishedAt: the last move to done, else updated, else created, else empty", async () => {
+  const {finishedAt} = cardsLib;
+  assert.equal(finishedAt({state: {updated: "U", history: [{to: "done", ts: "2026-01-01T00:00:00Z"}, {to: "build", ts: "2026-01-02T00:00:00Z"}, {to: "done", ts: "2026-01-03T00:00:00Z"}]}}), "2026-01-03T00:00:00Z");
+  assert.equal(finishedAt({state: {updated: "U", created: "C"}}), "U");
+  assert.equal(finishedAt({state: {created: "C", history: []}}), "C");
+  assert.equal(finishedAt({state: {}}), ""); assert.equal(finishedAt({}), "");
+});
+
+const doneJob = (n, ts, state = {}) => ({ticket: "issue-" + n, summary: "sum " + n, state: {phase: "done", repos: [{name: "app"}], history: ts ? [{to: "done", ts}] : [], ...state}});
+const stamp = n => `2026-02-${String(n).padStart(2, "0")}T10:00:00Z`;
+const manyDone = n => Array.from({length: n}, (_, i) => doneJob(100 + i, stamp(i + 1)));
+
+await t("doneView: newest first, ten shown, the older ones hidden unless expanded, searching or in need of the owner", async () => {
+  const {doneView, DONE_SHOWN} = cardsLib;
+  assert.equal(DONE_SHOWN, 10);
+  const five = manyDone(5), copy = [...five];
+  let v = doneView(five, {});
+  assert.deepEqual(v.shown.map(j => j.ticket), ["issue-104", "issue-103", "issue-102", "issue-101", "issue-100"]); assert.equal(v.hidden, 0);
+  assert.deepEqual(five, copy);                                                     // input untouched
+  const twelve = manyDone(12);
+  v = doneView(twelve, {}); assert.equal(v.shown.length, 10); assert.equal(v.hidden, 2); assert.equal(v.shown[0].ticket, "issue-111");
+  v = doneView(twelve, {expanded: true}); assert.equal(v.shown.length, 12); assert.equal(v.hidden, 0);
+  v = doneView(twelve, {searching: true}); assert.equal(v.shown.length, 12); assert.equal(v.hidden, 0);
+  const tie = doneView([doneJob(2, stamp(1)), doneJob(1, stamp(1))], {});
+  assert.deepEqual(tie.shown.map(j => j.ticket), ["issue-1", "issue-2"]);
+  const old = twelve[0];                                                            // the oldest: kept when it needs me
+  v = doneView(twelve, {decisions: [{ticket: old.ticket, status: "pending"}]});
+  assert.equal(v.shown.length, 11); assert.equal(v.hidden, 1); assert.equal(v.shown[10].ticket, old.ticket);
+  const stopped = manyDone(12); stopped[0].actions = [{kind: "fix", status: "stopped"}];
+  assert.equal(doneView(stopped, {}).shown.length, 11);
+  const failing = manyDone(12); failing[1].state.repos = [{name: "app", status: "ci-failed"}];
+  v = doneView(failing, {}); assert.equal(v.shown.length, 11); assert.equal(v.hidden, 1);
+});
+
+await t("the Done column: newest ten with a show-older button, show less, kept across a poll, never stored", async root => {
+  const stored = {}; globalThis.localStorage = {getItem: k => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; }};
+  window.detailHtml = () => "";
+  const base = {cols: COLS, todos: [], backlog: [], backlogEnabled: false, decisions: [], taskUrl: "", todoRule: "", open: null, filter: {}, search: "", doneExpanded: false};
+  const shown = () => root.querySelectorAll("#col-done .card").map(c => c.attrs["data-ticket"]);
+  const count = () => root.querySelector("#col-done .colhead .c").textContent;
+  const more = () => root.querySelector("#col-done .done-more");
+  boardState.set({...base, jobs: manyDone(10)});
+  render(html`<${Header} /><div id="board"><${Board} /></div>`, root); await settle();
+  assert.equal(more(), null); assert.equal(count(), "10");
+  const jobs = manyDone(13);
+  boardState.set({jobs}); await settle();
+  assert.equal(shown().length, 10); assert.deepEqual(shown(), Array.from({length: 10}, (_, i) => `issue-${112 - i}`)); assert.equal(count(), "13");
+  assert.equal(more().textContent.trim(), "show 3 older"); assert.equal(more().attrs["data-readonly"], "1");
+  await click(more());
+  assert.equal(shown().length, 13); assert.equal(more().textContent.trim(), "show less");
+  boardState.set({jobs: [...jobs], decisions: []}); await settle();                   // a poll keeps it
+  assert.equal(shown().length, 13);
+  await click(more());
+  assert.equal(shown().length, 10); assert.equal(more().textContent.trim(), "show 3 older");
+  assert.ok(!/done|expanded/i.test(JSON.stringify(stored)));
+  // an old job that needs me is shown, and N drops by one
+  boardState.set({decisions: [{ticket: "issue-100", status: "pending"}]}); await settle();
+  assert.equal(shown().length, 11); assert.ok(shown().includes("issue-100")); assert.equal(more().textContent.trim(), "show 2 older");
+  boardState.set({decisions: []});
+  const f = manyDone(13); f[0].state.repos = [{name: "app", status: "ci-failed"}];
+  boardState.set({jobs: f}); await settle();
+  assert.ok(shown().includes("issue-100")); assert.equal(more().textContent.trim(), "show 2 older");
+  // search: the limit is off
+  const s = [doneJob(14, stamp(1)), ...Array.from({length: 10}, (_, i) => doneJob(140 + i, stamp(i + 2))), ...Array.from({length: 4}, (_, i) => doneJob(200 + i, stamp(i + 20)))];
+  boardState.set({jobs: s}); await settle();
+  assert.equal(shown().length, 10); assert.equal(more().textContent.trim(), "show 5 older");
+  const input = root.querySelector("#board-search");
+  await type(input, "issue-14");
+  assert.equal(shown().length, 11); assert.ok(shown().includes("issue-14")); assert.equal(count(), "11"); assert.equal(more(), null);
+  await type(input, "");
+  assert.equal(shown().length, 10); assert.equal(more().textContent.trim(), "show 5 older");
+  assert.ok(!shown().includes("issue-141"));                                           // really hidden while collapsed
+  await type(input, "issue-141");
+  assert.deepEqual(shown(), ["issue-141"]); assert.equal(count(), "1"); assert.equal(more(), null);
+  await type(input, "");
+  assert.equal(shown().length, 10); assert.equal(more().textContent.trim(), "show 5 older");
+  // expanded, then a search: the earlier expanded view comes back
+  await click(more());
+  assert.equal(shown().length, 15); assert.equal(more().textContent.trim(), "show less");
+  await type(input, "issue-14");
+  assert.equal(shown().length, 11); assert.equal(more(), null);
+  await type(input, "");
+  assert.equal(shown().length, 15); assert.equal(more().textContent.trim(), "show less");
+  await click(more());
+  assert.equal(shown().length, 10);
+  boardState.set({jobs: [], search: "", decisions: [], doneExpanded: false});
+});
+
 test_header: {
   await t("header text: refreshing, when it last did and how many wait, nothing before the first", async () => {
     assert.equal(refreshText({running: true}), "refreshing…");

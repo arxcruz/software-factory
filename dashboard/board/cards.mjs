@@ -125,6 +125,32 @@ export function badgesOf(job, decisions) {
   return out;
 }
 
+// the Done column shows the newest finished jobs only
+export const DONE_SHOWN = 10;
+
+// when a job finished: the last move to "done" in its history, else updated, else created, else ""
+export function finishedAt(job) {
+  const s = job?.state || {};
+  const hist = Array.isArray(s.history) ? s.history : [];
+  for (let i = hist.length - 1; i >= 0; i--) {
+    if (hist[i] && hist[i].to === "done" && hist[i].ts) return String(hist[i].ts);
+  }
+  return String(s.updated || s.created || "");
+}
+
+// newest first (ties by ticket); the older ones are hidden unless expanded, searching, or they need the owner
+export function doneView(jobs, {expanded, searching, decisions} = {}) {
+  const sorted = [...jobs].sort((a, b) => {
+    const fa = finishedAt(a), fb = finishedAt(b);
+    if (fa !== fb) return fa < fb ? 1 : -1;
+    const ta = String(a.ticket ?? ""), tb = String(b.ticket ?? "");
+    return ta < tb ? -1 : ta > tb ? 1 : 0;
+  });
+  if (searching || expanded) return {shown: sorted, hidden: 0};
+  const shown = sorted.filter((j, i) => i < DONE_SHOWN || needsMe(j, decisions) || isFailing(j));
+  return {shown, hidden: sorted.length - shown.length};
+}
+
 // jobs per column key, in the order the server sent them
 export function byColumn(jobs, cols) {
   const out = {};

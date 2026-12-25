@@ -214,6 +214,8 @@ button.busy::before { content: ""; display: inline-block; width: 9px; height: 9p
 .lcard a { color: var(--accent); }
 .msg { font-size: calc(12px * var(--mz, 1)); margin-top: 5px; color: var(--muted); min-height: 1em; }
 .msg.err { color: var(--crit); }
+.done-more { align-self: center; background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); cursor: pointer; font-size: calc(12px * var(--mz, 1)); padding: 3px 10px; margin: 4px auto; }
+.done-more:hover { color: inherit; }
 .empty { color: var(--muted); font-size: calc(12px * var(--mz, 1)); text-align: center; padding: 14px 4px; }
 .ev { font-size: calc(12px * var(--mz, 1)); color: var(--muted); overflow-wrap: anywhere;
   margin: 2px 0; }

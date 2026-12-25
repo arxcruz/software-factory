@@ -1,7 +1,7 @@
 // The columns. What they show comes from `boardState`, which app.mjs fills after each poll.
 import {html, useState, useEffect, createStore, useStore, postJSON, refusalText} from "/ui/lib.mjs";
 import {showError} from "/ui/components/Toasts.mjs";
-import {byColumn, DROP_PHASE, searchWords, matchesSearch} from "/board/cards.mjs";
+import {byColumn, DROP_PHASE, searchWords, matchesSearch, doneView} from "/board/cards.mjs";
 import {Card, TodoCard} from "/board/components/Card.mjs";
 import {Detail} from "/board/components/Detail.mjs";
 
@@ -14,8 +14,10 @@ export function setFilter(key, on) {
 }
 
 // `search` is the text of the search box: kept across polls (they merge), never saved
-export const boardState = createStore({cols: [], jobs: [], todos: [], backlog: [], backlogEnabled: false, decisions: [], taskUrl: "", todoRule: "", open: null, filter: loadFilter(), search: ""});
+export const boardState = createStore({cols: [], jobs: [], todos: [], backlog: [], backlogEnabled: false, decisions: [], taskUrl: "", todoRule: "", open: null, filter: loadFilter(), search: "", doneExpanded: false});
 export const setSearch = text => boardState.set({search: String(text ?? "")});
+// the Done column's "show N older": kept across polls (they merge), never saved
+export const setDoneExpanded = on => boardState.set({doneExpanded: !!on});
 
 // the server answers an error as a JSON string: show the text, not its quotes
 const said = async (r, fallback) => refusalText(r.status, (await r.text()).replace(/^"|"$/g, "")) || fallback;
@@ -44,7 +46,7 @@ export async function drop(ticket, column, {todoTickets, jobs, backlogTickets = 
   if (r.ok) refresh(); else showError(await said(r, "phase change failed"));
 }
 
-function Column({id, title, jobs, todos, over, onOver, onDrop, searching, children}) {
+function Column({id, title, jobs, todos, over, onOver, onDrop, searching, footer, children}) {
   const count = jobs.length + todos.length;
   const droppable = id in DROP_PHASE;
   const events = droppable ? {
@@ -55,6 +57,7 @@ function Column({id, title, jobs, todos, over, onOver, onDrop, searching, childr
   return html`<div class=${"col" + (over ? " dragover" : "")} id=${"col-" + id} data-col=${droppable ? id : undefined} ...${events}>
     <div class="colhead"><span class="t">${title}</span><span class="c">${count}</span></div>
     ${children}
+    ${footer || ""}
     ${count ? "" : searching ? html`<div class="empty">no match</div>` : html`<div class="empty">empty${id === "todo" && boardState.get().todoRule ? html` — ${boardState.get().todoRule}` : ""}${id === "backlog" ? " — no open task matches the Backlog settings" : ""}</div>`}
   </div>`;
 }
@@ -74,10 +77,19 @@ export function Board() {
   const toggle = ticket => boardState.set({open: st.open === ticket ? null : ticket});
   const doDrop = (ticket, column) => drop(ticket, column, {
     todoTickets: new Set(st.todos.map(t => t.ticket)), backlogTickets: new Set(st.backlog.map(t => t.ticket)), jobs: Object.fromEntries(st.jobs.map(j => [j.ticket, j]))});
+  const doneAll = jobs.done || [];
+  const done = doneView(doneAll, {expanded: st.doneExpanded, searching, decisions: st.decisions});
+  const collapsed = doneView(doneAll, {expanded: false, searching: false, decisions: st.decisions});
+  const doneButton = searching ? "" : done.hidden > 0
+    ? html`<button class="done-more" data-readonly="1" onClick=${() => setDoneExpanded(true)}>show ${done.hidden} older</button>`
+    : st.doneExpanded && collapsed.hidden > 0
+      ? html`<button class="done-more" data-readonly="1" onClick=${() => setDoneExpanded(false)}>show less</button>`
+      : "";
+  const shownIn = key => key === "done" ? done.shown : (jobs[key] || []);
   return html`${cols.map(([key, title]) => html`
     <${Column} id=${key} title=${title} jobs=${jobs[key] || []} todos=${key === "todo" ? todos : key === "backlog" ? backlog : []} searching=${searching}
-        over=${over === key} onOver=${setOver} onDrop=${doDrop}>
-      ${(jobs[key] || []).map(j => html`<${Card} key=${j.ticket} job=${j} filter=${st.filter} decisions=${st.decisions} taskUrl=${st.taskUrl}
+        footer=${key === "done" ? doneButton : ""} over=${over === key} onOver=${setOver} onDrop=${doDrop}>
+      ${shownIn(key).map(j => html`<${Card} key=${j.ticket} job=${j} filter=${st.filter} decisions=${st.decisions} taskUrl=${st.taskUrl}
           open=${st.open === j.ticket} onToggle=${toggle} detail=${j => html`<${Detail} job=${j} decisions=${st.decisions} />`} />`)}
       ${key === "todo" ? todos.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} />`) : ""}
       ${key === "backlog" ? backlog.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} backlog=${true} />`) : ""}
