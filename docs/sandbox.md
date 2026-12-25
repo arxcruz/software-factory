@@ -202,12 +202,13 @@ agent:
 repos:
   - name: software-factory
     checks:
-      - "ln -sfn /path/to/software-factory/.venv .venv && bash tests/run.sh"
-      - "ln -sfn /path/to/software-factory/.venv .venv && .venv/bin/python -m pytest"
+      - "ln -sfn /path/to/software-factory/.venv .venv && bash bin/test.sh fast"
 ```
 
 - `-v ...:ro` lets the checks read the virtualenv, which the worktree only links to; they cannot
   change it. Use the full path in both places.
+- `fast` runs every test of the two suites at the same time. It needs `pytest-xdist` in that virtualenv
+  (`pip install -e '.[dev]'`); without it pytest still runs, one test at a time.
 - the listener flag is there because the suites start test boards (see above: they use a key of
   their own, in a temporary file).
 - `required` makes the job stop, instead of running the checks as you, if the launcher goes missing.
