@@ -86,6 +86,13 @@ the builder, with the new report. It starts from nothing when the spec or the in
 no longer fits the code, or after two continued runs that failed too. The activity says "continuing from the work
 of the last run".
 
+**Done** shows the 10 jobs that finished last, newest first, ordered by when each job moved to done. A **show N
+older** button below them reveals the rest, and **show less** hides them again. The choice is kept across
+refreshes but not across a reload, and it works while the board is locked. The column count still counts every
+finished job. A finished job that needs you or is failing is always shown, and is not counted in N. While a
+search is active, every matching finished job is shown and there is no button; clearing the search brings back
+your earlier view. Nothing on disk changes.
+
 You can drag a card to another column to move the job to that stage (dropping sets the job's phase, as before); a move the runner refuses shows the reason in
 the corner. A task from the Backlog can only be dropped on To do. That *claims* it: the job is created and the
 task is assigned to you (asking first when someone else holds it), and nothing else happens until you press
