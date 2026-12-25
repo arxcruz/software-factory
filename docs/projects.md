@@ -252,6 +252,7 @@ The factory labels tasks `<prefix>:todo`, `:in-progress`, `:in-review`, `:ci-fai
 (`prefixes.label`, default `factory`; empty means bare names). Changing it only changes what the factory
 looks for from then on: labels already on tasks keep the old prefix, and a task labelled `factory:todo`
 stops being listed as waiting. So the change warns and asks whether to rename them:
+(Of `:in-progress`, `:in-review` and `:done`, a task keeps only the latest one: adding one removes the others.)
 
 ```
 factory edit project scrubby --set prefixes.label=team --relabel yes   # rename the existing labels too
