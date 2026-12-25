@@ -224,6 +224,10 @@ button.busy::before { content: ""; display: inline-block; width: 9px; height: 9p
 .out-body > * { flex: none; }
 .out-body > #out-live:has(.live) { flex: 1 1 0; min-height: calc(180px * var(--mz, 1)); display: flex; flex-direction: column; }
 #out-live > .live { flex: 1 1 0; min-height: 0; max-height: none; }   /* the agent at work: its log takes the rest of the window */
+/* what waits for you (stopped steps, approvals) sits outside the scrolling part, capped and scrolling inside */
+/* measured: the window has no fixed height, so the cap is 40% of the modal height; the reports give way first */
+.out-win > #out-asks { flex: 0 1 auto; min-height: 0; overflow: auto; max-height: calc(var(--modal-h, 96vh) * 0.4); border-top: 1px solid var(--line); padding: 4px 0; overflow-wrap: anywhere; }
+.out-win > .out-body { flex: 1 1000 auto; min-height: 0; }
 .out-foot { flex: none; border-top: 1px solid var(--line); }
 .out-foot #out-text { max-height: 40vh; }
 /* the new-issue window: the step fills the window and scrolls, its buttons sit in a bar across the bottom */

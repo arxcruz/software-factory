@@ -87,6 +87,13 @@ task is assigned to you (asking first when someone else holds it), and nothing e
   the spec's decision card and in the job's chat window; a text you typed there is kept while the board refreshes.
   The text is required: with none, the board says "describe what should change" and sends nothing. The chat does not
   change the spec: ask for spec changes with Request changes. A decision the server refuses goes back to pending.
+- In the chat window only the reports, the activity and the conversation scroll. Stopped or failed steps (retry /
+  remove) and approvals waiting for you (this job's first, then other jobs') sit in a fixed area between them and the
+  message box, with their buttons first; the area is capped at 40% of the modal height and scrolls inside. It is absent when
+  nothing waits; the lines of jobs running on other tickets are then drawn in the scrolling part. "why it stopped"
+  starts folded when the error is already in the newest report, open otherwise; your choice is kept on refresh.
+  The area shrinks before the message box is pushed out, the reports giving way first. This layout was measured in a
+  real browser, and a test checks the CSS rules.
 - Buttons that depend on the phase: **start** and **research** while nobody is working on the task, **check** to
   read CI and comments of its merge requests, and a chat.
 
