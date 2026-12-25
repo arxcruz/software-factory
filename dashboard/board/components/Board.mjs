@@ -1,7 +1,7 @@
 // The columns. What they show comes from `boardState`, which app.mjs fills after each poll.
 import {html, useState, useEffect, createStore, useStore, postJSON, refusalText} from "/ui/lib.mjs";
 import {showError} from "/ui/components/Toasts.mjs";
-import {byColumn, DROP_PHASE} from "/board/cards.mjs";
+import {byColumn, DROP_PHASE, searchWords, matchesSearch} from "/board/cards.mjs";
 import {Card, TodoCard} from "/board/components/Card.mjs";
 import {Detail} from "/board/components/Detail.mjs";
 
@@ -13,7 +13,9 @@ export function setFilter(key, on) {
   boardState.set({filter});
 }
 
-export const boardState = createStore({cols: [], jobs: [], todos: [], backlog: [], backlogEnabled: false, decisions: [], taskUrl: "", todoRule: "", open: null, filter: loadFilter()});
+// `search` is the text of the search box: kept across polls (they merge), never saved
+export const boardState = createStore({cols: [], jobs: [], todos: [], backlog: [], backlogEnabled: false, decisions: [], taskUrl: "", todoRule: "", open: null, filter: loadFilter(), search: ""});
+export const setSearch = text => boardState.set({search: String(text ?? "")});
 
 // the server answers an error as a JSON string: show the text, not its quotes
 const said = async (r, fallback) => refusalText(r.status, (await r.text()).replace(/^"|"$/g, "")) || fallback;
@@ -42,7 +44,7 @@ export async function drop(ticket, column, {todoTickets, jobs, backlogTickets = 
   if (r.ok) refresh(); else showError(await said(r, "phase change failed"));
 }
 
-function Column({id, title, jobs, todos, over, onOver, onDrop, children}) {
+function Column({id, title, jobs, todos, over, onOver, onDrop, searching, children}) {
   const count = jobs.length + todos.length;
   const droppable = id in DROP_PHASE;
   const events = droppable ? {
@@ -53,14 +55,17 @@ function Column({id, title, jobs, todos, over, onOver, onDrop, children}) {
   return html`<div class=${"col" + (over ? " dragover" : "")} id=${"col-" + id} data-col=${droppable ? id : undefined} ...${events}>
     <div class="colhead"><span class="t">${title}</span><span class="c">${count}</span></div>
     ${children}
-    ${count ? "" : html`<div class="empty">empty${id === "todo" && boardState.get().todoRule ? html` — ${boardState.get().todoRule}` : ""}${id === "backlog" ? " — no open task matches the Backlog settings" : ""}</div>`}
+    ${count ? "" : searching ? html`<div class="empty">no match</div>` : html`<div class="empty">empty${id === "todo" && boardState.get().todoRule ? html` — ${boardState.get().todoRule}` : ""}${id === "backlog" ? " — no open task matches the Backlog settings" : ""}</div>`}
   </div>`;
 }
 
 export function Board() {
   const st = useStore(boardState);
   const [over, setOver] = useState(null);
-  const jobs = byColumn(st.jobs, st.cols);
+  const searching = searchWords(st.search).length > 0;
+  const jobs = byColumn(st.jobs.filter(j => matchesSearch(j.ticket, j.summary, st.search)), st.cols);
+  const todos = st.todos.filter(t => matchesSearch(t.ticket, t.title || t.summary, st.search));
+  const backlog = st.backlog.filter(t => matchesSearch(t.ticket, t.title || t.summary, st.search));
   const cols = st.backlogEnabled ? [BACKLOG_COLUMN, ...st.cols] : st.cols;
   useEffect(() => {                                   // the grid has one track per column, the Backlog's included
     const el = document.getElementById("board");
@@ -70,11 +75,11 @@ export function Board() {
   const doDrop = (ticket, column) => drop(ticket, column, {
     todoTickets: new Set(st.todos.map(t => t.ticket)), backlogTickets: new Set(st.backlog.map(t => t.ticket)), jobs: Object.fromEntries(st.jobs.map(j => [j.ticket, j]))});
   return html`${cols.map(([key, title]) => html`
-    <${Column} id=${key} title=${title} jobs=${jobs[key] || []} todos=${key === "todo" ? st.todos : key === "backlog" ? st.backlog : []}
+    <${Column} id=${key} title=${title} jobs=${jobs[key] || []} todos=${key === "todo" ? todos : key === "backlog" ? backlog : []} searching=${searching}
         over=${over === key} onOver=${setOver} onDrop=${doDrop}>
       ${(jobs[key] || []).map(j => html`<${Card} key=${j.ticket} job=${j} filter=${st.filter} decisions=${st.decisions} taskUrl=${st.taskUrl}
           open=${st.open === j.ticket} onToggle=${toggle} detail=${j => html`<${Detail} job=${j} decisions=${st.decisions} />`} />`)}
-      ${key === "todo" ? st.todos.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} />`) : ""}
-      ${key === "backlog" ? st.backlog.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} backlog=${true} />`) : ""}
+      ${key === "todo" ? todos.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} />`) : ""}
+      ${key === "backlog" ? backlog.map(t => html`<${TodoCard} key=${t.ticket} task=${t} taskUrl=${st.taskUrl} filter=${st.filter} backlog=${true} />`) : ""}
     </${Column}>`)}`;
 }
