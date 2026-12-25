@@ -12,9 +12,9 @@ Answers (every key optional; what is missing gets the wizard's default):
     tracker    {type: local|github|gitlab|jira, ...fields of that type}
     ci         {type: zuul|github-actions|gitlab-ci|none, ...}
     policy     {<action>: auto|ask|never, spec_review: ask|auto, spec_review_rounds: 1-5, fix_rounds: 1-10, review_parts: 1-50, log_download: auto|never, new_task: show|start}
-    profiles   {default: <name or "">, allowed: [names], spec_review: <name in allowed, or "" for the
-               job's own profile>, review: <same>}: the profiles of the spec reviewer and of the AI
-               review of changes. In an edit only the keys given change;
+    profiles   {default: <name or "">, allowed: [names], spec: <name in allowed, or "" for the
+               job's own profile>, spec_review: <same>, review: <same>}: the profiles of the spec
+               writer, of the spec reviewer and of the AI review of changes. In an edit only the keys given change;
                {} switches the section off
     scheduler  {enabled: bool, interval_minutes: int}
     repos      [{name, origin, upstream, fork, default_branch, checks: [..], flags: [..]}]
@@ -216,7 +216,7 @@ def _profiles(problems, answers):
         return None
     names = _words(pr.get("allowed") or [default])
     out = {"default": default, "allowed": names if default in names else [default, *names]}
-    for step in ("spec_review", "review"):    # steps that may have a profile of their own
+    for step in ("spec", "spec_review", "review"):    # steps that may have a profile of their own
         reviewer = pr.get(step)
         if reviewer is not None and not isinstance(reviewer, str):
             problems.append(f"profiles.{step}: {reviewer!r} is not a profile name (or empty for the job's profile)")

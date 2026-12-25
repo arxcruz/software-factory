@@ -99,6 +99,16 @@ and an "outside" mark. See [board.md](board.md#text-from-outside) for how you le
 `default` is the agent profile new jobs use; `allowed` lists the profiles the project may use. A project needs one
 before any task can start. See [projects.md](projects.md#unattended-work-and-agent-accounts).
 
+`spec` (optional, one of `allowed`) is the profile of the spec writer. It applies only to writing the spec: the
+first version, a rewrite after the reviewer's findings or after you asked for changes, and the write after you
+answered questions. The build, fixes, triage and chat keep the job's profile, and the job's stored profile is not
+changed. Unset (or empty), the spec is written with the job's profile, as before. The activity line names the
+profile and model that really ran (for example "spec agent is reading the task and repos (strong, opus)"). A name
+that is not in `allowed` is refused when you save it. If the profile cannot be used when the spec is to be written
+(its file is gone, it is no longer allowed, its program is missing), no agent starts and nothing is changed: the
+existing spec and its card stay as they are, the reason is shown, and the job's profile is never used instead.
+Retry once the profile is corrected. A stronger model is worth the cost, since everything later builds on the spec.
+
 `spec_review` (optional, one of `allowed`) is the profile of the spec reviewer, the agent that approves specs
 when `policy.spec_review` is `auto` ([approvals.md](approvals.md#a-reviewer-that-approves-specs-for-you)). It
 applies to that review only: the spec agent, the build and every other step keep using the job's profile, and
@@ -121,9 +131,9 @@ longer allowed, its program is missing), the build or fix stops **before the bui
 and nothing is spent. It never falls back to the job's profile. A stronger model than the builder's is worth the cost.
 
 `factory edit project <name> --set profiles.<key>=...` changes that one key and keeps the others
-(`--set profiles.spec_review=strong`, `--set profiles.review=strong`; `--set profiles.allowed=work,strong` for a list; an empty value,
+(`--set profiles.spec=strong`, `--set profiles.spec_review=strong`, `--set profiles.review=strong`; `--set profiles.allowed=work,strong` for a list; an empty value,
 `--set profiles.spec_review=`, removes the key). The settings page does the same, with a *Profile of the spec
-reviewer* choice that is always shown, also while the reviewer is off. Saving an empty profiles section
+writer* choice and a *Profile of the spec reviewer* choice that are always shown, also while the reviewer is off. Saving an empty profiles section
 (`profiles: {}` from the page) still switches the section off.
 
 ## `agent`

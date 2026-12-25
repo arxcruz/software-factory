@@ -833,7 +833,8 @@ def write_and_review(cfg, job, requested, feedback=""):
 
 def write_spec(cfg, job, requested, feedback=""):
     """Run the spec agent: it either asks questions or returns a spec."""
-    name, env, adapter = prepare(cfg, job, requested)
+    name, model, env, adapter = check_step_profile(cfg, job, requested, "spec")     # first: nothing is touched if it fails
+    who = f"{name}, {model or 'the agent default'}"
     commits = refresh_clones(cfg, job)       # read right now: another job may move a clone while the agent works
     parts = [pack.prompt("spec"),
              f"Job: {job.name}. Your working directory is its folder."]
@@ -856,7 +857,7 @@ def write_spec(cfg, job, requested, feedback=""):
 
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     (job / "runs").mkdir(exist_ok=True)
-    dash("note", job.name, f"spec agent is reading the task and repos ({name})")
+    dash("note", job.name, f"spec agent is reading the task and repos ({who})")
     timeout = int((cfg.get("runner") or {}).get("timeout", 1800))
     result = with_fetches(
         cfg, job, lambda prompt, session: run_agent(
@@ -1367,7 +1368,8 @@ def prepare_step(cfg, job, requested, key):
         name, env, adapter = load_profile(cfg, own.strip())
     else:
         name, env, adapter = prepare(cfg, job, requested)
-    return name, adapter.model(env) or "", env, adapter
+    model = getattr(adapter, "model", None)
+    return name, (model(env) if callable(model) else "") or "", env, adapter
 
 
 def step_who(cfg, job, requested, key):

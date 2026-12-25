@@ -93,7 +93,7 @@ export function initialValues(data) {
     "ci.type": data.ci.type, "ci.api": data.ci.api || "", "ci.tenant": data.ci.tenant || "",
     "scheduler.enabled": !!data.scheduler.enabled, "scheduler.interval_minutes": String(data.scheduler.interval_minutes),
     "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).join(", "),
-    "profiles.spec_review": profiles.spec_review || "", "profiles.review": profiles.review || "",
+    "profiles.spec": profiles.spec || "", "profiles.spec_review": profiles.spec_review || "", "profiles.review": profiles.review || "",
     "trust.users": ((data.trust || {}).users || []).join(", "), "trust.by_permission": (data.trust || {}).by_permission !== false,
     repos: repoRows(data.repos)};
   const agent = data.agent || {}, sandbox = sandboxOf(agent.checks_launcher);
@@ -136,8 +136,8 @@ export function changesFor(data, values) {
   if (changes.scheduler.enabled) changes.scheduler.interval_minutes = get("scheduler.interval_minutes");
   for (const k of Object.keys(data.policy)) changes.policy[k] = get("policy." + k);
   const dflt = get("profiles.default").trim(), others = words(get("profiles.allowed"));
-  // spec_review is always sent, "" to clear it: the server keeps the keys a change leaves out
-  changes.profiles = dflt ? {default: dflt, allowed: [dflt, ...others.filter(o => o !== dflt)], spec_review: (get("profiles.spec_review") || "").trim()} : {};
+  // spec and spec_review are always sent, "" to clear them: the server keeps the keys a change leaves out
+  changes.profiles = dflt ? {default: dflt, allowed: [dflt, ...others.filter(o => o !== dflt)], spec: (get("profiles.spec") || "").trim(), spec_review: (get("profiles.spec_review") || "").trim()} : {};
   // review is sent when it is set, or was set and is being cleared ("" removes it); otherwise left out
   const review = (get("profiles.review") || "").trim();
   if (dflt && (review || ((data.profiles || {}).review))) changes.profiles.review = review;

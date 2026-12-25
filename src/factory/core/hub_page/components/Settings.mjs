@@ -120,6 +120,8 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
             + "Saved to the profile, so it changes " + sharedWith + "."}>
         <${Text} id="s-profile-model" placeholder="the agent's default" value=${chosenModel} onChange=${v => setModels(m => ({...m, [chosen]: v}))} /><//>` : null}
       <${Field} label="Other profiles that may be used" help="comma separated; the one above is always allowed">${text("profiles.allowed")}<//>
+      <${Field} label="Profile of the spec writer" help="used only to write the spec, which the build and the reviews rest on, so a stronger model is worth it here. The build, fixes and chat keep the job's profile. Empty: the job's own profile">
+        <${Choice} id="s-spec-profile" ...${reviewerChoices(values, "profiles.spec")} value=${values["profiles.spec"]} onChange=${set("profiles.spec")} /><//>
       <${Field} label="Profile of the spec reviewer" help="used only when the reviewer reads specs (Approvals). A stronger model is worth it here: it costs more per review but finds more of what is wrong with a spec. Empty: the job's own profile">
         <${Choice} id="s-spec-review-profile" ...${reviewerChoices(values)} value=${values["profiles.spec_review"]} onChange=${set("profiles.spec_review")} /><//>
       <${Field} label="Profile of the AI review" help="used when the reviewer reads built changes and fixes before they go to you. A stronger model than the builder's is worth it here. Empty: the job's own profile">

@@ -5,6 +5,8 @@ A profile is a shell file in ~/.config/software-factory/profiles/<name>.env
 
     profiles: {default: work, allowed: [work, opencode]}
 
+`profiles.spec: <name>` (one of the allowed) is the profile that writes the spec, instead
+of the job's; the build, fixes, triage and chat keep the job's profile.
 `profiles.spec_review: <name>` (one of the allowed) is the profile the spec reviewer
 uses instead of the job's.
 
