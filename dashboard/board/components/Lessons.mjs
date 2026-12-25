@@ -1,7 +1,7 @@
 // Lessons: what the curator proposes to teach the agents, decided by you. Nothing here is on a job card.
 // The rule boxes and the incident filters are the component's own state, so the page redrawing the rest never
 // wipes what is being typed.
-import {html, useState, useEffect, createStore, useStore, postJSON} from "/ui/lib.mjs";
+import {html, useState, useEffect, createStore, useStore, postJSON, refusalText} from "/ui/lib.mjs";
 import {flash, showError} from "/ui/components/Toasts.mjs";
 
 export const lessonsView = createStore({d: null});
@@ -15,7 +15,7 @@ export async function loadLessons() {
 }
 
 const when = ts => (ts || "").replace("T", " ").slice(0, 16);
-const said = async (r, fallback) => ((await r.text()).replace(/^"|"$/g, "")) || fallback;
+const said = async (r, fallback) => refusalText(r.status, (await r.text()).replace(/^"|"$/g, "")) || fallback;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const signalTone = sg => ({"declined": "crit", "dismissed": "crit", "run-failed": "crit", "step-failed": "crit"}[sg] || "warn");
 export const statusTone = st => st === "approved" ? "ok" : st === "rejected" ? "crit" : st === "filed" ? "blue" : "muted";
@@ -79,7 +79,7 @@ export function Lessons() {
   };
   const post = async (url, good, bad) => {
     const r = await postJSON(url);
-    if (!r.ok) flash((await r.text()) || bad, true); else flash(good);
+    if (!r.ok) flash(refusalText(r.status, await r.text()) || bad, true); else flash(good);
     window.viewLessons(true);
   };
   const active = d.proposals.filter(x => x.status === "approved" && x.kind === "prompt");

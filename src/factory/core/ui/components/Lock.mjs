@@ -4,6 +4,7 @@
 // and the banner's own. The key is never put in the page text or the console.
 import {html, useState, useEffect, useStore, lockStore, unlock, LOCKED_HINT} from "/ui/lib.mjs";
 
+const WANTED = new WeakMap();
 const readonly = b => b.closest(".lock-banner") || b.closest("[data-readonly]");
 
 // disable (or give back) the buttons that act; Preact redraws buttons, so this runs again while locked
@@ -13,13 +14,20 @@ export function syncButtons(locked) {
     const mine = b.getAttribute("data-locked");
     if (locked) {
       if (mine === null) {
-        b.setAttribute("data-locked", b.disabled ? "kept" : "set");
+        b.setAttribute("data-locked", "1");
         b.setAttribute("data-title", b.title || "");
+        // what the page wants for `disabled` while locked is kept here; the button itself stays disabled
+        let wanted = !!b.disabled;
+        b.disabled = true;
+        WANTED.set(b, () => wanted);
+        Object.defineProperty(b, "disabled", {configurable: true, get: () => true, set: v => { wanted = !!v; }});
       }
-      b.disabled = true;
       b.title = LOCKED_HINT;
     } else if (mine !== null) {
-      if (mine === "set") b.disabled = false;
+      const wanted = WANTED.get(b);
+      delete b.disabled;                         // back to the element's own property
+      b.disabled = wanted ? wanted() : false;
+      WANTED.delete(b);
       b.title = b.getAttribute("data-title") || "";
       b.removeAttribute("data-locked");
       b.removeAttribute("data-title");

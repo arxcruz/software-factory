@@ -45,11 +45,24 @@ export async function unlock(key) {
   return true;
 }
 
+// The words for a failed answer. A refusal because of the key becomes a plain sentence; any other error keeps
+// its own text. `body` is the answer's text, or its parsed JSON. Never holds the key or JSON braces for a refusal.
+export const REFUSED_TEXT = "The key was refused. Paste the key in the bar at the top (run `factory key`).";
+export function refusalText(status, body) {
+  let msg = body;
+  if (typeof body === "string") {
+    try { const j = JSON.parse(body); msg = j && typeof j === "object" ? j.error : j; } catch { msg = body; }
+  } else if (body && typeof body === "object") msg = body.error;
+  msg = typeof msg === "string" ? msg : "";
+  if (status === 403 && /^locked\b/i.test(msg.trim())) return REFUSED_TEXT;
+  return msg;
+}
+
 // fetch JSON from the server; a failure throws an Error with `.problems` (a list) when the server sent one
 export async function api(path, body) {
   const r = await (body === undefined ? fetch(path, {}) : postJSON(path, body));
   const data = await r.json().catch(() => ({error: "bad answer"}));
-  if (!r.ok) throw Object.assign(new Error(data.error || r.statusText), {problems: data.problems});
+  if (!r.ok) throw Object.assign(new Error(refusalText(r.status, data) || data.error || r.statusText), {problems: data.problems});
   return data;
 }
 

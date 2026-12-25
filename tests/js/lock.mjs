@@ -91,5 +91,81 @@ await t("the key never reaches the page text or the console", async root => {
   assert.equal(root.textContent.includes("secret-key-value"), false); assert.equal(logged.join("\n").includes("secret-key-value"), false);
 });
 
+await t("a button the page enables while locked is enabled after unlock; one it disables stays disabled", async root => {
+  localStorage.removeItem(KEY); lockStore.set({locked: true});
+  globalThis.fetch = async () => answer(200, {ok: true});
+  const Page = ({on}) => html`<div><button id="a" disabled=${!on}>A</button><button id="b" disabled=${on}>B</button><${Lock} /></div>`;
+  render(html`<${Page} on=${false} />`, root); await settle();
+  render(html`<${Page} on=${true} />`, root); await settle();      // a is enabled by the page, b disabled, while locked
+  assert.equal(root.querySelector("#a").disabled, true, "still forced while locked");
+  await type(root.querySelector("#lock-key"), "k"); await click(button(root, "Unlock")); await settle();
+  assert.equal(root.querySelector("#a").disabled, false, "enabled while locked, enabled after unlock");
+  assert.equal(root.querySelector("#b").disabled, true, "disabled while locked, disabled after unlock");
+});
+
+await t("a locked refusal reads as a sentence: board decide() text and a hub api() call", async root => {
+  const {refusalText, REFUSED_TEXT} = await import("/ui/lib.mjs");
+  const body = {error: "locked: send the key"};
+  for (const said of [refusalText(403, JSON.stringify(body)), refusalText(403, body)]) {
+    assert.equal(said, REFUSED_TEXT); assert.ok(!/[{}]|"error"/.test(said));
+  }
+  assert.equal(refusalText(500, "boom"), "boom");
+  assert.equal(refusalText(403, '{"error":"this board only answers requests from this machine"}'), "this board only answers requests from this machine");
+  localStorage.setItem(KEY, "k"); lockStore.set({locked: false});
+  globalThis.fetch = async () => answer(403, body);
+  let err; try { await api("/api/x", {}); } catch (e) { err = e; }
+  assert.equal(err.message, REFUSED_TEXT);
+});
+
+await t("with a window open the unlock bar is usable, and its CSS is above the windows", async root => {
+  localStorage.removeItem(KEY); lockStore.set({locked: true});
+  const logged = []; const real = {log: console.log, error: console.error, warn: console.warn};
+  console.log = console.error = console.warn = (...a) => logged.push(a.join(" "));
+  try {
+    globalThis.fetch = async () => answer(200, {ok: true});
+    render(html`<div><div id="modal"><button id="close">x</button></div><${Lock} /></div>`, root); await settle();
+    assert.ok(root.querySelector("#lock-banner"));
+    assert.equal(root.querySelector("#lock-key").disabled, false); assert.equal(root.querySelector("#lock-go").disabled, false);
+    await type(root.querySelector("#lock-key"), "window-key-value"); await click(button(root, "Unlock")); await settle();
+    assert.equal(root.querySelector("#lock-banner"), null);
+    assert.equal(root.textContent.includes("window-key-value"), false);
+  } finally { Object.assign(console, real); }
+  assert.equal(logged.join("\n").includes("window-key-value"), false);
+  const {readFileSync} = await import("node:fs");
+  const css = readFileSync(new URL("../../src/factory/core/ui/ui.css", import.meta.url), "utf8");
+  const z = +/\.lock-banner\s*\{[^}]*z-index:\s*(\d+)/.exec(css)[1];
+  assert.ok(z > 200 && z > 50 && z > 20, "above #modal, .overlay and .cm-overlay");
+  assert.match(/\.lock-banner\s*\{[^}]*\}/.exec(css)[0], /position:\s*fixed/, "at the top at any scroll position, in the board and the hub");
+  const push = /body:has\(\.lock-banner\) #modal,\s*body:has\(\.lock-banner\) \.overlay,\s*body:has\(\.lock-banner\) \.cm-overlay\s*\{[^}]*padding-top:/;
+  assert.match(css, push, "the windows start below the bar, so their close button is not covered");
+  assert.match(css, /body:has\(\.lock-banner\) \.modal-card\s*\{[^}]*max-height:/);
+});
+
+await t("board decide(): a locked 403 shows the readable text, no braces, and the card is pending again", async () => {
+  const app = await import("/board/app.mjs");
+  const {toasts} = await import("/ui/components/Toasts.mjs");
+  const {REFUSED_TEXT} = await import("/ui/lib.mjs");
+  const {specView} = await import("/board/components/Spec.mjs");
+  localStorage.setItem(KEY, "k"); lockStore.set({locked: false});
+  document.querySelectorAll = () => [];
+  try {
+    globalThis.fetch = async () => ({ok: true, json: async () => ({jobs: [{ticket: "T-1", running: false, events: [], state: {phase: "spec"}}],
+      decisions: [{id: 5, action: "spec:approve", status: "pending", ticket: "T-1"}], todo_tickets: [], backlog_tickets: []})});
+    await app.actions.refresh();
+    globalThis.fetch = async url => {
+      if (url.startsWith("/api/jobs")) return new Promise(() => {});
+      if (url.startsWith("/api/decide/")) return {ok: false, status: 403, text: async () => '{"error":"locked: send the key"}', json: async () => ({error: "locked: send the key"}), clone() { return this; }};
+      if (url.startsWith("/api/spec/")) return {ok: true, json: async () => ({spec: "# Plan"})};
+      throw new Error("unexpected " + url);
+    };
+    await app.actions.decide(5, "approved");
+    const said = toasts.get().list.at(-1).text;
+    assert.equal(said, REFUSED_TEXT); assert.ok(!/[{}]|"error"/.test(said));
+    await app.actions.viewSpec("T-1");
+    assert.equal(specView.get().pending, 5, "reverted to pending");
+    app.actions.closeModal();
+  } finally { delete document.querySelectorAll; }
+});
+
 console.log(failures ? failures + " failed" : "all passed");
 process.exit(failures ? 1 : 0);

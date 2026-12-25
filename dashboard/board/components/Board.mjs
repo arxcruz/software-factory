@@ -1,5 +1,5 @@
 // The columns. What they show comes from `boardState`, which app.mjs fills after each poll.
-import {html, useState, useEffect, createStore, useStore, postJSON} from "/ui/lib.mjs";
+import {html, useState, useEffect, createStore, useStore, postJSON, refusalText} from "/ui/lib.mjs";
 import {showError} from "/ui/components/Toasts.mjs";
 import {byColumn, DROP_PHASE} from "/board/cards.mjs";
 import {Card, TodoCard} from "/board/components/Card.mjs";
@@ -16,7 +16,7 @@ export function setFilter(key, on) {
 export const boardState = createStore({cols: [], jobs: [], todos: [], backlog: [], backlogEnabled: false, decisions: [], taskUrl: "", todoRule: "", open: null, filter: loadFilter()});
 
 // the server answers an error as a JSON string: show the text, not its quotes
-const said = async (r, fallback) => ((await r.text()).replace(/^"|"$/g, "")) || fallback;
+const said = async (r, fallback) => refusalText(r.status, (await r.text()).replace(/^"|"$/g, "")) || fallback;
 
 export const BACKLOG_COLUMN = ["backlog", "Backlog", []];
 

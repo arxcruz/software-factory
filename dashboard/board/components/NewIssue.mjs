@@ -5,7 +5,7 @@
 //
 // Layout: what the step is about fills the window and scrolls (.ni-body); its buttons sit in a bar across the
 // bottom (.ni-actions), the main one solid and the others outlined (the button convention in ui.css).
-import {html, useState, useEffect, createStore, useStore, postJSON} from "/ui/lib.mjs";
+import {html, useState, useEffect, createStore, useStore, postJSON, refusalText} from "/ui/lib.mjs";
 import {flash, showError, askNotifications} from "/ui/components/Toasts.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Html} from "/board/components/Html.mjs";
@@ -15,7 +15,7 @@ import {md} from "/board/markdown.mjs";
 // id: the open draft ("" for the list and the form); d: that draft as the server gave it
 export const newIssueView = createStore({id: "", d: null, list: [], fields: {}});
 
-const said = async (r, fallback) => ((await r.text()).replace(/^"|"$/g, "")) || fallback;
+const said = async (r, fallback) => refusalText(r.status, (await r.text()).replace(/^"|"$/g, "")) || fallback;
 const post = (url, body) => postJSON(url, body || {});
 const when = ts => (ts || "").replace("T", " ").slice(0, 16);
 const TRACKER = {github: "GitHub issue", gitlab: "GitLab issue", jira: "Jira ticket", local: "task file"};

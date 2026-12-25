@@ -1,6 +1,6 @@
 // Root-cause analyses: a job's report, the window for a build that has no ticket (paste a link, watch the
 // run, read earlier ones) and one such build's report.
-import {html, useState, useEffect, createStore, useStore, postJSON} from "/ui/lib.mjs";
+import {html, useState, useEffect, createStore, useStore, postJSON, refusalText} from "/ui/lib.mjs";
 import {flash, askNotifications} from "/ui/components/Toasts.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Html} from "/board/components/Html.mjs";
@@ -11,7 +11,7 @@ export const rcaView = createStore({mode: "report", report: "", id: "", d: {buil
 
 const when = ts => (ts || "").replace("T", " ").slice(0, 16);
 const ago = ts => (ts || "").replace("T", " ").slice(5, 19);
-const said = async (r, fallback) => ((await r.text()).replace(/^"|"$/g, "")) || fallback;
+const said = async (r, fallback) => refusalText(r.status, (await r.text()).replace(/^"|"$/g, "")) || fallback;
 
 // what the ticketless run is doing now
 export function RcaStatus({d}) {
