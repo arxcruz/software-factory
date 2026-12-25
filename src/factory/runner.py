@@ -1325,6 +1325,13 @@ def run_agent(adapter, env, prompt, cwd, log, timeout, permissions="read_only", 
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait()
             raise RunnerError(f"agent timed out after {timeout}s (log: {log})")
+        except BaseException:   # Ctrl-C: the agent has its own session, the terminal does not reach it
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass            # already gone
+            proc.wait()
+            raise
     result = adapter.parse(Path(log).read_text(errors="replace").splitlines())
     # The exit code alone is not trusted: a run passes only with a result.
     if not result["ok"] or proc.returncode != 0:
@@ -1464,6 +1471,12 @@ def unapproved_note(entries):
             f"this push always asks you. Findings: {said}")
 
 
+def unapproved_lead(text):
+    """The start of a push card of a fix the AI review did not approve: what the reviewer asked for, or why
+    the review could not finish, before any standard sentence. The whole report is under 'chat'."""
+    return "NOT APPROVED by the AI review: " + " ".join(str(text).split())[:340] + " ... "
+
+
 def fix_review_for(cfg, job, requested, repo, instructions):
     """The review of a fix, as a function of its round: reads the staged change of the whole merge request.
     None when nothing was asked for (a message-only fix is not reviewed). Raises RunnerError when the review's
@@ -1527,7 +1540,8 @@ def run_actions(cfg, job, requested=None):
         if unapproved:
             dash("note", job.name, f"{repo}: the AI review did not approve this fix: it asks you before it is pushed")
         actions.propose(cfg, job, f"push:{repo}:{sha[:12]}", "push", repo, sha=sha,
-                        description=f"force-push {sha[:10]} to {repo} in the existing MR "
+                        description=(unapproved_lead(unapproved) if unapproved else "")
+                                    + f"force-push {sha[:10]} to {repo} in the existing MR "
                                     "(read the diff first: the button on this card)"
                                     + fixer.card_warning(job, [repo])
                                     + (unapproved_note([{"n": 1, "at": "now", "text": unapproved}]) if unapproved else ""),

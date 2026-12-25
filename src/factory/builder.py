@@ -391,6 +391,18 @@ def save_report(job, make):
     return n, text
 
 
+def review_parts(cfg):
+    """How many parts a review may be split into (policy.review_parts, 1 to 50; 10 if unset or unusable)."""
+    value = ((cfg or {}).get("policy") or {}).get("review_parts", 10)
+    try:
+        if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+            return 10
+        number = int(value)
+    except (TypeError, ValueError):
+        return 10
+    return number if 1 <= number <= 50 else 10
+
+
 def review_core(cfg, job, ctx, number, *, repos, sections, files, points, skipped, spec, context=(),
                 what="changes", only=None, kind="build", note_no_points=True):
     """One review of `sections` ([(repo, diff)]), in as many parts as the prompt limit needs, joined in code.
@@ -403,8 +415,13 @@ def review_core(cfg, job, ctx, number, *, repos, sections, files, points, skippe
         ctx.progress("no acceptance points found in the spec: that check is not made")
     single = only or (repos[0] if len(repos) == 1 else None)
     ids = {pid for pid, _ in points}
+    folders = ", ".join(f"worktrees/{r}" for r in repos)
+    where = (f"The full code is in {folders} (relative to your working directory). Read the files there when the diff "
+             "is not enough.")
+    if kind == "fix":
+        where += " The change of this fix is staged in that folder and is not committed yet."
     fixed = [pack.prompt("review", cfg), contract_block(points, skipped, bool(only)),
-             f"Job {job.name}. Your working directory is its folder."]
+             f"Job {job.name}. Your working directory is its folder.", where]
     rules = config.config_path().with_name("project.md")
     if rules.is_file():
         fixed.append("## Project rules\n\n" + rules.read_text())
@@ -416,7 +433,9 @@ def review_core(cfg, job, ctx, number, *, repos, sections, files, points, skippe
 
     def part_note(i, n):
         return ("" if n == 1 else f"This is part {i} of {n} of the change. The other parts are reviewed on their own "
-                "with the same spec and points; answer for what this part shows, the factory joins the answers by id.")
+                "with the same spec and points; answer for what this part shows, the factory joins the answers by id. "
+                f"The other files of the change are in {folders}: look there before you ask for a test or call "
+                "something missing. What is only \"not in this part\" is `not proven`, never `not met`.")
 
     units = [u for repo, diff in sections for u in units_of(repo, diff)]
     uncovered, parts = [], []
@@ -426,6 +445,11 @@ def review_core(cfg, job, ctx, number, *, repos, sections, files, points, skippe
     except NoRoom as e:
         uncovered.append(f"the whole change: no room for the diff in a prompt of {REVIEW_PROMPT_BYTES} bytes, "
                          f"after the spec, the points and the file list ({e})")
+    limit = review_parts(cfg)
+    if len(parts) > limit:      # too many parts: no reviewer runs and nothing is spent
+        uncovered.append(f"the change needs {len(parts)} parts to be reviewed, over the limit of {limit} "
+                         f"(policy.review_parts); raise policy.review_parts in the settings to review it")
+        parts = []
     verdicts, texts = [], []
     for i, block in enumerate(parts, 1):
         label = f"part {i} of {len(parts)}"

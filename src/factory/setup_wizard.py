@@ -135,7 +135,7 @@ def interview(path, name=None, port=None):
     policy.update((raw or {}).get("policy") or {})
     print("\nSafety policy:")
     for key in POLICY:
-        if key in ("spec_review", "spec_review_rounds", "fix_rounds"):        # opt-in, with its own choices (ask | auto): switched on in the settings, not asked here
+        if key in ("spec_review", "spec_review_rounds", "fix_rounds", "review_parts"):      # opt-in, with its own choices (ask | auto): switched on in the settings, not asked here
             continue
         policy[key] = choose(f"  {key}", ["auto", "ask", "never"], policy[key])
     policy["log_download"] = choose("  log_download", ["auto", "never"],

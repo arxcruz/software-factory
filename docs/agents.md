@@ -55,6 +55,19 @@ in code. Nothing is cut silently: if a part is missing, failed, could not be und
 the diff after the spec and the file list, the review is **incomplete**, it never approves, and `reviews/review-N.md`
 says what was not covered.
 
+**It looks in the full code.** Every review prompt names the folder of the code, `worktrees/<repo>` for each repository
+of the review (relative to the reviewer's working directory, which is the job's folder), and tells the reviewer to read
+the files there when the diff is not enough. For a fix it adds that the change is staged and not committed yet. The
+text is added by the factory, so a replaced `review` prompt file gets it too. In a review of several parts, each part
+is also told that the other files are in that folder, to look there before it asks for a test or calls something
+missing, and that what is only "not in this part" is `not proven`, never `not met`. A review in one part has no part
+text. The reviewer is still read-only and reads no other folder.
+
+**The number of parts is limited** by `policy.review_parts` (1 to 50, `10` when unset). A change that needs more parts
+is not sent to the reviewer at all, so nothing is spent: the review is **incomplete**, never approves, and the report,
+the card and the activity say how many parts were needed, the limit, and `policy.review_parts`. Raise it in the
+settings to review the change.
+
 **Acceptance, point by point.** Code finds the acceptance points in `spec.md`: the section whose heading (any level) is
 `Acceptance`, `Acceptance criteria`, `Done when` or `Definition of done` (case does not matter, a number such as `6.`
 before it is ignored). Its list items are the points; with no list, each paragraph is one. They are numbered `P1`, `P2`,
@@ -86,6 +99,13 @@ in which the builder changes nothing is a `no-edit` failure. The commit is amend
 never holds a fix that was not reviewed. With several repositories, a point of the spec that names another repository of
 the job and not the one being fixed is *out of scope for this fix* (listed as "do not judge", it neither blocks nor goes
 to the builder); on a never-merge test repository the job's points are not judged and the fix's own instructions are.
+
+A fix the review did not approve has a push card that starts with what the reviewer asked for (its instructions, the
+points not met, the tests asked for) or, when the review was incomplete, why; the standard sentences follow. The whole
+report is under "chat". **Ctrl-C during a fix** kills the agent (its whole process group, builder or reviewer), puts
+the branch back as it was, removes the files the edit added, and then removes the editing mark. If that cleaning fails
+the mark stays, and the next fix on the repository cleans up first. Uncommitted changes without the mark are yours and
+are never touched.
 The files the job's other merge requests change are shown as read-only context. A fix on a merge request asked for in
 chat (`repo~name`) is judged by the fix instructions and that merge request's own instructions, not the job's spec.
 

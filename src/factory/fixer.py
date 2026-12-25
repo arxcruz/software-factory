@@ -351,22 +351,33 @@ def apply(cfg, job, repo, instructions, run_builder, progress=lambda step: None,
     worktree, _, base = open_worktree(cfg, job, repo)
     pushed, start = git(worktree, "rev-parse", "FETCH_HEAD"), git(worktree, "rev-parse", "HEAD")
     editing = bool(instructions and instructions.strip())
+    cleaned = True      # false when the undo did not work: the mark then stays, and the next fix cleans up
     try:
         if editing:         # before the first edit; its own file, so that a stale runner.json cannot bring it back
             fix_state.mark(job, repo)
         return _apply(cfg, job, repo, instructions, run_builder, progress, message,
                       worktree, base, pushed, review, rounds, outcome if outcome is not None else {})
-    except Exception:
-        # a failed fix leaves the branch as it was, also when it had been rebased, and nothing of its edit staged
-        if git(worktree, "rev-parse", "HEAD") != start:
-            git(worktree, "reset", "--hard", start, check=False)
-        elif editing:
-            git(worktree, "reset", "--hard", "HEAD", check=False)
-            git(worktree, "clean", "-fd", check=False)
+    except BaseException:       # also Ctrl-C: the agent is already killed (runner.run_agent)
+        cleaned = _undo(worktree, start, editing)
         raise
     finally:
-        if editing:
+        if editing and cleaned:
             fix_state.unmark(job, repo)
+
+
+def _undo(worktree, start, editing):
+    """A failed or interrupted fix leaves the branch as it was, also when it had been rebased, and nothing of
+    its edit staged or untracked. Returns whether that worked. Only this job's own worktree is touched."""
+    try:
+        if git(worktree, "rev-parse", "HEAD") != start:
+            git(worktree, "reset", "--hard", start)
+        elif editing:
+            git(worktree, "reset", "--hard", "HEAD")
+        if editing:     # new files of the edit are untracked (before `git add -A`): a reset leaves them
+            git(worktree, "clean", "-fd")
+    except Exception:
+        return False
+    return True
 
 
 def _apply(cfg, job, repo, instructions, run_builder, progress, message, worktree, base, pushed,
@@ -433,8 +444,12 @@ def _review_rounds(cfg, job, repo, instructions, run_builder, progress, worktree
         if number > rounds or not wanted:
             why = (f"the review did not approve after {number} round(s)" if number > rounds
                    else "the review did not approve and gave no instructions for the builder")
-            text = f"{why}:\n\n{last[:4000]}".strip()
-            return text, f"**AI review: NOT approved** ({why}).\n\n{last}"
+            # what the reviewer wants comes first (the card shows the start of this text); the heading and the
+            # standard sentences follow, then the whole report
+            skipped = "\n".join(f"- {w}: {r}" for w, r in (getattr(result, "not_passed", None) or []))
+            asked = "\n\n".join(x for x in (wanted, skipped) if x.strip())
+            text = (f"{asked}\n\n" if asked else "") + f"{why}:\n\n{last[:4000]}".strip()
+            return text.strip(), f"**AI review: NOT approved** ({why}).\n\n{last}"
         progress(f"the review asked for changes (round {number}): the builder works on them")
         tree = git(worktree, "write-tree")
         try:

@@ -83,7 +83,8 @@ scheduler:
 policy:
   after_spec_approval: auto
   auto_fix: ask               # let the builder edit and check locally
-  fix_rounds: 3               # with auto_fix: auto, CI fixes pushed by themselves per repo (1-10) before the next waits for you
+  review_parts: 10            # the most parts the AI review may split a change into (1-50); more and it is not reviewed
+  fix_rounds: 3              # with auto_fix: auto, CI fixes pushed by themselves per repo (1-10) before the next waits for you
   push: ask
   open_mr: ask
   recheck_comment: auto       # 'recheck' on test-only merge requests (Zuul)

@@ -98,6 +98,8 @@ class Rig:
         key = self.propose(instructions)
         with pytest.MonkeyPatch.context() as m:
             m.setattr(fix_state, "unmark", lambda job, repo: None)
+            # a real SIGKILL runs no cleanup at all; `apply` now also cleans up on Ctrl-C (BaseException)
+            m.setattr(fixer, "_undo", lambda worktree, start, editing: False)
             with pytest.raises(Killed):
                 self.rn.run_actions(self.w.cfg, self.w.job)
         return key
