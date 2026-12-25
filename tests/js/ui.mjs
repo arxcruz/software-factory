@@ -1173,6 +1173,71 @@ await t("the filters: the header counts what needs me and what fails, a switched
   assert.ok(!root.querySelector("#filter-failing").attrs.class.includes("crit"));        // nothing failing: not red
 });
 
+await t("search logic: every word, in any order, in the ticket or the title, case ignored; no words matches all", async () => {
+  const {matchesSearch, searchWords} = cardsLib;
+  assert.deepEqual(searchWords("  Fix  LOGIN "), ["fix", "login"]);
+  assert.deepEqual(searchWords("   "), []);
+  assert.equal(matchesSearch("A-1", "Anything", ""), true);
+  assert.equal(matchesSearch("A-1", "Anything", "   "), true);
+  assert.equal(matchesSearch("PROJ-12", "Fix the Login page", "proj-1"), true);
+  assert.equal(matchesSearch("PROJ-12", "Fix the Login page", "LOGIN fix"), true);
+  assert.equal(matchesSearch("PROJ-12", "Fix the Login page", "login nope"), false);
+  assert.equal(matchesSearch("A-1", undefined, "a-1"), true);
+  assert.equal(matchesSearch("A-1", null, "null"), false);
+  assert.equal(matchesSearch("A-1", "x (y) [z] .*", "(y) .*"), true);          // no regex: plain text
+  assert.equal(matchesSearch("A-1", "abc", ".*"), false);
+});
+
+await t("the search box: filters every column, counts and 'no match', Escape and clearing, kept across a refresh, never stored", async root => {
+  const stored = {}; globalThis.localStorage = {getItem: k => stored[k] ?? null, setItem: (k, v) => { stored[k] = v; }};
+  window.detailHtml = () => "";
+  const failing = {ticket: "F-1", summary: "Broken Build", state: {phase: "review", repos: [{name: "app", status: "ci-failed"}]}};
+  const jobs = [job("A-1", "build"), failing, job("A-2", "needs-refinement")];
+  const todos = [{ticket: "issue-5", title: "Add Dark Mode", assignee: "", mine: false}, {ticket: "issue-6", title: "Other", assignee: "", mine: false}];
+  const backlog = [{ticket: "issue-9", summary: "Dark Backlog Thing", assignee: "", mine: false}];
+  boardState.set({cols: COLS, jobs, todos, backlog, backlogEnabled: true, decisions: [], taskUrl: "", todoRule: "a rule", open: null, filter: {}, search: ""});
+  header.set({refresh: {}, lessonsPending: 0, profiles: {allowed: []}});
+  render(html`<${Header} /><div id="board"><${Board} /></div>`, root); await settle();
+  const input = root.querySelector("#board-search");
+  assert.equal(input.attrs.type, "search"); assert.equal(input.attrs["data-readonly"], "1");
+  const shown = () => root.querySelectorAll(".card").map(c => c.attrs["data-ticket"]).sort();
+  const count = col => root.querySelector(`#col-${col} .colhead .c`).textContent;
+  assert.equal(shown().length, 6);
+  await type(input, "a-1");                                                        // by ticket
+  assert.deepEqual(shown(), ["A-1"]); assert.equal(count("progress"), "1"); assert.equal(count("review"), "0");
+  assert.equal(root.querySelector("#col-review .empty").textContent, "no match");
+  assert.equal(root.querySelector("#col-todo .empty").textContent, "no match");     // not the rule
+  assert.equal(root.querySelector("#col-backlog .empty").textContent, "no match");
+  await type(input, "BROKEN");                                                      // by title, case ignored
+  assert.deepEqual(shown(), ["F-1"]);
+  await type(input, "mode dark");                                                   // two words, reversed
+  assert.deepEqual(shown(), ["issue-5"]); assert.equal(count("todo"), "1");
+  await type(input, "dark");                                                        // To do and Backlog tasks
+  assert.deepEqual(shown(), ["issue-5", "issue-9"]); assert.equal(count("backlog"), "1");
+  await type(input, "zzz");
+  assert.deepEqual(shown(), []);
+  for (const col of ["backlog", "todo", "progress", "review", "pending", "done"]) {
+    assert.equal(count(col), "0"); assert.equal(root.querySelector(`#col-${col} .empty`).textContent, "no match");
+  }
+  await type(input, "");                                                            // cleared
+  assert.equal(shown().length, 6);
+  assert.equal(root.querySelector("#col-pending .empty").textContent, "empty");
+  await type(input, "dark");
+  input.dispatchEvent(new Event("keydown", {key: "Escape", bubbles: true})); await settle();
+  assert.equal(boardState.get().search, ""); assert.equal(shown().length, 6);
+  await type(input, "dark");                                                        // a poll keeps it
+  boardState.set({jobs: [...jobs], todos: [...todos], backlog: [...backlog], decisions: [], open: null}); await settle();
+  assert.equal(boardState.get().search, "dark"); assert.deepEqual(shown(), ["issue-5", "issue-9"]);
+  await type(input, "r");                                                           // with a filter on: "Broken Build", "Dark ...", "Other", "Backlog"...
+  await click(root.querySelector("#filter-failing"));
+  assert.deepEqual(shown(), ["F-1", "issue-5", "issue-6", "issue-9"]);
+  assert.deepEqual(root.querySelectorAll(".card.dim").map(c => c.attrs["data-ticket"]).sort(), ["issue-5", "issue-6", "issue-9"]);
+  assert.equal(root.querySelector("#filter-failing").textContent, "failing (1)");     // the header still counts every job
+  assert.ok(!/search|"r"/.test(JSON.stringify(stored)));
+  await click(root.querySelector("#filter-failing"));
+  boardState.set({search: "", jobs: [], todos: [], backlog: [], filter: {}});
+});
+
 test_header: {
   await t("header text: refreshing, when it last did and how many wait, nothing before the first", async () => {
     assert.equal(refreshText({running: true}), "refreshing…");

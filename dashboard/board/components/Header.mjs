@@ -2,7 +2,7 @@
 // The windows themselves are views of the Modal; this opens them through `window` (the board's actions).
 import {html, useState, useEffect, useRef, api, createStore, useStore, postJSON} from "/ui/lib.mjs";
 import {flash, showError} from "/ui/components/Toasts.mjs";
-import {boardState, setFilter} from "/board/components/Board.mjs";
+import {boardState, setFilter, setSearch} from "/board/components/Board.mjs";
 import {FILTERS, counts} from "/board/cards.mjs";
 
 // what the page fetched last: filled by app.mjs after each poll
@@ -75,6 +75,8 @@ export function Header() {
     <button id="build-rca-btn" data-readonly="1" title="Root-cause a CI build from its link, no ticket needed" onClick=${() => call("viewBuildRcas")}>RCA build</button>
     <span id="default-profile">${(profiles.allowed || []).length < 2 ? "" : html`default profile <select onChange=${setProfile}>${profiles.allowed.map(n =>
       html`<option value=${n} selected=${n === profiles.default}>${n}</option>`)}</select>`}</span>
+    <input type="search" id="board-search" data-readonly="1" placeholder="search cards" aria-label="Search cards by ticket or title"
+        value=${board.search || ""} onInput=${e => setSearch(e.target.value)} onKeyDown=${e => { if (e.key === "Escape") setSearch(""); }} />
     ${Object.entries(FILTERS).map(([key, label]) => html`<button data-readonly="1" class=${"filter" + (board.filter[key] ? " on" : "") + (key === "failing" && n[key] ? " crit" : "")} id=${"filter-" + key}
         title=${"Dim the cards that are not " + label} aria-pressed=${!!board.filter[key]} onClick=${() => setFilter(key, !board.filter[key])}>${label} (${n[key]})</button>`)}
     <button id="check-all" title="Check every job that has a merge request" onClick=${() => call("requestCheckAll")}>check all</button>

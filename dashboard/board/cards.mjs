@@ -56,6 +56,16 @@ export function dimmed(job, filter, decisions) {
   return !on.some(k => k === "needsMe" ? needsMe(job, decisions) : isFailing(job));
 }
 
+// the board's search box: every word must be in the ticket or the title, in any order, case ignored.
+// Plain substring tests only: the text may come from outside.
+export const searchWords = text => String(text ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+export function matchesSearch(ticket, title, text) {
+  const words = searchWords(text);
+  if (!words.length) return true;
+  const hay = `${ticket ?? ""} ${title ?? ""}`.toLowerCase();
+  return words.every(w => hay.includes(w));
+}
+
 // who holds the task, as the card says it: "you", a name, or "nobody"
 export function assigneeOf(name, mine) {
   const who = mine ? "you" : (name && name !== "you" ? name : (name === "you" ? "you" : "nobody"));

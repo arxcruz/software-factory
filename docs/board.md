@@ -38,8 +38,18 @@ answer.
 | **lessons** | What the factory proposes to learn from its mistakes; you approve or reject each. A number shows how many wait. |
 | **RCA build** | Find the root cause of a CI build from its link, without a task. |
 | default profile | Shown when the project allows more than one agent profile: the one new jobs use. |
+| **search cards** | Type to show only the cards whose ticket or title contains what you typed (see [below](#searching-cards)). |
 | **needs me**, **failing** | Dim every card that is not waiting for you, or whose CI did not pass. Click again to turn it off. The number is how many cards match. |
 | **check all** | Check every job that has a merge request. |
+
+### Searching cards
+
+The search box in the top bar shows only the cards whose ticket or title contains every word you typed, in any
+order and ignoring case, in all columns, Backlog and To do included. Each column's count follows the search, and a
+column with no card left says `no match`. Press Escape or empty the box to see every card again. The text is kept
+when the board refreshes, but not when the page is reloaded. It works while the board is locked, because it changes
+nothing on the server. It combines with **needs me** and **failing**: those keep dimming the cards that remain, and
+their numbers still count every job.
 
 ## The columns
 
