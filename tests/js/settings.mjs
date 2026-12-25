@@ -63,8 +63,8 @@ t("the Backlog fields: shown except for local, a default form sends nothing, a s
 t("the profile choice: sent as the default and the only one allowed; none sends an empty section", () => {
   const data = base(), v = initialValues(data);
   // spec_review is always sent ("" when empty): the server keeps the keys a change leaves out
-  assert.deepEqual(changesFor(data, v).profiles, {default: "work", allowed: ["work"], spec_review: ""});
-  assert.deepEqual(changesFor(data, {...v, "profiles.allowed": "a, work, b"}).profiles, {default: "work", allowed: ["work", "a", "b"], spec_review: ""});
+  assert.deepEqual(changesFor(data, v).profiles, {default: "work", allowed: ["work"], spec: "", spec_review: ""});
+  assert.deepEqual(changesFor(data, {...v, "profiles.allowed": "a, work, b"}).profiles, {default: "work", allowed: ["work", "a", "b"], spec: "", spec_review: ""});
   assert.deepEqual(changesFor(data, {...v, "profiles.default": ""}).profiles, {});
 });
 t("the spec reviewer's profile: loaded, kept when other settings are saved, cleared with an empty text", () => {
@@ -73,6 +73,14 @@ t("the spec reviewer's profile: loaded, kept when other settings are saved, clea
   assert.equal(changesFor(data, {...v, "scheduler.enabled": true}).profiles.spec_review, "strong");
   assert.equal(changesFor(data, {...v, "profiles.spec_review": ""}).profiles.spec_review, "");
   assert.equal(initialValues(base())["profiles.spec_review"], "");
+});
+t("the spec writer's profile: loaded, kept when other settings are saved, cleared with an empty text", () => {
+  const data = {...base(), profiles: {default: "work", allowed: ["work", "strong"], spec: "strong"}}, v = initialValues(data);
+  assert.equal(v["profiles.spec"], "strong");
+  assert.equal(changesFor(data, {...v, "scheduler.enabled": true}).profiles.spec, "strong");
+  assert.equal(changesFor(data, {...v, "profiles.spec": ""}).profiles.spec, "");
+  assert.equal(initialValues(base())["profiles.spec"], "");
+  assert.deepEqual(reviewerChoices(v, "profiles.spec").options, ["", "work", "strong"]);
 });
 t("the reviewer choice: same as the job, the allowed ones, and a saved one no longer allowed by name", () => {
   const v = initialValues({...base(), profiles: {default: "work", allowed: ["work", "strong"], spec_review: "strong"}});

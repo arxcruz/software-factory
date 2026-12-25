@@ -59,6 +59,9 @@ ci:
 profiles:
   default: work
   allowed: [work]
+  # spec: strong              # optional, one of `allowed`: the profile that writes the spec and
+                              # nothing else. Without it the job's profile is used. Set but not
+                              # allowed or unusable: no spec is written, with the reason shown.
   # spec_review: strong       # optional, one of `allowed`: the profile of the spec reviewer
                               # (policy.spec_review: auto) and of nothing else. Without it
                               # the reviewer uses the job's profile. A stronger model is worth it here.
