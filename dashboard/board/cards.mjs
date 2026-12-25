@@ -11,13 +11,15 @@ export const PHASE_COLOR = {
 export const phaseClass = phase => PHASE_COLOR[phase] || "muted";
 
 // dropping a card on a column sets this phase (a column missing here is no drop target)
-export const DROP_PHASE = {todo: "spec", progress: "build", review: "review", pending: "submitted", done: "done"};
+// (To do means "back to not started": the server clears `started`, and refuses when that would lose work)
+export const DROP_PHASE = {todo: "fetch", progress: "build", review: "review", pending: "submitted", done: "done"};
 
 // cols: [[key, title, phases], ...] from the server. A job with an unknown phase stays visible in "progress".
 export function columnOf(job, cols) {
   const phase = job.state?.phase;
   let col = "progress";
   for (const [key, , phases] of cols) if (phases.includes(phase)) { col = key; break; }
+  if (phase === "fetch" && job.state?.started) return "progress";   // the spec agent has begun on it
   if (col !== "pending") return col;
   // an open pull request: the factory's own fix and push say where the work is
   const acts = fixPush(job), live = a => a.status === "running" && job.running;

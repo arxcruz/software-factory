@@ -84,8 +84,9 @@ Each card's **chat** button opens a window with what the agent did and a convers
 
 - *"no profile configured"*: choose an agent in the project's settings (Agent accounts), or make a profile with
   `factory create profile`.
-- A card waits in **To do** with an approval card: the board is waiting for your yes. Look for the badge
-  *N approvals?*.
+- A card waits in **To do** with an approval card (for example "Take it?"): the start waits for your yes. Look for
+  the badge *N approvals?*. Once the spec agent has started, the card is in **In progress**, also while the spec
+  waits for your approval (badge *spec approval?*).
 - The board shows old data after you updated the factory: restart the hub and the boards, and reload the page
   (Cmd or Ctrl + Shift + R).
 - A port is "in use": two projects cannot share a dashboard port; the hub gives each project the first free one.

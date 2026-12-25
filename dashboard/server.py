@@ -122,19 +122,22 @@ def task_settings():
         return {}
 
 # Kanban columns: key -> (title, phases that belong there).
-# One column per stage of the work. A task that waits for answers (needs-refinement) sits in To do, and a
-# failing CI shows on the card of whatever column the job is in: both are pills, not columns.
+# One column per stage of the work. To do means "nobody has started this": a claimed job, a start that was
+# refused or waits for the owner, and a task that waits for answers (needs-refinement). Once the spec agent
+# starts, the runner records `started` and a job in `fetch` with it counts as In progress (the board's
+# columnOf); scoping and spec are In progress too. A failing CI shows on the card of whatever column the job
+# is in: both are pills, not columns.
 COLUMNS = [
-    ("todo", "To do", ["fetch", "needs-refinement", "scoping", "spec"]),
+    ("todo", "To do", ["fetch", "needs-refinement"]),
     # needs-human lives here — the "Needs me" column is gone.
     ("progress", "In progress",
-     ["build", "gate", "changes-requested", "needs-human"]),
+     ["scoping", "spec", "build", "gate", "changes-requested", "needs-human"]),
     ("review", "Review", ["review"]),
     ("pending", "Pending", ["submitted", "ci-checking"]),
     ("done", "Done", ["done"]),
 ]
-# Drop targets map to a canonical phase (dragging changes state).
-DROP_PHASE = {"todo": "spec", "progress": "build", "review": "review",
+# Drop targets map to a canonical phase (dragging changes state). To do is "back to not started".
+DROP_PHASE = {"todo": "fetch", "progress": "build", "review": "review",
               "pending": "submitted", "done": "done"}
 
 
@@ -1260,8 +1263,26 @@ class Handler(BaseHTTPRequestHandler):
             phase = payload.get("phase", "")
             if not phase:
                 return self._json(400, "missing phase")
+            clear = ()
+            if phase == "fetch":
+                # back to not started: refused when that would lose work or an open decision
+                if not ticket or "/" in ticket or ".." in ticket:
+                    return self._json(400, "bad ticket")
+                job_dir = JOBS_DIR / ticket
+                if runner_active(job_dir):
+                    return self._json(409, "the job is running: wait for it to stop before moving it back to To do")
+                try:
+                    cur = json.loads((job_dir / "state.json").read_text())
+                except (OSError, ValueError):
+                    cur = {}
+                if any((r.get("mr") or {}).get("number") for r in cur.get("repos") or []):
+                    return self._json(409, "the job has a merge request: it cannot go back to To do")
+                if any(d.get("ticket") == ticket and d.get("action") == "spec:approve"
+                       and d.get("status") in ("pending", "reviewing") for d in load_decisions()):
+                    return self._json(409, "the spec waits for approval or is being reviewed: approve or decline it first")
+                clear = ("started",)
             try:
-                jobstate.advance(ticket, phase, "moved on the board")
+                jobstate.advance(ticket, phase, "moved on the board", clear=clear)
             except FactoryError as e:
                 return self._json(400, str(e).strip() or "phase change failed")
             return self._json(200, {"ok": True})

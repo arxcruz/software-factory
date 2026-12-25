@@ -47,6 +47,12 @@ Left to right: **Backlog** (only when switched on, see [trackers.md](trackers.md
 **To do**, **In progress**, **Review**, **Pending**, **Done**. Which phase belongs to which column is in
 [concepts.md](concepts.md#phase-and-columns).
 
+**To do** means nobody has started the job: a task you claimed, a start that was refused (a bad job or spec
+profile, a held task), a start that waits for your yes to assign the task, and a task that waits for your answers
+(`needs-refinement`). Once the spec agent starts, the runner records `started` and the card moves to **In
+progress**. It stays there while the spec is written, reviewed and waits for your approval; the `spec approval?`
+and `spec being reviewed` pills show on that card.
+
 A job whose pull request is open (phase `submitted` or `ci-checking`) is in **Pending**, unless the factory
 is working on it. The board looks at the job's `fix` and `push` steps, in every repository:
 
@@ -74,6 +80,11 @@ You can drag a card to another column to move the job to that stage (dropping se
 the corner. A task from the Backlog can only be dropped on To do. That *claims* it: the job is created and the
 task is assigned to you (asking first when someone else holds it), and nothing else happens until you press
 **start**.
+
+Dropping a job on **To do** puts it back to not started: its phase becomes `fetch` and `started` is removed, so the
+next start reads the task again and writes a new spec. It is refused, with the reason in the corner and nothing
+changed, while the job is running, when a repository of the job has a merge request, and while its spec waits for
+approval or is being reviewed (approve or decline the spec first).
 
 ## A card
 

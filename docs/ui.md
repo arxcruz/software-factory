@@ -71,6 +71,11 @@ One column per stage of the work: To do, In progress, Review, Pending, Done, and
 **Backlog** (open tasks that are not waiting and have no job; see `docs/trackers.md`). Two conditions are not stages
 and show on the card instead (`cards.mjs`): **needs answers** (phase `needs-refinement`, the card sits in
 To do) and **CI failed** (any repository `ci-failed`; the card keeps its column and gets a red border).
+To do means "nobody has started this" (`columnOf` in `cards.mjs`): a job in `fetch` is in To do until the runner
+records `started` in `state.json` (the spec agent is about to run); then it is in In progress, with `scoping` and
+`spec`. Claimed jobs and refused or waiting starts stay in To do. A drop on To do sets the phase `fetch` and clears
+`started`; the server refuses it (409, shown as a toast) while the job runs, has a merge request, or has a spec
+approval that is pending or being reviewed.
 The header's **needs me (N)** and **failing (N)** switches dim every card that does not match; they are
 remembered in the browser (`factory.filter`). *Needs me* means: waiting for answers, stopped for a human,
 changes requested, or an approval waiting.
