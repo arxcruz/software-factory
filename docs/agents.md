@@ -63,6 +63,12 @@ is also told that the other files are in that folder, to look there before it as
 missing, and that what is only "not in this part" is `not proven`, never `not met`. A review in one part has no part
 text. The reviewer is still read-only and reads no other folder.
 
+**When a build review asks for changes**, the activity says so once, then labels every line of the builder's work on
+the findings with the round: `the review asked for changes (round 1 of 2): the builder works on them (app)`, then
+`app: review changes, round 1 of 2: running checks (attempt 1/3)`. The second number is the number of review rounds
+a build allows. The attempt counter starts again at 1 in each round. The first build and the fixes of an open merge
+request keep their text (`builder is editing (attempt 1/3)`, `the review asked for changes (round 1): ...`).
+
 **The number of parts is limited** by `policy.review_parts` (1 to 50, `10` when unset). A change that needs more parts
 is not sent to the reviewer at all, so nothing is spent: the review is **incomplete**, never approves, and the report,
 the card and the activity say how many parts were needed, the limit, and `policy.review_parts`. Raise it in the

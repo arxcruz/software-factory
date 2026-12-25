@@ -40,7 +40,7 @@ def rv(tmp_path, monkeypatch):
     monkeypatch.setattr(builder.config, "config_path", lambda: tmp_path / "config.yaml")
     monkeypatch.setattr(builder.incidents, "record_for_job", lambda *a, **k: None)
     monkeypatch.setattr(builder, "edit_and_commit",
-                        lambda cfg, job, repo, text, ctx, memory, save, amend: state.edits.append((repo, text)))
+                        lambda cfg, job, repo, text, ctx, memory, save, amend, label=None: state.edits.append((repo, text)))
 
     def ctx_for(*answers):
         queue = list(answers)

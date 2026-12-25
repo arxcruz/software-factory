@@ -133,12 +133,13 @@ def prepare_worktree(cfg, job, repo, memory, save, note=None):
     return worktree, base, False
 
 
-def edit_and_commit(cfg, job, repo, instructions, ctx, memory, save, amend):
+def edit_and_commit(cfg, job, repo, instructions, ctx, memory, save, amend, *, label=None):
     worktree = job / "worktrees" / repo
     memory["editing"] = repo
     save()
+    prefix = f"{repo}: {label}: " if label else f"{repo}: "
     summary = fixer.edit(cfg, job, repo, worktree, instructions, ctx.builder,
-                         lambda step: ctx.progress(f"{repo}: {step}"))
+                         lambda step: ctx.progress(f"{prefix}{step}"))
     meta = verdict_of(summary)
     if amend:
         fixer.git(worktree, "commit", "--amend", "--no-edit")
@@ -664,8 +665,11 @@ def build(cfg, job, ctx, memory, save):
             ctx.progress("some review findings were not passed to a builder ("
                          + ", ".join([n for n, _ in res.lost] + [w.split(":")[0] for w, _ in res.not_passed])
                          + "): see reviews/ under 'chat'")
+        ctx.progress(f"the review asked for changes (round {number} of {REVIEW_ROUNDS}): "
+                     f"the builder works on them ({', '.join(res.wanted)})")
         for repo, text in res.wanted.items():
-            edit_and_commit(cfg, job, repo, text, ctx, memory, save, amend=True)
+            edit_and_commit(cfg, job, repo, text, ctx, memory, save, amend=True,
+                            label=f"review changes, round {number} of {REVIEW_ROUNDS}")
 
 
 def submit(cfg, job, commits, ctx):
