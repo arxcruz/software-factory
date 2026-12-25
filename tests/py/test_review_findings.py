@@ -48,7 +48,7 @@ def run(tmp_path, monkeypatch):
     monkeypatch.setattr(builder.config, "config_path", lambda: tmp_path / "config.yaml")
     monkeypatch.setattr(builder.incidents, "record_for_job", lambda *a, **k: None)
     monkeypatch.setattr(builder, "edit_and_commit",
-                        lambda cfg, job, repo, text, ctx, memory, save, amend: edits.append((repo, text, amend)))
+                        lambda cfg, job, repo, text, ctx, memory, save, amend, label=None: edits.append((repo, text, amend)))
 
     def go(*verdicts):
         answers = iter(verdicts)
