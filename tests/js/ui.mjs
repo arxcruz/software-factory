@@ -651,6 +651,13 @@ await t("new project: fields appear for the chosen tracker and CI, a fork asks f
   assert.deepEqual(texts(root, "#f-agent option"), ["choose later", "claude", "agy (cannot be restricted yet: not usable)"]);
   await click(button(root, "add a repository")); assert.equal(root.querySelectorAll(".repo").length, 2);
 });
+await t("new project: the checks box says commas separate commands, and a note explains how checks run", async root => {
+  render(html`<${NewProject} agents=${AGENTS} onCreated=${() => {}} onCancel=${() => {}} />`, root);
+  assert.equal(root.querySelector(".r-checks").attrs.placeholder, "check commands, comma separated");
+  const note = root.querySelector("#f-checks-note").textContent;
+  assert.match(note, /fresh worktree/); assert.match(note, /blocks the push/); assert.match(note, /comma/); assert.match(note, /list item/);
+  assert.match(note, /Writing checks/);
+});
 await t("new project: what is sent, and a refusal is shown with its problems", async root => {
   const sent = [];
   globalThis.fetch = async (url, init) => { sent.push([url, JSON.parse(init.body)]); return {ok: false, statusText: "bad", json: async () => ({error: "some answers are not valid", problems: ["tracker.repo: needs owner/name", "repos[0]: bad"]})}; };
@@ -690,6 +697,13 @@ const mountSettings = async (root, opts = {}) => {
   render(view(), root); await settle();
   return {log, events};
 };
+await t("settings: the Repositories tab shows the checks help and warns that saving rewrites every repository's checks", async root => {
+  await mountSettings(root, {settings: {...SETTINGS, repos: [{name: "app", origin: "git@x:me/app.git", checks: ["make test"]}]}});
+  const note = root.querySelector("#s-checks-note").textContent;
+  assert.match(note, /fresh worktree/); assert.match(note, /blocks the push/); assert.match(note, /Writing checks/);
+  assert.match(note, /change anything in this tab/); assert.match(note, /edit, add or remove a row/);
+  assert.match(note, /rewrites every repository's checks/); assert.match(note, /without a change here leaves them alone/);
+});
 await t("settings: the tabs show only the fields that apply, and switching the tracker changes them", async root => {
   await mountSettings(root);
   assert.deepEqual(texts(root, "#s-tabs button"), ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox", "Trust"]);

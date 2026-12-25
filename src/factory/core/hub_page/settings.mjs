@@ -27,7 +27,14 @@ export const POLICY_HELP = {
   log_download: "download failed CI logs (Zuul)",
   new_task: "show new waiting tasks, or start them by itself"};
 
-export const BACKLOG_LIMIT = 20;      // what the server uses when none is set
+// the help on a repository's checks, shared by the new project form and the Repositories tab so they say the same
+export const CHECKS_HELP = "Checks run in a fresh worktree of the repository, so files git ignores (.venv, node_modules, .env) are not there. "
+  + "A failing check blocks the push. Several commands are separated by commas; a command that contains a comma must go in config.yaml "
+  + "as a list item. See \"Writing checks\" (docs/checks.md).";
+export const CHECKS_SAVE_HELP = "When you change anything in this tab (edit, add or remove a row), saving rewrites every repository's checks from the boxes, "
+  + "so a check with a comma written by hand in config.yaml is cut at the comma. Saving without a change here leaves them alone.";
+
+export const BACKLOG_LIMIT = 20;  // what the server uses when none is set
 export const DEFAULT_PREFIXES = {label: "factory", branch: "factory/"};
 const words = text => text.split(",").map(s => s.trim()).filter(Boolean);
 

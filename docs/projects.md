@@ -145,6 +145,8 @@ registered and the error names it.
 Settings, **Repositories** tab: one row per repository with its name, clone URL, default branch, check commands,
 flags and whether it is a fork (and then its upstream). Add a row, change one, or remove one, then **save**. The
 list is saved as a whole, with the same checks as a new project's repositories, and a backup of `config.yaml`.
+Only when a row was edited, added or removed does saving rewrite every repository's checks from the boxes, which
+cuts a check written with a comma by hand; saving without a change in this tab leaves them alone. See [Writing checks](checks.md#commas).
 
 - **A new repository is cloned when you save.** A wrong address or no access stops the save with git's reason and
   changes nothing.

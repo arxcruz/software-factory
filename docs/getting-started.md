@@ -40,7 +40,7 @@ Open http://127.0.0.1:8760/ and press **new project**. The form asks for:
 - **Agent that does the work**, and optionally a model. An agent is needed before any task can start; the form
   makes a *profile* named after the agent, using its login on this machine (or reuses the one that exists).
   Without one, a start is refused with "no profile configured".
-- **Repositories**: for each one a name, its clone URL, an optional check command (run before anything is pushed)
+- **Repositories**: for each one a name, its clone URL, an optional check command (run before anything is pushed; see [Writing checks](checks.md))
   and whether it is **a fork of another repository**. A fork needs its *upstream*, the original, where the pull
   request goes; your own repository needs nothing more.
 - **Work on waiting tasks by itself**: leave it off for now.
