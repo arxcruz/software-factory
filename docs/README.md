@@ -9,6 +9,7 @@ Start here if you have not used the software factory before.
 | [The board](board.md) | find your way around the top bar, the columns, a card and its window |
 | [Approvals and policy](approvals.md) | know what the factory does alone, what it asks you, and what it never does |
 | [config.yaml reference](config.md) | what every key of a project's `config.yaml` means |
+| [Writing checks](checks.md) | write a repository's check commands: commas, ignored files, examples |
 | [Agents](agents.md) | tell the programs from the roles, profiles, lessons and packs |
 | [Troubleshooting](troubleshooting.md) | find a message or a symptom and what to do about it |
 | [Projects and the hub](projects.md) | create and edit projects, own repository or fork, several repositories, agents and profiles |

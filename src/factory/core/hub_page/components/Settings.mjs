@@ -1,7 +1,7 @@
 import {html, useEffect, useRef, useState, api, problemText} from "/ui/lib.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Check, Choice, Field, Pills, Text} from "/ui/components/Field.mjs";
-import {POLICY_CHOICES, POLICY_HELP, SANDBOXES, sandboxNote, reviewerChoices, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
+import {CHECKS_HELP, CHECKS_SAVE_HELP, POLICY_CHOICES, POLICY_HELP, SANDBOXES, sandboxNote, reviewerChoices, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
 
 const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox", "Trust"];
 
@@ -141,6 +141,7 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
         ${r.fork ? html`<${Text} placeholder="upstream URL: the original repository, where pull requests go" class="r-upstream" value=${r.upstream} onChange=${v => setRow(i, {upstream: v})} />` : null}
         <button type="button" class="r-remove" onClick=${() => removeRow(i)}>remove</button>
       </div>`)}</div>
+      <p class="note" id="s-checks-note">${CHECKS_HELP} ${CHECKS_SAVE_HELP}</p>
       <button type="button" id="s-add-repo" onClick=${addRow}>add a repository</button>`,
     html`<${Field} label="Run the repositories' checks in"><${Choice} id="s-sandbox" options=${SANDBOXES} value=${values["sandbox.kind"]} onChange=${set("sandbox.kind")} /><//>
       <${Field} label="More Arapuca flags" help="for what the checks need beyond the worktree, e.g. -v /private/tmp (Swift), -v /path/to/.venv:ro, --allow-network-listeners (tests that start a server)" hidden=${!shown("sandbox.flags")}>${text("sandbox.flags", {id: "s-sandbox-flags", placeholder: "none"})}<//>

@@ -1,5 +1,6 @@
 import {html, useState, api, problemText} from "/ui/lib.mjs";
 import {Check, Choice, Text} from "/ui/components/Field.mjs";
+import {CHECKS_HELP} from "/hub/settings.mjs";
 
 const blankRepo = () => ({name: "", origin: "", checks: "", fork: false, upstream: ""});
 const blank = () => ({name: "", owner: "", dir: "", tracker: "local", ci: "none", agent: "", model: "", trepo: "", tproject: "",
@@ -60,10 +61,11 @@ export function NewProject({agents, onCreated, onCancel}) {
     <div id="repos">${f.repos.map((r, i) => html`<div class="repo">
       <${Text} placeholder="name" class="r-name" value=${r.name} onChange=${setRepo(i, "name")} />
       <${Text} placeholder="clone URL (git@github.com:you/app.git)" class="r-origin" value=${r.origin} onChange=${setRepo(i, "origin")} />
-      <${Text} placeholder="check command" class="r-checks" value=${r.checks} onChange=${setRepo(i, "checks")} />
+      <${Text} placeholder="check commands, comma separated" class="r-checks" value=${r.checks} onChange=${setRepo(i, "checks")} />
       <div class="r-forklabel"><${Check} class="r-fork" checked=${r.fork} onChange=${setRepo(i, "fork")}>fork of another repository<//></div>
       ${r.fork ? html`<${Text} placeholder="upstream URL: the original repository, where pull requests go" class="r-upstream" value=${r.upstream} onChange=${setRepo(i, "upstream")} />` : null}
     </div>`)}</div>
+    <p class="note" id="f-checks-note">${CHECKS_HELP}</p>
     <button type="button" id="add-repo" onClick=${() => setF(prev => ({...prev, repos: [...prev.repos, blankRepo()]}))}>add a repository</button>
     <div><${Check} id="f-unattended" checked=${f.unattended} onChange=${set("unattended")}>Work on waiting tasks by itself (unattended work)<//></div>
     <p class="note">Off by default: nothing starts unless you start it from the board. You can change it later in the project's settings.</p>
