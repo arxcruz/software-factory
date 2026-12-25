@@ -23,8 +23,8 @@ or `factory create profile <name>` then
 ## "job created, but not started: …"
 
 Dragging a Backlog task to To do, or pressing start, creates the job first and then starts it. The text after the
-colon is why the start failed (most often the line above). The job stays in To do; fix the cause and press
-**start**.
+colon is why the start failed (most often the line above). The job stays in To do (a refused or waiting start
+never records `started`); fix the cause and press **start**.
 
 ## A job asks "Take it? This assigns it to you directly."
 
@@ -40,6 +40,8 @@ Assign it yourself on the tracker, or set the policy to `ask`.
 
 - Look at the card for `N approvals?`: the job is waiting for you. Open its window and decide.
 - A job in **To do** with questions needs your answers.
+- A card in **In progress** with `spec approval?` waits for your decision on the spec. Dropping it on To do is
+  refused until you approve or decline the spec.
 - A job that was running when the board stopped does not resume by itself: press **start** or **check** again.
 - The card's window shows the output and the last note; the reason is usually in the last lines.
 

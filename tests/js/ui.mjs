@@ -953,7 +953,7 @@ await t("toasts: a good one goes by itself, a bad one and a notice stay until cl
 });
 
 // ---- the board's columns and cards ----
-const COLS = [["todo", "To do", ["fetch", "needs-refinement", "scoping", "spec"]], ["progress", "In progress", ["build", "gate", "changes-requested", "needs-human"]],
+const COLS = [["todo", "To do", ["fetch", "needs-refinement"]], ["progress", "In progress", ["scoping", "spec", "build", "gate", "changes-requested", "needs-human"]],
   ["review", "Review", ["review"]], ["pending", "Pending", ["submitted", "ci-checking"]], ["done", "Done", ["done"]]];
 const job = (ticket, phase, more = {}) => ({ticket, summary: "sum " + ticket, state: {phase, repos: [{name: "app"}]}, ...more});
 await t("cards logic: a fix or push of the factory moves a pending card, a stopped one is flagged", async () => {
@@ -998,6 +998,16 @@ await t("cards logic: the column of a job, who holds it, the link, the badges", 
   assert.equal(columnOf(job("a", "weird"), COLS), "progress");
   assert.equal(columnOf({state: {phase: "review", repos: [{status: "ci-failed"}]}}, COLS), "review");      // failing CI is a pill, not a column
   assert.equal(columnOf(job("a", "needs-refinement"), COLS), "todo");
+  const started = {state: {phase: "fetch", started: "2026-01-01T00:00:00Z", repos: []}};
+  assert.equal(columnOf(job("a", "fetch"), COLS), "todo");                                             // claimed, or a start that was refused or waits
+  assert.equal(columnOf({...job("a", "fetch"), ...started}, COLS), "progress");
+  assert.equal(columnOf({...job("a", "fetch"), ...started, running: true}, COLS), "progress");
+  assert.equal(columnOf({...job("a", "fetch"), ...started, running: false}, COLS), "progress");
+  assert.equal(columnOf(job("a", "scoping"), COLS), "progress"); assert.equal(columnOf(job("a", "spec"), COLS), "progress");
+  assert.equal(columnOf({...job("a", "needs-refinement"), state: {phase: "needs-refinement", started: "2026-01-01T00:00:00Z"}}, COLS), "todo");
+  for (const [p, c] of [["build", "progress"], ["gate", "progress"], ["review", "review"], ["submitted", "pending"], ["done", "done"]]) assert.equal(columnOf(job("a", p), COLS), c, p);
+  const approval = badgesOf(job("a", "spec"), [{ticket: "a", action: "spec:approve", status: "pending"}]);
+  assert.equal(columnOf(job("a", "spec"), COLS), "progress"); assert.ok(approval.some(b => /spec approval/.test(b.text)));
   assert.equal(needsAttention(job("a", "needs-human")), true); assert.equal(needsAttention(job("a", "build")), false);
   const failing = {state: {phase: "review", repos: [{name: "app", status: "ci-failed"}]}};
   assert.equal(needsAttention(failing), true); assert.equal(cardsLib.isFailing(failing), true); assert.equal(cardsLib.isFailing({state: {repos: [{status: "checks-failed"}]}}), true);
@@ -1023,7 +1033,7 @@ await t("cards logic: the column of a job, who holds it, the link, the badges", 
   assert.deepEqual(badgesOf(j, decisions).map(b => b.text), ["CI failed: app", "MR lib", "validation incomplete", "triage ✓", "RCA ✓", "research ✓", "2 approvals?", "spec approval?"]);
   assert.deepEqual(badgesOf(job("T-2", "needs-refinement", {questions: [1]}), []).map(b => b.text), ["needs answers", "1 questions", "no research yet"], "a repository with nothing to report is not a label: the card already names it");
   assert.deepEqual(badgesOf({ticket: "T-3", state: {phase: "review", repos: [{name: "app", status: "ci-failed"}]}}, []), [{text: "CI failed", kind: "crit"}]);   // one repo: no name
-  assert.deepEqual(Object.keys(byColumn([job("a", "review"), job("b", "spec"), job("c", "review")], COLS)), ["review", "todo"]);
+  assert.deepEqual(Object.keys(byColumn([job("a", "review"), job("b", "spec"), job("c", "review")], COLS)), ["review", "progress"]);
 });
 await t("a job card: the pill, the buttons that fit, the assignee, the detail, opening on a click but not on a button", async root => {
   const calls = []; for (const n of ["requestCheck", "researchTask", "startWork", "viewOutput"]) window[n] = ticket => calls.push(n + " " + ticket);
@@ -1093,6 +1103,9 @@ await t("dropping: a card moves its phase, a waiting task starts a job, a refuse
   await drop("A-1", "failed", opts);
   assert.deepEqual(log.map(l => l[0]), ["/api/phase/A-1", "/api/jira-start/issue-9", "/api/phase/issue-4"]);
   assert.deepEqual(log[0][1], {phase: "review"}); assert.equal(refreshed, 3);
+  await drop("A-1", "todo", opts); assert.deepEqual(log.at(-1), ["/api/phase/A-1", {phase: "fetch"}]);   // back to not started
+  globalThis.fetch = async () => ({ok: false, status: 409, text: async () => '"the job is running"'});
+  await drop("A-1", "todo", opts); assert.equal(toasts.get().list.at(-1).text, "the job is running");
 });
 
 await t("the Backlog: a column of its own only when it is on, its cards start or are claimed by a drag to To do, and the grid follows", async root => {

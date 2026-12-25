@@ -834,6 +834,8 @@ def write_and_review(cfg, job, requested, feedback=""):
 def write_spec(cfg, job, requested, feedback=""):
     """Run the spec agent: it either asks questions or returns a spec."""
     name, model, env, adapter = check_step_profile(cfg, job, requested, "spec")     # first: nothing is touched if it fails
+    if not read_json(job / "state.json", {}).get("started"):
+        update_state(job, started=now())     # the work really begins: the board moves the card to In progress
     who = f"{name}, {model or 'the agent default'}"
     commits = refresh_clones(cfg, job)       # read right now: another job may move a clone while the agent works
     parts = [pack.prompt("spec"),

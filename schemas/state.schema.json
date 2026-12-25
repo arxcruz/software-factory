@@ -32,6 +32,10 @@
     },
     "created": { "$ref": "#/$defs/timestamp" },
     "updated": { "$ref": "#/$defs/timestamp" },
+    "started": {
+      "$ref": "#/$defs/timestamp",
+      "description": "When the spec agent began on the job (written by the runner). The board shows a job in fetch with it in In progress."
+    },
     "last_checked_at": {
       "type": ["string", "null"],
       "description": "Timestamp of the last --check run; used for comment deltas."

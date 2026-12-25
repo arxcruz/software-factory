@@ -21,7 +21,9 @@ const said = async (r, fallback) => refusalText(r.status, (await r.text()).repla
 export const BACKLOG_COLUMN = ["backlog", "Backlog", []];
 
 // what a drop does: a waiting task starts a job; a job moves to the phase of the column; a Backlog task
-// dropped on To do is claimed (made yours, not started) and anywhere else stays where it is
+// dropped on To do is claimed (made yours, not started) and anywhere else stays where it is.
+// A job dropped on To do goes back to not started; the server refuses it (and says why) while it runs,
+// has a merge request or its spec waits for approval.
 export async function drop(ticket, column, {todoTickets, jobs, backlogTickets = new Set(), refresh = () => window.refresh()}) {
   if (backlogTickets.has(ticket) && !jobs[ticket] && !todoTickets.has(ticket)) {
     if (column !== "todo") return;

@@ -37,9 +37,11 @@ def create(ticket, phase="fetch"):
     return sf
 
 
-def advance(ticket, to, note=""):
-    """Move the job to another phase and record it in its history."""
+def advance(ticket, to, note="", clear=()):
+    """Move the job to another phase and record it in its history. `clear` names fields to remove."""
     data = _load(ticket)
+    for key in clear:
+        data.pop(key, None)
     ts = now()
     data["history"] = list(data.get("history") or []) + [
         {"ts": ts, "from": data.get("phase"), "to": to, "note": note}]

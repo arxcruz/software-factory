@@ -48,11 +48,17 @@ A job is always in one **phase**, and each phase belongs to a column:
 | Column | Phases | What is going on |
 |---|---|---|
 | Backlog (optional) | none: these are tasks, not jobs yet | open tasks that are not waiting for you |
-| To do | `fetch`, `scoping`, `spec`, `needs-refinement` | reading the task, asking you questions, writing the spec |
-| In progress | `build`, `gate`, `changes-requested`, `needs-human` | the agent is building, or a human is needed |
+| To do | `fetch` (not started), `needs-refinement` | nobody has started it: a claimed task, a start that was refused or waits for your yes, or questions waiting for your answers |
+| In progress | `fetch` once started, `scoping`, `spec`, `build`, `gate`, `changes-requested`, `needs-human` | the spec is being written, reviewed or waits for your approval, the agent is building, or a human is needed |
 | Review | `review` | a second agent reviews the change |
 | Pending | `submitted`, `ci-checking` | merge requests are open, CI and reviewers are being watched |
 | Done | `done` | merged by a human |
+
+A job is **started** when its spec agent's profile has passed its check and the agent is about to run. The runner
+then writes `started` (a timestamp) in the job's `state.json`, and a job in `fetch` with `started` is in In
+progress. A claimed job, a start refused for a bad job or spec profile or a held task, and a start that waits for
+your yes to assign the task have no `started` and stay in To do. Jobs made before this field existed work too: `fetch` is in To do, `scoping`
+and `spec` in In progress.
 
 Two conditions show on the card instead of having a column: **needs answers** (a task waiting for your answers sits
 in To do) and **CI failed** (the card keeps its column and gets a red border). The header's *needs me* and *failing*

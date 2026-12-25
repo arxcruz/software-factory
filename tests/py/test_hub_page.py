@@ -186,3 +186,6 @@ def test_happy_the_board_has_one_column_per_stage_and_no_phase_is_in_two():
     phases = [p for _, _, ps in board.COLUMNS for p in ps]
     assert len(phases) == len(set(phases))
     assert "needs-refinement" in dict((k, ps) for k, _, ps in board.COLUMNS)["todo"]
+    by_key = dict((k, ps) for k, _, ps in board.COLUMNS)
+    assert "spec" in by_key["progress"] and "scoping" in by_key["progress"]
+    assert board.DROP_PHASE["todo"] == "fetch"
