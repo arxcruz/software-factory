@@ -1,7 +1,7 @@
 // A job's window ("output"): its reports, the activity log, the conversation with its agent and what is
 // waiting for you. The same window serves the project chat (ticket ".project"). The chat box keeps what you
 // typed while the page refreshes the rest, because this component is not rebuilt, only redrawn.
-import {html, useState, useEffect, useRef, createStore, useStore, postJSON} from "/ui/lib.mjs";
+import {html, useState, useEffect, useRef, createStore, useStore, postJSON, refusalText} from "/ui/lib.mjs";
 import {showError, askNotifications} from "/ui/components/Toasts.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {boardState} from "/board/components/Board.mjs";
@@ -22,7 +22,7 @@ export async function loadOutput(ticket) {
 
 const when = ts => (ts || "").replace("T", " ").slice(0, 16);
 // the server answers an error as a JSON string: show the text, not its quotes
-const said = async (r, fallback) => ((await r.text()).replace(/^"|"$/g, "")) || fallback;
+const said = async (r, fallback) => refusalText(r.status, (await r.text()).replace(/^"|"$/g, "")) || fallback;
 const post = (url, body) => postJSON(url, body);
 
 // what an approval card is about, in capitals: the pushes are the ones to read twice

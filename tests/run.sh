@@ -817,7 +817,7 @@ t "board: the check buttons check at once, without asking (clicking is the confi
     && ok || fail "a check button still asks before checking"
 
 t "board: a decision that worked never shows the server reply as an error (it showed {ok: true})"
-  grep -qF 'showError((await r.text()).replace(/^"|"$/g, "") || "decision failed");' "$FACTORY_DIR/dashboard/board/app.mjs" \
+  grep -qF 'said.replace(/^"|"$/g, "") || "decision failed"' "$FACTORY_DIR/dashboard/board/app.mjs" \
     && grep -qF 'if (!r.ok) {' "$FACTORY_DIR/dashboard/board/app.mjs" \
     && ! grep -q 'if (r.ok && DEC_OPEN) {' "$FACTORY_DIR/dashboard/board/app.mjs" \
     && ok || fail "a successful decision can still raise the error toast"

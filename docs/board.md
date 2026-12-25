@@ -20,6 +20,12 @@ for the hub and once for each board. If you run `factory key --rotate`, the next
 comes back: paste the new key. If a program may have taken the board's port while its page was open, rotate the
 key (see [sandbox.md](sandbox.md)).
 
+The bar stays at the top, above any open window, at any scroll position, so you can unlock with a job window
+open. An open window starts below the bar, so its close button is never covered. When you unlock,
+every button gets back the state the page gave it meanwhile (a button that became enabled while locked is
+enabled). A refused action says in a sentence that the key was refused and where to paste it, not a raw
+answer.
+
 ## The top bar
 
 | Control | What it does |

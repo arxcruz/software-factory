@@ -1,6 +1,13 @@
 /* shared by every page: the yes/no modal and the form pieces */
-.lock-banner { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 12px; margin:0 0 8px; border:1px solid #b42318; border-radius:8px; background:rgba(180,35,24,.1); }
+/* above the board's #modal (z 20), the hub's .overlay (z 50) and .cm-overlay (z 200), so the key can be pasted with a window open */
+/* fixed, so it stays at the top at any scroll position whatever wraps it; the page and the windows make room for it below */
+:root { --lock-h: 56px; }
+.lock-banner { position:fixed; top:8px; left:16px; right:16px; z-index:250; box-sizing:border-box; display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:8px 12px; margin:0; border:1px solid #b42318; border-radius:8px; background:linear-gradient(rgba(180,35,24,.1), rgba(180,35,24,.1)), var(--bg, #fff); }
 .lock-banner input { flex:0 1 22em; }
+/* while the bar is shown: room for it on the page, and the windows start below it so their top bar and close button stay clear */
+body:has(.lock-banner) { padding-top:calc(var(--lock-h) + 8px); }
+body:has(.lock-banner) #modal, body:has(.lock-banner) .overlay, body:has(.lock-banner) .cm-overlay { padding-top:calc(var(--lock-h) + 16px); }
+body:has(.lock-banner) .modal-card { max-height:calc(100vh - var(--lock-h) - 32px); }
 .lock-wrong { color:#b42318; font-weight:600; }
 .cm-overlay { position:fixed; inset:0; z-index:200; background:rgba(0,0,0,.5); display:flex; align-items:center; justify-content:center; padding:16px; }
 .cm-card { background:var(--card, var(--surface, #fff)); color:var(--ink, var(--fg, inherit)); border:1px solid var(--line, #888); border-radius:10px; padding:18px 20px; max-width:460px; width:100%; box-shadow:0 8px 30px rgba(0,0,0,.35); }

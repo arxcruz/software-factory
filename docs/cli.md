@@ -68,8 +68,10 @@ to do, the object (when a verb acts on several kinds of thing) says on what. Eve
 
 Every `POST` to a project's board and to the hub (every button that changes something) needs a secret key,
 sent as the `X-Factory-Key` header. The factory makes it on first use and keeps it in
-`~/.config/software-factory/web.key` (mode 0600, in a folder of mode 0700; `FACTORY_KEY_FILE` names
-another place). It is never in an argument, an environment variable, a log or a project folder.
+`~/.config/software-factory/web.key` (`FACTORY_KEY_FILE` names another place). The file is always mode 0600.
+The folder is made mode 0700 only when the factory creates it; an existing folder keeps its mode, since other
+tools' files may be in it. Either way the file mode is what protects the key. It is never in an argument, an
+environment variable, a log or a project folder.
 
 - `factory key` prints it. Paste it once into each page that asks (see [board.md](board.md#unlocking-the-board)).
 - `factory key --rotate` makes a new one and every page asks again. The servers read the file when it
