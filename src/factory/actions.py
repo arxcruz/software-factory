@@ -15,7 +15,7 @@ from factory import forge
 from factory import incidents
 from factory import tracker
 from factory.core import decisions as board
-from factory.core import fix_rounds, paths, recheck, report
+from factory.core import fix_rounds, fix_state, paths, recheck, report
 from factory.errors import FactoryError
 
 ENGINE = Path(__file__).resolve().parents[2]
@@ -198,6 +198,10 @@ def execute(cfg, job, handlers=None):
                 tracker.comment(cfg, job.name, action["value"])
             elif action["kind"] == "push":
                 fixer.push(cfg, job, action["value"], action["sha"])
+                if action.get("decision"):
+                    # the owner approved this push by hand (a push policy approved by itself has no card, so no
+                    # decision): the branch has been read and accepted, so its unapproved-fix record ends
+                    fix_state.record_clear(job, action["value"])
                 if action.get("ci_round"):   # a CI fix went out by itself: one round (policy.fix_rounds)
                     fix_rounds.bump(job, action["value"])
                 propose_recheck(cfg, job, action["sha"][:12])

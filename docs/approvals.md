@@ -86,6 +86,34 @@ problems, a stronger one named one in all 6, at about 8 times the cost per revie
 otherwise reserves for you: this is the one place an agent's verdict becomes the decision, and only because you
 switched it on for the project.
 
+## Fixes the AI review did not approve
+
+A fix is reviewed before it is committed (see [agents.md](agents.md#the-ai-review)). When the review does not approve
+after its rounds, or fails, or cannot finish, the fix is still committed (nothing is lost) but its push is proposed
+**always asking you**, also with `push: auto`, with the findings or the reason on the card. The factory keeps one
+**record per repository** for this: "this branch may hold a fix that was not approved". It holds no commit id (a rebase
+by `factory sync` would make one stale), so:
+
+- it is written, or added to, **before** the amend, and it keeps the findings of every such fix since it was cleared;
+- while it exists, **every message-only fix** on that repository (a reworded commit message, which is not reviewed) also
+  always asks you, with the kept findings on the card, whatever the commit is and also after a rebase;
+- it is cleared only after a fix whose review **approved** has been amended, or after a push **you approved by hand**
+  succeeded. A push that policy approved by itself never clears it; a failed or interrupted fix, a message-only fix, a
+  reword and a rebase never clear it;
+- it is per repository: a record on one repository does not make a message-only fix on another ask.
+
+**An interrupted fix.** While a fix edits, a small *editing mark* says the factory is editing there. It is removed when
+the fix ends, however it ends. If the process is killed, nothing was committed (the commit comes after the last review),
+and the next fix of any kind that finds the mark resets the leftover (`git reset --hard`, `git clean`) and runs normally.
+Without the mark, uncommitted changes are refused and left untouched: they may be yours. Retry runs the whole fix again.
+A fix whose edit fails in any round (checks fail, nothing changed, a risky edit, a rebase conflict, any other error)
+leaves the branch as it was before the fix, stops with the real error and the last findings, and does not touch the
+record.
+
+The mark and the record are each in a file of their own in the job's `fixes/` folder (`.editing.json`,
+`.unapproved.json`), never in `runner.json`: `check()` loads `runner.json` once and writes that copy back, which would
+lose a record or bring a cleared mark back. They are read fresh and written under the job's lock.
+
 ## Asked even when the policy says `auto`
 
 - **Taking a task someone else holds**: "*issue-7 is assigned to Ana, not to you. Take it? This assigns it to you

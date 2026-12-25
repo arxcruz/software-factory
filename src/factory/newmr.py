@@ -16,6 +16,10 @@ from factory.core import state as jobstate
 from factory.errors import FactoryError
 
 
+# A merge request asked for in chat does not go through the AI review when it is created (fixes on it do).
+NOT_REVIEWED = "not reviewed by the AI review: read it yourself"
+
+
 def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")[:24] or "extra"
 
@@ -84,7 +88,8 @@ def build(cfg, job, action, run_builder, progress):
     if action.get("replaces"):
         extra += f"\n\nOnce open, the job stops following {action['replaces']}."
     report = (f"**New merge request ready on {config.base_name(key)}** (`{sha[:10]}`, branch "
-              f"`{branch}`, not pushed). {fixer.checks_said(job, key)}\n\n**{title}**\n\n{description}{extra}\n\n"
+              f"`{branch}`, not pushed). {fixer.checks_said(job, key)}\n\n**{NOT_REVIEWED.capitalize()}.**\n\n"
+              f"**{title}**\n\n{description}{extra}\n\n"
               f"```\n{stat}\n```\n\n```diff\n{diff[:30000]}\n```\n")
     return sha, title, report
 
