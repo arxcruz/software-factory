@@ -148,7 +148,9 @@ def test_happy_the_yes_assigns_and_carries_on(world, monkeypatch):
     monkeypatch.setattr(actions, "_decisions", lambda: {"d1": {"id": "d1", "status": "approved"}})
     assert runner.fetch(cfg_with(), job) is True
     assert ("assign", "issue-5") in log
-    assert ("card", "add label: factory:in-progress") in log        # the next step is proposed as usual
+    # the next step is proposed as usual; the card also names the stage removal
+    assert ("card", "add label: factory:in-progress (and remove factory:in-review, "
+                    "factory:done if present)") in log
     assert read(job)["assigned_to_me"] is True and read(job)["assignee"] == "you"
 
 

@@ -40,13 +40,31 @@ of a new project:
 | `review_replies` | reply to review comments | `ask` |
 | `tracker_comment` | comment on the task | `ask` |
 | `push_comment` | comment on the task after each push | `never` |
-| `tracker_label` | add labels to the task | `ask` |
+| `tracker_label` | add labels to the task. Adding a stage label (`in-progress`, `in-review`, `done`) also removes the other stage labels with the project's prefix; the card names the removal, and a stage label approved after a later stage has finished is not applied (see [Stage labels](#stage-labels)) | `ask` |
 | `tracker_refine_label` | label a task that needs refining | `ask` |
 | `tracker_assign` | assign a task to you when it is not yours yet | `ask` |
 | `tracker_transition` | move the task to In Progress | `ask` |
 | `tracker_close` | close the task once every merge request is merged (GitHub, GitLab and Jira; local task files cannot be closed, so set `never` there) | `ask` |
 | `tracker_story_points` | set story points on the task | `ask` |
 | `sync_fork` | keep your forks up to date (`never` updates without pushing) | `auto` |
+
+## Stage labels
+
+A task has one stage label at a time. When the factory adds `<prefix>:in-progress`, `:in-review` or `:done`, it
+also removes the other two if they are on the task, as part of the same action: one card
+("add label: factory:in-review (and remove factory:in-progress, factory:done if present)"), one approval, the
+same `tracker_label` policy. With `never` nothing is written; with `auto` both happen.
+
+- Only the project's own prefixed stage labels are removed. `team:in-progress`, a bare `in-progress` (when a prefix
+  is set), `bug`, and the factory's `:todo`, `:ci-failed` and `:needs-refinement` are kept. With an empty prefix the
+  bare names are the stage labels.
+- A stage label approved after a later stage is already done (for example `in-progress` approved after `done`) is
+  not applied. The action ends `skipped` and the activity says why.
+- If the labels cannot be read or one cannot be removed, the new label stays, the action is still `done`, the error
+  is kept in its `unlabel_error` and the activity names the label. It is not retried. A label that is already gone
+  is not an error.
+- A card raised before this change only adds its label, as its text said. The local tracker has no label list, so
+  nothing is removed there.
 
 ## Fix rounds
 

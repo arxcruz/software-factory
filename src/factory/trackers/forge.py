@@ -255,7 +255,12 @@ class GitHub(Forge):
         self.api(cfg, self.issue_path(cfg, ticket) + "/labels", "POST", [("labels[]", label)])
 
     def remove_label(self, cfg, ticket, label):
-        self.api(cfg, self.issue_path(cfg, ticket) + f"/labels/{quote(label, safe='')}", "DELETE")
+        try:
+            self.api(cfg, self.issue_path(cfg, ticket) + f"/labels/{quote(label, safe='')}", "DELETE")
+        except TrackerError as e:
+            # a label that is already gone (it went between the read and the remove) is what was asked for
+            if not (held.is_not_found(str(e)) or "label does not exist" in str(e).lower()):
+                raise
 
     def close(self, cfg, ticket, status):
         self.api(cfg, self.issue_path(cfg, ticket), "PATCH", [("state", "closed"), ("state_reason", "completed")])

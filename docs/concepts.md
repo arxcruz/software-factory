@@ -114,3 +114,4 @@ with both short commits; the build goes on. A spec written before this existed h
 
 The factory marks tasks with labels such as `factory:todo`, `factory:in-progress`, `factory:done`. `factory` is the
 project's label prefix and can be changed (changing it asks what to do with labels already on tasks).
+A task has one of `in-progress`, `in-review` and `done` at a time: adding one removes the others.

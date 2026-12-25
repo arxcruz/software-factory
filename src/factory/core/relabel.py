@@ -11,6 +11,7 @@ from factory import config, tracker
 from factory.core import project_config
 
 NAMES = ("todo", "in-progress", "in-review", "ci-failed", "done", "needs-refinement")   # what the factory adds
+STAGES = ("in-progress", "in-review", "done")   # in order: a task has one of these at a time
 
 
 def name(prefix, label):

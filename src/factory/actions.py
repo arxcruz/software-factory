@@ -15,7 +15,7 @@ from factory import forge
 from factory import incidents
 from factory import tracker
 from factory.core import decisions as board
-from factory.core import fix_rounds, fix_state, paths, recheck, report
+from factory.core import fix_rounds, fix_state, paths, recheck, relabel, report
 from factory.errors import FactoryError
 
 ENGINE = Path(__file__).resolve().parents[2]
@@ -101,10 +101,20 @@ def _gate(cfg, job, key, action):
         order = ("auto", "ask", "never")
         mode = max(mode, policy.get("push", "ask"),
                    key=lambda m: order.index(m) if m in order else 1)
+    others = []
+    if kind == "label" and mode in ("auto", "ask"):
+        prefix = (cfg.get("prefixes") or {}).get("label", "")
+        own = [relabel.name(prefix, s) for s in relabel.STAGES]
+        if value in own:
+            action["removes_stages"] = True   # the card below says so: only what was shown is removed
+            others = [n for n in own if n != value]
     if mode in ("auto", "never"):
         action["status"] = "approved" if mode == "auto" else "skipped"
         return True
-    what = {"assign": "assign the task to you", "label": f"add label: {value}", "comment": f"post comment: {value}",
+    label_text = f"add label: {value}"
+    if others:
+        label_text += f" (and remove {', '.join(others)} if present)"
+    what = {"assign": "assign the task to you", "label": label_text, "comment": f"post comment: {value}",
             "transition": f"move the task to {value}",
             "close": f"close the task (move it to {value})",
             "points": f"set story points to {value}", "unlabel": f"remove label: {value}",
@@ -173,8 +183,13 @@ def execute(cfg, job, handlers=None):
         status = "done"
         try:
             if action["kind"] == "label":
-                tracker.add_label(cfg, job.name, action["value"])
-                _record_label(job, action["value"])
+                if _is_late(cfg, job, action["value"]):
+                    status = "skipped"
+                else:
+                    tracker.add_label(cfg, job.name, action["value"])
+                    _record_label(job, action["value"])
+                    if action.get("removes_stages"):
+                        _remove_other_stages(cfg, job, key, action["value"])
             elif action["kind"] == "transition":
                 tracker.transition(cfg, job.name, action["value"])
             elif action["kind"] == "close":
@@ -223,7 +238,8 @@ def execute(cfg, job, handlers=None):
                             action.get("comment_id"), action.get("resolve", False))
             else:
                 handlers[action["kind"]](action)
-            _note(job.name, f"done: {key}")
+            if status == "done":
+                _note(job.name, f"done: {key}")
         except Exception as e:
             status = "failed" if action["kind"] in ("label", "comment") else "stopped"
             errors.append(str(e))
@@ -232,6 +248,67 @@ def execute(cfg, job, handlers=None):
             _note(job.name, f"could not run {key}: {headline(e)}")
         with _store(job) as (data, _):
             data[key]["status"] = status
+
+
+def _stage_of(cfg, value):
+    """(prefix, stage) when `value` is one of the project's own stage labels, else (prefix, None)."""
+    prefix = (cfg.get("prefixes") or {}).get("label", "")
+    for s in relabel.STAGES:
+        if relabel.name(prefix, s) == value:
+            return prefix, s
+    return prefix, None
+
+
+def _is_late(cfg, job, value):
+    """A stage label approved after a later stage finished is not applied: a task never moves back."""
+    prefix, stage = _stage_of(cfg, value)
+    if stage is None:
+        return False
+    later = relabel.STAGES[relabel.STAGES.index(stage) + 1:]
+    with _store(job) as (data, _):
+        done = [s for s in later if (data.get(f"label:{s}") or {}).get("status") == "done"]
+    if not done:
+        return False
+    _note(job.name, f"label:{stage} not applied: the task is already at {relabel.name(prefix, done[-1])}")
+    return True
+
+
+def _remove_other_stages(cfg, job, key, value):
+    """Take the project's other stage labels off the task. A failure here is noted, never fatal."""
+    prefix, stage = _stage_of(cfg, value)
+    failed = None
+    try:
+        have = set(tracker.labels(cfg, job.name))
+    except Exception as e:
+        failed = (None, e)
+        have = set()
+    for s in relabel.STAGES:
+        other = relabel.name(prefix, s)
+        if s == stage or other not in have:
+            continue
+        try:
+            tracker.remove_label(cfg, job.name, other)
+            _forget_label(job, other)
+        except Exception as e:
+            failed = failed or (other, e)
+    if failed:
+        label, err = failed
+        with _store(job) as (data, _):
+            data[key]["unlabel_error"] = str(err)[:3000]
+        what = f"label {label}" if label else "the stage labels"
+        _note(job.name, f"could not remove {what} from {job.name}: {headline(err)}")
+
+
+def _forget_label(job, label):
+    path = job / "state.json"
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return
+    applied = (state.get("jira") or {}).get("labels_applied")
+    if isinstance(applied, list) and label in applied:
+        applied.remove(label)
+        path.write_text(json.dumps(state, indent=2) + "\n")
 
 
 def _claim(job, tried, handlers):
