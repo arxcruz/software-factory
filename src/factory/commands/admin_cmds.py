@@ -268,7 +268,8 @@ def get_cmd(args):
 
 
 def _test_args(parser):
-    parser.add_argument("suite", nargs="?", choices=("all", "bash", "py"), default="all")
+    parser.add_argument("suite", nargs="?", choices=("all", "bash", "py", "fast"), default="all",
+                        help="fast: every test of both suites at the same time, without the coverage report")
     parser.add_argument("pytest_args", nargs=argparse.REMAINDER, help="passed to pytest")
 
 

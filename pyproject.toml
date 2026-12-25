@@ -22,7 +22,7 @@ classifiers = [
 dependencies = ["pyyaml"]
 
 [project.optional-dependencies]
-dev = ["pytest", "pytest-cov", "coverage>=7.10", "yamllint"]
+dev = ["pytest", "pytest-cov", "pytest-xdist", "coverage>=7.10", "yamllint"]
 
 [project.urls]
 Homepage = "https://github.com/arxcruz/software-factory"
