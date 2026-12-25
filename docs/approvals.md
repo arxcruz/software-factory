@@ -33,6 +33,7 @@ of a new project:
 | `after_spec_approval` | start building as soon as you approve a spec | `auto` |
 | `auto_fix` | let the builder edit and check code locally | `ask` |
 | `fix_rounds` | with `auto_fix: auto`, how many fixes for failing CI are pushed by themselves per repository (1 to 10) before the next one waits for you | `3` |
+| `review_parts` | how many parts the [AI review](agents.md#the-ai-review) may split a large change into (1 to 50); a change that needs more is not reviewed and the review cannot approve | `10` |
 | `push` | push a branch to your fork | `ask` |
 | `open_mr` | open the merge or pull request (it also pushes, so the stricter of this and `push` applies) | `ask` |
 | `recheck_comment` | comment `recheck` on test-only merge requests (Zuul) | `auto` |

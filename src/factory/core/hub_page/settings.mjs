@@ -2,8 +2,10 @@
 // what a save sends. Plain functions, so they are tested without a browser.
 
 export const POLICY_CHOICES = {new_task: ["show", "start"], log_download: ["auto", "never"], spec_review: ["auto", "ask"], spec_review_rounds: ["1", "2", "3", "4", "5"],
-  fix_rounds: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]};
+  fix_rounds: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+  review_parts: Array.from({length: 50}, (_, i) => String(i + 1))};
 export const POLICY_HELP = {
+  review_parts: "how many parts the AI review may split a large change into; a change needing more is not reviewed and the review cannot approve",
   spec_review: "who approves a spec: a reviewer agent that reads it first and may send it back (auto), or you (ask)",
   spec_review_rounds: "how many times the reviewer may send a spec back before it asks you (only when spec review is auto)",
   after_spec_approval: "start building as soon as you approve a spec",
