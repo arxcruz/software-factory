@@ -41,6 +41,60 @@ factory lets a program run a role only when the program's own tools can enforce 
 See which roles exist, where each comes from and what is wrong with it: `factory list agents`. See the prompt an
 agent gets: `factory show prompt <agent>`.
 
+## The AI review
+
+The `review` role is a second agent that reads a change before it is committed or offered to you. It is read-only and
+runs nothing. It runs for **builds** and for **fixes** (before the fix is committed), and not for message-only fixes
+or for the creation of a merge request asked for in chat (its card says "not reviewed by the AI review").
+
+**It sees the whole change.** Every review prompt has the list of changed files with their sizes, one section per
+repository (`git diff --numstat`), then the diff. The whole prompt is kept under about 100,000 bytes (UTF-8): a longer
+diff is split into parts, between files where possible, and a single file that is too big is split inside the file,
+each piece marked partial. Each part is reviewed with the same spec, points and file list, and the answers are joined
+in code. Nothing is cut silently: if a part is missing, failed, could not be understood, or there is no room left for
+the diff after the spec and the file list, the review is **incomplete**, it never approves, and `reviews/review-N.md`
+says what was not covered.
+
+**Acceptance, point by point.** Code finds the acceptance points in `spec.md`: the section whose heading (any level) is
+`Acceptance`, `Acceptance criteria`, `Done when` or `Definition of done` (case does not matter, a number such as `6.`
+before it is ignored). Its list items are the points; with no list, each paragraph is one. They are numbered `P1`, `P2`,
+... and the reviewer answers by id with `{"id", "repo", "status", "evidence", "category"}`: `status` is `met`,
+`not met` or `not proven`; `category` is `security`, `data-loss` or empty. Code, not the reviewer, decides: any
+`not met`, a `not proven` point of category `security` or `data-loss`, and a point nobody answered refuse the approval.
+A `not proven` point of no category shows in the report and does not block alone. Across parts a point is joined by id:
+`not met` anywhere wins, else `met` anywhere, else `not proven`. If the spec has **no acceptance section**, no
+acceptance rule applies: the review still reads the change, and the report and the activity say "no acceptance points
+found in the spec" so you know that check was not made.
+
+**It can ask for a test.** The verdict may carry `tests: [{"repo", "description"}]`. A review that asks for a test is not
+an approval: the builder writes it and the checks run it (in the sandbox when one is set).
+
+**Instructions go to one repository.** Each answer names the repository it is about. What code refuses, and each
+requested test, goes only to the builder of that repository; a repository with no instructions is not edited. A point
+whose repository cannot be told (missing, not in the job, or the parts disagree) and a point nobody answered are listed
+under **Not passed to a builder** in the report, on the card and in `reviews/review-N.md`, with the reason. They still
+refuse the approval. When nothing can be sent to any builder, the build stops and says which points were not passed and
+why. In a job with one repository everything goes to it.
+
+**A build** is reviewed up to 2 rounds; findings go back to the builder (amending the commit). A review with a failed or
+missing part stops the build with the reason and sends nothing to a builder; Retry reviews again without building again.
+
+**A fix** is edited and checked as before and stays *staged*. The review reads the staged change of the whole merge
+request (`git diff --cached HEAD~1`, not the local base branch, which can be far behind) with the fix's instructions
+and the job's spec. Findings go back to the builder together with the original instructions, up to 2 rounds, and a round
+in which the builder changes nothing is a `no-edit` failure. The commit is amended only after the last review, so `HEAD`
+never holds a fix that was not reviewed. With several repositories, a point of the spec that names another repository of
+the job and not the one being fixed is *out of scope for this fix* (listed as "do not judge", it neither blocks nor goes
+to the builder); on a never-merge test repository the job's points are not judged and the fix's own instructions are.
+The files the job's other merge requests change are shown as read-only context. A fix on a merge request asked for in
+chat (`repo~name`) is judged by the fix instructions and that merge request's own instructions, not the job's spec.
+
+**A fix that is not approved** (findings left after the rounds, or the review failed or was incomplete) is still
+committed, and the action is done (there is no Retry of only the review), but its push **always asks you**, also with
+`push: auto`, and the card shows the findings or the reason. See [approvals.md](approvals.md#fixes-the-ai-review-did-not-approve).
+
+Choose the review's profile with `profiles.review` ([config.md](config.md#profiles)); unset, the job's profile is used.
+
 ## Lessons
 
 When something goes wrong the factory records an *incident*. The **curator** reads new incidents and proposes

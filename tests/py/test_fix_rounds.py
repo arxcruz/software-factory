@@ -176,6 +176,7 @@ def world(run, monkeypatch):
     monkeypatch.setattr(rn, "run_agent", agent)
     monkeypatch.setattr(rn.fixer, "apply", lambda *a, **k: (f"{next(counter):040x}", "report"))
     monkeypatch.setattr(rn.fixer, "reword", lambda *a: (f"{next(counter):040x}", "report"))
+    monkeypatch.setattr(rn, "fix_review_for", lambda *a, **k: None)     # the fix is stubbed too: nothing to review
     monkeypatch.setattr(rn.fixer, "card_warning", lambda *a: "")
     monkeypatch.setattr(rn.fixer, "push", lambda cfg, job, repo, sha: r.pushed.append(repo))
     monkeypatch.setattr(r.actions, "propose_recheck", lambda *a: None)

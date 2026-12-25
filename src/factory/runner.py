@@ -48,6 +48,7 @@ from factory import useragents
 from factory.core import decisions as board
 from factory.core import download, drafts, held, launcher, paths, refresh, tasks, worktrees
 from factory.core import fix_rounds as rounds
+from factory.core import fix_state
 from factory.core import refine as refinement
 from factory.core import state as jobstate
 from factory.errors import FactoryError, UsageError
@@ -925,12 +926,13 @@ class Context:
     """What factory/builder.py needs from a run."""
 
     def __init__(self, cfg, job, requested):
-        self.cfg, self.job = cfg, job
+        self.cfg, self.job, self.requested = cfg, job, requested
         self.name, self.env, self.adapter = prepare(cfg, job, requested)
         if "edit_files" not in self.adapter.capabilities:
             raise RunnerError(f"{self.adapter.name} cannot be limited to file edits: refusing")
         self.timeout = int((cfg.get("runner") or {}).get("timeout", 1800))
         (job / "runs").mkdir(exist_ok=True)
+        self._review, self._reviews = None, 0
 
     def _run(self, tag, prompt, cwd, permissions, **options):
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
@@ -941,8 +943,29 @@ class Context:
     def builder(self, prompt, worktree):
         return self._run(f"build-{worktree.name}", prompt, worktree, "edit_files")
 
+    def review_profile(self):
+        """(name, model, env, adapter) of the profile the AI review runs with: profiles.review, else the job's.
+        Asked once, and the same object serves every run and the words that name it. A profile that is set and
+        unusable raises here, never falls back to the job's."""
+        if self._review is None:
+            self._review = check_step_profile(self.cfg, self.job, self.requested, "review")
+        return self._review
+
+    def check_review(self):
+        """Called before a builder runs, so an unusable review profile spends nothing."""
+        self.review_profile()
+
+    def review_who(self):
+        name, model, _, _ = self.review_profile()
+        return f"{name}, {model or 'the agent default'}"
+
     def reviewer(self, prompt):
-        return self._run("review", prompt, self.job, "read_only", read_dirs=read_dirs(self.job))
+        _, _, env, adapter = self.review_profile()
+        self._reviews += 1
+        stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+        log = self.job / "runs" / f"{stamp}-review-{self._reviews}.jsonl"
+        return run_agent(adapter, env, prompt, self.job, log, self.timeout, "read_only",
+                         read_dirs=read_dirs(self.job))["text"]
 
     def progress(self, step):
         dash("note", self.job.name, step)
@@ -968,7 +991,7 @@ def handlers(cfg, job, requested):
         (job / "fixes" / f"{stamp}.md").write_text(
             "**Built and reviewed, not pushed.**\n\n"
             + "".join(f"{r}: {fixer.checks_said(job, r)}\n\n" for r in commits)
-            + builder.diffs(cfg, job) + "\n")
+            + builder.report_diffs(cfg, job) + "\n")
         names = ", ".join(f"{r} {s[:10]}" for r, s in commits.items())
         actions.propose(cfg, job, "submit:" + "-".join(s[:8] for s in commits.values()),
                         "submit", names, commits=commits,
@@ -998,7 +1021,7 @@ def handlers(cfg, job, requested):
                         replaces=action.get("replaces"),
                         description=f"push and open a NEW merge request on "
                                     f"{config.base_name(key)}: {title} "
-                                    "(read the diff under 'chat' first)"
+                                    f"({newmr.NOT_REVIEWED}; read the diff under 'chat' first)"
                                     + fixer.card_warning(job, [key]))
 
     def run_newmr_submit(action):
@@ -1434,6 +1457,25 @@ def push_info(job, repo, sha, asked=""):
             "now": sha[:10], "asked": asked}
 
 
+def unapproved_note(entries):
+    """For a push card: this branch may hold a fix the AI review did not approve, with what it found."""
+    said = " | ".join(" ".join(str(e.get("text", "")).split())[:400] for e in entries)
+    return (" WARNING: this branch holds a fix the AI review did not approve (or could not finish reviewing); "
+            f"this push always asks you. Findings: {said}")
+
+
+def fix_review_for(cfg, job, requested, repo, instructions):
+    """The review of a fix, as a function of its round: reads the staged change of the whole merge request.
+    None when nothing was asked for (a message-only fix is not reviewed). Raises RunnerError when the review's
+    profile is unusable, before the builder runs: it never falls back to the job's profile."""
+    if not (instructions or "").strip():
+        return None
+    ctx = Context(cfg, job, requested)
+    ctx.check_review()
+    worktree = job / "worktrees" / repo
+    return lambda number: builder.review_fix(cfg, job, ctx, number, repo, worktree, instructions)
+
+
 def run_actions(cfg, job, requested=None):
     """Execute approved actions, including fixes. Caller holds the job lock."""
     def fix(action):
@@ -1443,15 +1485,22 @@ def run_actions(cfg, job, requested=None):
             rounds.reset(job, repo)
             ci_round = False
         if action.get("message") and not action.get("instructions", "").strip():
+            # a message-only fix is not reviewed. While this repository has an unapproved-fix record (read fresh,
+            # from its own file, as the fix starts) it always asks, whatever the commit or the tree is
+            kept = fix_state.record_of(job, repo)
             sha, report = fixer.reword(cfg, job, repo, action["message"])
             stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
             (job / "fixes").mkdir(exist_ok=True)
+            if kept:
+                report += ("\n\n**An earlier fix on this repository was committed without the AI review's approval; "
+                           "this push always asks you.**\n\n" + fix_state.record_text(kept) + "\n")
             (job / "fixes" / f"{stamp}.md").write_text(report)
             actions.propose(cfg, job, f"push:{repo}:{sha[:12]}", "push", repo, sha=sha,
                             description=f"force-push {sha[:10]} to {repo} with the new commit "
-                                        "message (read it first: the button on this card)",
+                                        "message (read it first: the button on this card)"
+                                        + (unapproved_note(kept) if kept else ""),
                             info=push_info(job, repo, sha, "only the commit message"),
-                            ci_round=ci_round)
+                            ci_round=ci_round, **({"always_ask": True} if kept else {}))
             return
         name, env, adapter = prepare(cfg, job, requested)
         if "edit_files" not in adapter.capabilities:
@@ -1460,23 +1509,30 @@ def run_actions(cfg, job, requested=None):
         stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
         (job / "runs").mkdir(exist_ok=True)
         timeout = int((cfg.get("runner") or {}).get("timeout", 1800))
+        # an unusable review profile stops here, before the builder runs and nothing is spent; it never falls back
+        review = fix_review_for(cfg, job, requested, repo, action.get("instructions", ""))
         dash("note", job.name, f"fixing {repo} ({name})")
 
         def builder(prompt, worktree):
             log = job / "runs" / f"{stamp}-fix-{repo}.jsonl"
             return run_agent(adapter, env, prompt, worktree, log, timeout, "edit_files")["text"]
 
+        outcome = {}
         sha, report = fixer.apply(cfg, job, repo, action.get("instructions", ""), builder,
                                   lambda step: dash("note", job.name, f"{repo}: {step}"),
-                                  message=action.get("message"))
+                                  message=action.get("message"), review=review, outcome=outcome)
         (job / "fixes").mkdir(exist_ok=True)
         (job / "fixes" / f"{stamp}.md").write_text(report)
+        unapproved = outcome.get("unapproved")
+        if unapproved:
+            dash("note", job.name, f"{repo}: the AI review did not approve this fix: it asks you before it is pushed")
         actions.propose(cfg, job, f"push:{repo}:{sha[:12]}", "push", repo, sha=sha,
                         description=f"force-push {sha[:10]} to {repo} in the existing MR "
                                     "(read the diff first: the button on this card)"
-                                    + fixer.card_warning(job, [repo]),
+                                    + fixer.card_warning(job, [repo])
+                                    + (unapproved_note([{"n": 1, "at": "now", "text": unapproved}]) if unapproved else ""),
                         info=push_info(job, repo, sha, action.get("instructions", "")),
-                        ci_round=ci_round)
+                        ci_round=ci_round, **({"always_ask": True} if unapproved else {}))
 
     return actions.execute(cfg, job, {"fix": fix, **handlers(cfg, job, requested)})
 

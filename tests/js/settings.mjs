@@ -185,5 +185,16 @@ t("trust: the fields start from the file (or the defaults), and a save sends the
   assert.deepEqual(changesFor(had, {...hv, "trust.users": ""}).trust, {users: [], by_permission: false});
 });
 
+t("the AI review's profile: loaded, sent when set or cleared, left out when never set, and offered like the spec reviewer's", () => {
+  const data = {...base(), profiles: {default: "work", allowed: ["work", "strong"], review: "strong"}}, v = initialValues(data);
+  assert.equal(v["profiles.review"], "strong"); assert.equal(initialValues(base())["profiles.review"], "");
+  assert.equal(changesFor(data, {...v, "scheduler.enabled": true}).profiles.review, "strong");
+  assert.equal(changesFor(data, {...v, "profiles.review": ""}).profiles.review, "");               // cleared: "" removes the key
+  assert.equal(changesFor(base(), initialValues(base())).profiles.review, undefined);                // never set: not sent
+  assert.equal(changesFor(base(), {...initialValues(base()), "profiles.review": "work"}).profiles.review, "work");
+  assert.deepEqual(reviewerChoices(v, "profiles.review").options, ["", "work", "strong"]);
+  const gone = reviewerChoices({...v, "profiles.allowed": "work", "profiles.review": "old"}, "profiles.review");
+  assert.equal(gone.labels.old, "old (not allowed)");
+});
 console.log(failed ? failed + " failed" : "all passed");
 process.exit(failed ? 1 : 0);

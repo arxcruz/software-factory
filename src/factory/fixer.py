@@ -14,10 +14,11 @@ from pathlib import Path
 from factory import config
 from factory import incidents
 from factory import pack
-from factory.core import paths, verify
+from factory.core import fix_state, paths, verify
 from factory.errors import FactoryError
 
 ENGINE = Path(__file__).resolve().parents[2]
+REVIEW_ROUNDS = 2   # how many times the findings of a fix review go back to the builder (as for a build)
 # Files that run code when the repo's checks run. Without a sandbox for the checks a change here is
 # left for a person to read before anything executes it.
 EXECUTED_BY_CHECKS = ("tox.ini", "setup.py", "setup.cfg", "pyproject.toml", "noxfile.py",
@@ -84,6 +85,12 @@ def open_worktree(cfg, job, repo):
     prefix = cfg["prefixes"]["branch"]
     if branch in ("", base, "main", "master") or (prefix and not branch.startswith(prefix)):
         raise FixError(f"'{branch}' is not a factory branch")
+    if fix_state.marked(job, repo):
+        # the factory's own unfinished edit (a fix that was stopped): discard what it left, as the mark says.
+        # Without the mark, uncommitted changes may be the owner's own work and are never touched.
+        git(worktree, "reset", "--hard", "HEAD")
+        git(worktree, "clean", "-fd")
+        fix_state.unmark(job, repo)
     if git(worktree, "status", "--porcelain"):
         raise FixError(f"{repo} has uncommitted changes")
     git(worktree, "fetch", "origin", branch)
@@ -238,8 +245,9 @@ def _check_edit(job, repo, changed, gate_base, progress, which):
 
 
 def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda step: None,
-         template="build.md", empty_ok=False):
+         template="build.md", empty_ok=False, same_as=None):
     """Let the builder edit until the checks pass; the result is left staged.
+    `same_as` is the tree already staged by an earlier round: a round that leaves that very tree is "nothing changed".
     On failure the worktree is restored and the attempt saved as a patch. When it was the checks that
     stopped it, the next run for the same instructions and spec goes on from that patch.
 
@@ -272,6 +280,9 @@ def edit(cfg, job, repo, worktree, instructions, run_builder, progress=lambda st
                 raise FixError("the builder touched .git: refusing to continue", "touched-git")
             git(worktree, "add", "-A")
             changed = git(worktree, "diff", "--cached", "--name-only").splitlines()
+            if same_as is not None and changed and git(worktree, "write-tree") == same_as:
+                raise FixError("the builder changed nothing compared with the last round. It said:\n\n"
+                               + FACTORY_BLOCK.sub("", summary).strip()[:3000], "no-edit")
             if not changed and empty_ok:
                 return summary
             if not changed:
@@ -328,22 +339,39 @@ def reword(cfg, job, repo, message):
     return sha, report
 
 
-def apply(cfg, job, repo, instructions, run_builder, progress=lambda step: None, message=None):
-    """Fix an open merge request: edit, gate, amend (with `message` as the new
-    commit message, if given). Returns (sha, report)."""
+def apply(cfg, job, repo, instructions, run_builder, progress=lambda step: None, message=None,
+          review=None, rounds=REVIEW_ROUNDS, outcome=None):
+    """Fix an open merge request: edit, gate, review, amend (with `message` as the new
+    commit message, if given). Returns (sha, report).
+
+    `review(number)`, when given, reads the staged change of the whole merge request and returns an object
+    with .approved, .complete, .wanted ({repo: instructions}), .report and .reason. The fix is amended only
+    after its last review. `outcome`, a dict, is filled with "unapproved" (the findings or the reason) when the
+    fix was amended without an approval, and with "review" (the review's report)."""
     worktree, _, base = open_worktree(cfg, job, repo)
     pushed, start = git(worktree, "rev-parse", "FETCH_HEAD"), git(worktree, "rev-parse", "HEAD")
+    editing = bool(instructions and instructions.strip())
     try:
+        if editing:         # before the first edit; its own file, so that a stale runner.json cannot bring it back
+            fix_state.mark(job, repo)
         return _apply(cfg, job, repo, instructions, run_builder, progress, message,
-                      worktree, base, pushed)
+                      worktree, base, pushed, review, rounds, outcome if outcome is not None else {})
     except Exception:
-        # a failed fix leaves the branch as it was, also when it had been rebased
+        # a failed fix leaves the branch as it was, also when it had been rebased, and nothing of its edit staged
         if git(worktree, "rev-parse", "HEAD") != start:
             git(worktree, "reset", "--hard", start, check=False)
+        elif editing:
+            git(worktree, "reset", "--hard", "HEAD", check=False)
+            git(worktree, "clean", "-fd", check=False)
         raise
+    finally:
+        if editing:
+            fix_state.unmark(job, repo)
 
 
-def _apply(cfg, job, repo, instructions, run_builder, progress, message, worktree, base, pushed):
+def _apply(cfg, job, repo, instructions, run_builder, progress, message, worktree, base, pushed,
+           review=None, rounds=REVIEW_ROUNDS, outcome=None):
+    outcome = {} if outcome is None else outcome
     if instructions and instructions.strip():
         refresh_base(cfg, worktree, repo, base)
     # Without instructions only the message changes. With them, an edit that did not
@@ -352,12 +380,21 @@ def _apply(cfg, job, repo, instructions, run_builder, progress, message, worktre
                    empty_ok=bool(message) and not (instructions or "").strip())
     if message and not git(worktree, "diff", "--cached", "--name-only"):
         return reword(cfg, job, repo, message)  # a message-only fix: no edit was asked for
+    unapproved, reviewed = None, ""
+    if review is not None and (instructions or "").strip():
+        unapproved, reviewed = _review_rounds(cfg, job, repo, instructions, run_builder, progress,
+                                              worktree, review, rounds)
+        outcome["review"] = reviewed
     stat = git(worktree, "diff", "--cached", "--stat")
     diff = git(worktree, "diff", "--cached")
     try:
         if not git(worktree, "diff", "--cached", "--name-only", "HEAD~1"):
             raise FixError("this would undo the whole merge request, leaving it empty. "
                            "If it is already merged, ask for a new merge request instead")
+        if unapproved is not None:
+            # BEFORE the amend: a kill after this leaves the record and the branch as it was (one question too
+            # many is fine); a record written after the amend could be missing for an amended, unapproved commit
+            fix_state.record_add(job, repo, unapproved)
         git(worktree, "commit", "--amend",
             *(["-m", keep_trailer(worktree, message)] if message else ["--no-edit"]))
     except FixError:
@@ -365,9 +402,50 @@ def _apply(cfg, job, repo, instructions, run_builder, progress, message, worktre
         raise
     sha = git(worktree, "rev-parse", "HEAD")
     remember_head(job, repo, worktree, pushed)
+    if review is not None and (instructions or "").strip():
+        if unapproved is None:
+            fix_state.record_clear(job, repo)       # after the amend of a fix whose review approved
+        outcome["unapproved"] = unapproved
     report = (f"**Fix ready on {repo}** (`{sha[:10]}`, not pushed). {checks_said(job, repo)}\n\n"
-              f"{summary.strip()}\n\n```\n{stat}\n```\n\n```diff\n{diff[:30000]}\n```\n")
+              f"{summary.strip()}\n\n"
+              + (f"{reviewed}\n\n" if reviewed else "")
+              + f"```\n{stat}\n```\n\n```diff\n{diff[:30000]}\n```\n")
     return sha, report
+
+
+def _review_rounds(cfg, job, repo, instructions, run_builder, progress, worktree, review, rounds):
+    """Review the staged change; findings go back to the builder (with the original instructions) up to
+    `rounds` times. Returns (None, report) when approved, else (the findings or the reason, report).
+    A failed edit in a later round is not caught: it propagates and the fix is undone."""
+    last = ""
+    for number in range(1, rounds + 2):
+        try:
+            result = review(number)
+        except Exception as e:      # a review that broke is not an approval, and the fix is still asked about
+            return f"the review failed: {e}", f"**The AI review failed:** {e}"
+        last = result.report
+        if result.approved:
+            return None, f"**AI review: approved** (round {number}).\n\n{last}".rstrip()
+        if not result.complete:
+            return (f"the review was incomplete, so it could not approve: {result.reason}",
+                    f"**The AI review was incomplete and cannot approve:** {result.reason}\n\n{last}")
+        wanted = "\n\n".join(t for t in result.wanted.values() if t.strip())
+        if number > rounds or not wanted:
+            why = (f"the review did not approve after {number} round(s)" if number > rounds
+                   else "the review did not approve and gave no instructions for the builder")
+            text = f"{why}:\n\n{last[:4000]}".strip()
+            return text, f"**AI review: NOT approved** ({why}).\n\n{last}"
+        progress(f"the review asked for changes (round {number}): the builder works on them")
+        tree = git(worktree, "write-tree")
+        try:
+            edit(cfg, job, repo, worktree,
+                 f"{instructions}\n\n## The review of your change found this\n\nThe worktree already holds your "
+                 f"staged change of the earlier round: improve it, do not start over. These were the original "
+                 f"instructions above.\n\n{wanted}",
+                 run_builder, progress, "fix.md", same_as=tree)
+        except FixError as e:       # the real error, and what the review had found; the fix is undone by apply()
+            raise FixError(f"{e}\n\nThe last review (round {number}) found:\n{last[:2000]}", e.signal)
+    return "the review did not finish", ""      # not reached: the loop ends by a return
 
 
 def push(cfg, job, repo, sha):

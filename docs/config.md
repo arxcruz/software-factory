@@ -112,8 +112,16 @@ A stronger model is worth the cost here. In the issue that asked for this, a mid
 problem in 8 of 11 faulty specs and approved two with security problems; a stronger one named one in all 6, at
 about 8 times the cost per review.
 
+`review` (optional, one of `allowed`) is the profile of the [AI review](agents.md#the-ai-review) of built changes and
+of fixes. Unset (or empty), the review uses the job's profile, as before. Set, it is used for the review only, also
+when the job has another profile, and the activity, the report and `reviews/review-N.md` name the profile and model
+that really ran (for example "reviewer (strong, model) is reading the changes"). A name that is not in `allowed` is
+refused when you save it. If the profile cannot be used when a build or a fix starts (its file is gone, it is no
+longer allowed, its program is missing), the build or fix stops **before the builder runs**, with the real reason,
+and nothing is spent. It never falls back to the job's profile. A stronger model than the builder's is worth the cost.
+
 `factory edit project <name> --set profiles.<key>=...` changes that one key and keeps the others
-(`--set profiles.spec_review=strong`; `--set profiles.allowed=work,strong` for a list; an empty value,
+(`--set profiles.spec_review=strong`, `--set profiles.review=strong`; `--set profiles.allowed=work,strong` for a list; an empty value,
 `--set profiles.spec_review=`, removes the key). The settings page does the same, with a *Profile of the spec
 reviewer* choice that is always shown, also while the reviewer is off. Saving an empty profiles section
 (`profiles: {}` from the page) still switches the section off.
