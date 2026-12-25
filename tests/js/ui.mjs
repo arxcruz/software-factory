@@ -19,7 +19,7 @@ const {Board, boardState, drop, setFilter} = await import("/board/components/Boa
 const {Modal, modal, show, Title, clampZoom, savedPrefs} = await import("/board/components/Modal.mjs");
 const {Decisions, decisions, loadDecisions, kindOf} = await import("/board/components/Decisions.mjs");
 const {Spec, specView} = await import("/board/components/Spec.mjs");
-const {Output, outputView, loadOutput, kindOfAsk} = await import("/board/components/Output.mjs");
+const {Output, outputView, loadOutput, kindOfAsk, errorInReport} = await import("/board/components/Output.mjs");
 const {Rca, RcaStatus, rcaView} = await import("/board/components/Rca.mjs");
 const {Lessons, lessonsView, loadLessons, runLine, signalTone, statusTone} = await import("/board/components/Lessons.mjs");
 const {Agents, agentsView, loadAgents, runTone} = await import("/board/components/Agents.mjs");
@@ -262,6 +262,77 @@ await t("output: new conversation asks first; stopped steps offer retry (only wh
   await click(button(root, "new conversation")); await settle(); await click(button(root, "Start")); await settle();
   assert.deepEqual(calls.splice(0), [["post", "/api/chat-clear/T-1", undefined], ["view", "T-1", true]]);
   assert.equal(kindOfAsk("runner:newmr:x"), "PREPARE a new merge request (nothing is pushed)"); assert.equal(kindOfAsk("spec:approve"), "approve");
+});
+await t("output: the asks area is outside the scrolling body, only when something waits; running lines move with it; order and buttons first", async root => {
+  window.viewOutput = async () => {}; window.refresh = () => {}; window.decide = () => {}; window.readDiff = () => {};
+  boardState.set({jobs: [{ticket: "T-2", running: true, events: [{text: "building"}]}], decisions: []});
+  outputView.set({ticket: "T-1", d: {...OUT(), stopped: []}}); render(html`<${Output} />`, root); await settle();
+  assert.equal(root.querySelector("#out-asks"), null, "nothing waits: no area");
+  assert.match(root.querySelector(".out-body").textContent, /T-2 building/, "the running line stays in the scrolling part");
+  boardState.set({jobs: [{ticket: "T-2", running: true, events: [{text: "building"}]}],
+    decisions: [{id: 7, ticket: "T-9", action: "x", description: "other long text", status: "pending"}, {id: 5, ticket: "T-1", action: "x", description: "mine", status: "pending"}]});
+  outputView.set({ticket: "T-1", d: {...OUT(), stopped: [{key: "k1", kind: "fix", value: "app", retryable: true, description: "LONGTEXT", error: "boom"}]}}); await settle();
+  assert.equal(root.querySelector(".out-body").querySelector("#out-asks"), null, "not inside the scrolling part");
+  assert.doesNotMatch(root.querySelector(".out-body").textContent, /T-2 building/);
+  const area = root.querySelector("#out-asks"), asks = area.querySelectorAll(".ask");
+  assert.equal(asks.length, 3); assert.match(asks[0].textContent, /LONGTEXT/); assert.match(asks[1].textContent, /mine/); assert.match(asks[2].textContent, /other long text/);
+  assert.ok(asks[0].textContent.indexOf("retry") < asks[0].textContent.indexOf("LONGTEXT"), "buttons before the text");
+  assert.ok(asks[1].textContent.indexOf("Approve") < asks[1].textContent.indexOf("mine"));
+  assert.match(area.querySelector(".progress").textContent, /T-2 building/);
+  assert.ok(root.querySelector(".out-body").nextSibling === area, "the area follows the scrolling body");
+  assert.ok(area.nextSibling === root.querySelector(".out-foot"), "the foot follows the area");
+  const kids = area.childNodes.filter(c => c.nodeType === 1); assert.ok(kids[kids.length - 1] === area.querySelector(".progress"), "the running line is last in the area");
+});
+await t("output: errorInReport folds only when the error is already in the newest report", async () => {
+  const para = "The build broke because of a very long explanation that goes on and on and on and on, well past the two hundred character threshold so that it counts as a paragraph of its own in the match, and then some more words.";
+  const report = "# Review\n\n" + para + "\n\nmore";
+  assert.equal(errorInReport("failed\n\nThe last review found:\n" + report.slice(0, 120), report), true, "a cut-down last paragraph is a prefix");
+  assert.equal(errorInReport("lead\n\n" + para.replace(/ /g, "  ") + "\n\nzzz unrelated", report), true, "whitespace differences match");
+  assert.equal(errorInReport("something else entirely", report), false);
+  assert.equal(errorInReport("", report), false);
+});
+await t("output: why it stopped starts folded when in the newest report (by ts), open otherwise, and keeps the owner's choice", async root => {
+  window.viewOutput = async () => {}; window.refresh = () => {};
+  boardState.set({jobs: [], decisions: []});
+  const newest = "Review round 2 found that the widget does not handle empty input and the parser crashes on it.";
+  const d = {...OUT(), entries: [{title: "old", ts: "2026-03-01T10:00:00", text: "only in the old report"}, {title: "review", ts: "2026-03-05T10:00:00", text: newest}, {title: "older", ts: "2026-03-02T10:00:00", text: "x"}],
+    stopped: [{key: "a", kind: "fix", value: "app", error: "stopped\n\n" + newest}, {key: "b", kind: "fix", value: "app", error: "only in the old report"}]};
+  outputView.set({ticket: "T-5", d}); render(html`<${Output} />`, root); await settle();
+  const det = () => root.querySelectorAll("#out-asks details.about");
+  const isOpen = x => x.open === true || (x.open === undefined && x.attrs.open !== undefined);
+  assert.equal(isOpen(det()[0]), false, "in the newest report: folded"); assert.equal(isOpen(det()[1]), true, "only in an older one: open");
+  det()[0].open = true; det()[0].dispatchEvent(new Event("toggle", {bubbles: true})); await settle();
+  outputView.set({ticket: "T-5", d: {...d}}); await settle();
+  assert.equal(isOpen(det()[0]), true, "the owner's choice survives a refresh");
+});
+await t("output: opening then closing a folded why-it-stopped before a refresh keeps it folded; a choice survives a remount", async root => {
+  window.viewOutput = async () => {}; window.refresh = () => {};
+  boardState.set({jobs: [], decisions: []});
+  const newest = "Review round 3 found that the widget does not handle empty input and the parser crashes on it.";
+  const d = {...OUT(), entries: [{title: "review", ts: "2026-03-05T10:00:00", text: newest}], stopped: [{key: "a", kind: "fix", value: "app", error: "stopped\n\n" + newest}]};
+  const det = () => root.querySelector("#out-asks details.about");
+  const isOpen = x => x.open === true || (x.open === undefined && x.attrs.open !== undefined);
+  const flip = async v => { det().open = v; det().dispatchEvent(new Event("toggle", {bubbles: true})); await settle(); };
+  outputView.set({ticket: "T-6", d}); render(html`<${Output} />`, root); await settle();
+  assert.equal(isOpen(det()), false);
+  await flip(true); await flip(false);
+  outputView.set({ticket: "T-6", d: {...d}}); await settle();
+  assert.equal(isOpen(det()), false, "closed again by the owner: still folded after a refresh");
+  await flip(true);
+  render(null, root); await settle();
+  render(html`<${Output} />`, root); await settle();
+  assert.equal(isOpen(det()), true, "the choice is kept outside the DOM, across a remount");
+});
+await t("output: an error shaped like the fixer's (lead-in plus the first 2000 characters of the newest report) starts folded", async root => {
+  window.viewOutput = async () => {}; window.refresh = () => {};
+  boardState.set({jobs: [], decisions: []});
+  const newest = "# Review\n\n" + "The parser crashes on empty input and the widget does not cope with it. ".repeat(60);
+  assert.ok(newest.length > 2000);
+  const d = {...OUT(), entries: [{title: "old", ts: "2026-03-01T10:00:00", text: "old report"}, {title: "review", ts: "2026-03-05T10:00:00", text: newest}, {title: "mid", ts: "2026-03-02T10:00:00", text: "mid"}],
+    stopped: [{key: "a", kind: "fix", value: "app", error: "boom\n\nThe last review (round 2) found:\n" + newest.slice(0, 2000)}]};
+  outputView.set({ticket: "T-7", d}); render(html`<${Output} />`, root); await settle();
+  const x = root.querySelector("#out-asks details.about");
+  assert.equal(x.open === true || (x.open === undefined && x.attrs.open !== undefined), false);
 });
 await t("output: loading puts the answer in the view; a refusal is shown", async root => {
   globalThis.fetch = async url => url.endsWith("/api/output/T-1") ? {ok: true, json: async () => OUT()} : {ok: false, text: async () => "no output"};
@@ -1350,6 +1421,30 @@ await t("headline: a reason in one short line, the markdown marks off, a lead-in
   assert.equal(headline("## Title\nrest"), "Title …");
   assert.equal(headline("a".repeat(300)).length, 140); assert.ok(headline("a".repeat(300)).endsWith("…"));
   assert.equal(headline(""), ""); assert.equal(headline(undefined), "");
+});
+
+await t("chat window CSS: the fixed asks area is capped at 40% of the modal, the reports give way first", async () => {
+  const {readFileSync} = await import("node:fs");
+  const css = readFileSync(new URL("../../dashboard/board/style.css", import.meta.url), "utf8");
+  const rule = sel => {
+    const m = css.split("\n").map(l => l.trim()).filter(l => l.startsWith(sel + " {"));
+    assert.equal(m.length, 1, "one rule for " + sel);
+    return m[0];
+  };
+  const asks = rule(".out-win > #out-asks");
+  for (const d of ["flex: 0 1 auto", "min-height: 0", "overflow: auto", "max-height: calc(var(--modal-h, 96vh) * 0.4)"])
+    assert.ok(asks.includes(d), "asks has " + d);
+  const body = rule(".out-win > .out-body");
+  for (const d of ["flex: 1 1000 auto", "min-height: 0"]) assert.ok(body.includes(d), "body has " + d);
+  // no media query may touch these two
+  let i = 0;
+  while ((i = css.indexOf("@media", i)) >= 0) {
+    const open = css.indexOf("{", i); let depth = 0, j = open;
+    for (; j < css.length; j++) { if (css[j] === "{") depth++; else if (css[j] === "}" && --depth === 0) break; }
+    const block = css.slice(i, j + 1);
+    assert.ok(!block.includes("#out-asks") && !block.includes(".out-win > .out-body"), "no @media on the asks area");
+    i = j + 1;
+  }
 });
 
 console.log(failures ? failures + " failed" : "all passed");

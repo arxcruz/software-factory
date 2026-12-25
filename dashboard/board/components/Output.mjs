@@ -36,10 +36,44 @@ export function kindOfAsk(action) {
     : a.startsWith("runner:fix:") ? "EDIT locally (nothing is pushed)" : "approve";
 }
 
+const squash = t => String(t || "").replace(/\s+/g, " ").trim();
+
+// is the error of a stopped step already in the report? Paragraphs of the error (long ones, and the last one
+// whatever its length) are looked for as plain strings in the report, whitespace normalised.
+export function errorInReport(error, report) {
+  const rep = squash(report);
+  if (!rep) return false;
+  const paras = String(error || "").split(/\n\s*\n/).map(squash).filter(Boolean);
+  if (!paras.length) return false;
+  const last = paras[paras.length - 1];
+  return paras.some(p => p.length >= 200 && rep.includes(p)) || rep.includes(last);
+}
+
+// the report with the greatest ts (the server sends them newest first, but do not rely on the position)
+function newestReport(entries) {
+  let best = null;
+  for (const e of entries || []) if (!best || String(e.ts || "") > String(best.ts || "")) best = e;
+  return best ? best.text : "";
+}
+
+// what the owner chose for each "why it stopped" (kept across redraws); absent: the default of the moment
+const foldChoice = new Map();
+
+// stopped or failed steps of this job, pending approvals of this job, then those of other jobs
+function waiting(ticket, d, board) {
+  const stopped = d.stopped || [];
+  const pending = board.decisions.filter(x => x.status === "pending");
+  return {stopped, approvals: [...pending.filter(x => x.ticket === ticket), ...pending.filter(x => x.ticket !== ticket)]};
+}
+
+function Busy({ticket, board}) {
+  return board.jobs.filter(j => j.running && j.ticket !== ticket).map(j => html`<div class="progress" key=${"busy-" + j.ticket}><span class="spin"></span><span><b>${j.ticket}</b> ${headline(((j.events || []).slice(-1)[0] || {}).text) || "running"}</span></div>`);
+}
+
 // steps that stopped or failed, what runs on other tickets, and the approvals waiting anywhere
 // (a conversation can propose on other tickets)
-function Asks({ticket, d, board}) {
-  const busy = board.jobs.filter(j => j.running && j.ticket !== ticket);
+function Asks({ticket, d, board, stopped, approvals}) {
+  const newest = newestReport(d.entries);
   const retry = async key => {
     const r = await post("/api/retry/" + ticket, {key});
     if (r.ok) setTimeout(() => window.refresh(), 1000); else showError(await said(r, "could not retry"));
@@ -50,20 +84,27 @@ function Asks({ticket, d, board}) {
   };
   const decide = (...a) => window.decide(...a);
   return html`<div id="out-asks">
-    ${(d.stopped || []).map(s => html`<div class="ask" key=${s.key}><span class="badge crit">${s.retryable ? "STOPPED" : "FAILED"}</span>
-      ${s.kind} ${s.value}${s.description ? ` — ${s.description}` : ""}${" "}
+    ${stopped.map(s => {
+      const fk = ticket + "|" + s.key;
+      const dflt = !errorInReport(s.error, newest);
+      const open = foldChoice.has(fk) ? foldChoice.get(fk) : dflt;
+      const toggled = e => { if (e.target.open === dflt) foldChoice.delete(fk); else foldChoice.set(fk, e.target.open); };
+      return html`<div class="ask" key=${s.key}><span class="badge crit">${s.retryable ? "STOPPED" : "FAILED"}</span>
       ${s.retryable ? html`<button onClick=${() => retry(s.key)}>retry</button> ` : null}
       <button title="Forget this step; it will not be proposed again" onClick=${() => dismiss(s.key)}>remove</button>
-      ${s.error ? html`<details class="about" open><summary>why it stopped</summary><${Html} class="mdspec" html=${md(s.error)} /></details>` : null}</div>`)}
-    ${busy.map(j => html`<div class="progress" key=${"busy-" + j.ticket}><span class="spin"></span><span><b>${j.ticket}</b> ${headline(((j.events || []).slice(-1)[0] || {}).text) || "running"}</span></div>`)}
-    ${board.decisions.filter(x => x.status === "pending").map(x => {
+      <div>${s.kind} ${s.value}${s.description ? ` — ${s.description}` : ""}</div>
+      ${s.error ? html`<details class="about" open=${open} onToggle=${toggled}><summary>why it stopped</summary><${Html} class="mdspec" html=${md(s.error)} /></details>` : null}</div>`;
+    })}
+    ${approvals.map(x => {
       const kind = kindOfAsk(x.action), about = aboutHtml(x);
       return html`<div class="ask" key=${x.id}><span class=${"badge " + (kind.startsWith("PUSH") ? "crit" : "")}>${kind}</span>
-        <b>${x.ticket}</b> — ${x.description || x.action}<br />${about ? html`<${Html} tag="span" html=${about} />` : null}
+        <b>${x.ticket}</b>
         ${x.action === "spec:approve" ? html`<${SpecApproval} id=${x.id} />`
           : html`<button onClick=${() => decide(x.id, "approved")}>Approve</button> <button onClick=${() => decide(x.id, "declined")}>Decline</button>`}
-        ${kind.startsWith("PUSH") ? html` <button onClick=${() => window.readDiff(x.ticket)}>read the diff</button>` : null}</div>`;
-    })}</div>`;
+        ${kind.startsWith("PUSH") ? html` <button onClick=${() => window.readDiff(x.ticket)}>read the diff</button>` : null}
+        <div>${x.description || x.action}</div>${about ? html`<${Html} tag="div" html=${about} />` : null}</div>`;
+    })}
+    <${Busy} ticket=${ticket} board=${board} /></div>`;
 }
 
 // one line of the activity log: a long step (a builder that stopped says why at length) unfolds to all of it
@@ -132,6 +173,7 @@ export function Output() {
     window.viewOutput(ticket, true);
   };
   const step = d.activity[0] || {};
+  const w = waiting(ticket, d, board), waits = w.stopped.length + w.approvals.length > 0;
   return html`<div class="out-win"><div class="out-body" ref=${body}>
     <div id="out-profile">${p.allowed.length > 1 ? html`<div class="dline">agent profile for this ticket: <select onChange=${e => window.setProfile(ticket, e.target.value)}>
       ${p.allowed.map(n => html`<option value=${n} selected=${n === p.chosen}>${n}${n === p.default ? " (default)" : ""}</option>`)}</select></div>` : null}</div>
@@ -143,8 +185,8 @@ export function Output() {
     <div id="out-chat">${d.chat.map(m => html`<div class=${"chat " + m.role}><div class="who">${m.role === "user" ? "you" : m.role} · ${when(m.ts)}</div>
       <${Html} class="mdspec" html=${md(m.text)} /></div>`)}</div>
     <div id="out-live">${d.running ? html`<${Live} step=${step.text} lines=${d.live} />` : null}</div>
-    <${Asks} ticket=${ticket} d=${d} board=${board} />
-    </div><div class="out-foot">
+    ${waits ? null : html`<${Busy} ticket=${ticket} board=${board} />`}
+    </div>${waits ? html`<${Asks} ticket=${ticket} d=${d} board=${board} stopped=${w.stopped} approvals=${w.approvals} />` : null}<div class="out-foot">
     <textarea id="out-text" rows="3" placeholder="message the agent (⌘/Ctrl+Enter to send)" value=${text}
       onInput=${e => setText(e.target.value)} onKeyDown=${e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send(); }}></textarea>
     <button onClick=${send}>send</button>${" "}
