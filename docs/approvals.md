@@ -133,6 +133,27 @@ The mark and the record are each in a file of their own in the job's `fixes/` fo
 `.unapproved.json`), never in `runner.json`: `check()` loads `runner.json` once and writes that copy back, which would
 lose a record or bring a cleared mark back. They are read fresh and written under the job's lock.
 
+## The description of the merge request after a fix
+
+The factory writes the description of a pull or merge request once, when it opens it. A later fix can make it wrong
+(it says "No tests were changed" and the fix changed tests), so the fix agent says whether it is still true (see
+[agents.md](agents.md#the-fix-agent-and-the-merge-requests-description)).
+
+- When the description changes, the **push card** says "and update the description", and the report (the "read the diff"
+  button) shows **Description: before / after** next to the diff. "Before" is what the factory last wrote to the forge.
+  Approving the push approves exactly that text. With push policy `auto` the update goes out with the push, without a card.
+- After the force-push succeeds, the factory reads the description on the forge once more. If it is still what the
+  factory wrote, it is replaced by the approved text. If **you edited it** there (or the factory cannot tell, for
+  example it has no record of what it wrote), it is **not overwritten**: the card says so before, and the activity says
+  so after ("pushed; did not update the description of !12: edited on the forge"). The title is never changed.
+- A failed update never makes the push fail. The push is `done`, the activity and the action (`description_error`)
+  say why.
+- **Not lost before it reaches the forge.** A new description that has not been written yet is kept (per repository,
+  in `fixes/pending-description-<repo>.md`) and goes on every later push of that repository: after another fix that
+  says "still true", after a fix with a message of your own, after a reword, and after a push whose update failed (the
+  next push retries it). It is removed when it was written, when your edit refused it, or when someone else moved the
+  pushed branch. No retry happens without a push.
+
 ## Asked even when the policy says `auto`
 
 - **Taking a task someone else holds**: "*issue-7 is assigned to Ana, not to you. Take it? This assigns it to you
