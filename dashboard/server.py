@@ -16,6 +16,9 @@ is done by the headless runner (`factory`), started in the background.
   POST /api/check-all            the same for every job with a merge request
   POST /api/rca/<t>              analyze a failed CI job
   POST /api/rca-clean/<t>        delete jobs/<t>/rca/ (logs)
+  GET  /api/job-delete/<t>       {refusal, losses}: why a finished job cannot be deleted (the forge is asked
+                                 whether its merge requests are still open), and what a delete would lose
+  POST /api/job-delete/<t>       delete a job in Done: its folder and worktrees (the owner's action)
   GET  /api/build-rcas           RCAs of builds with no ticket (jobs/.project/rca/)
   GET  /api/build-rcas?id=<id>   one of those reports
   POST /api/build-rca            RCA of a build link, no ticket: {url}
@@ -89,6 +92,7 @@ from factory.core import localonly, webkey  # noqa: E402
 from factory.core import refine as refinement  # noqa: E402
 from factory.core import download  # noqa: E402
 from factory.core import held  # noqa: E402
+from factory.core import job_removal  # noqa: E402
 from factory.core import refresh as repo_refresh  # noqa: E402
 from factory.core import page  # noqa: E402
 from factory.core import tasks as task_cache  # noqa: E402
@@ -1042,6 +1046,16 @@ class Handler(BaseHTTPRequestHandler):
             except FactoryError:
                 return self._json(404, "no such job")
             self._json(200, {"ticket": ticket, "items": found})
+        elif self.path.split("?", 1)[0].startswith("/api/job-delete/"):
+            ticket = self.path.split("?", 1)[0].rsplit("/", 1)[-1]
+            kind, reason = job_removal.problem(ticket)
+            if kind == "bad":
+                return self._json(400, reason)
+            if kind == "missing":
+                return self._json(404, reason)
+            if kind:    # a link: refused, and never looked into
+                return self._json(200, {"refusal": reason, "losses": []})
+            self._json(200, {"refusal": job_removal.refusal(ticket), "losses": job_removal.losses(ticket)})
         elif self.path == "/api/agents":
             self._json(200, agents_state())
         elif self.path == "/api/lessons":
@@ -1218,6 +1232,18 @@ class Handler(BaseHTTPRequestHandler):
             if not actions.dismiss(JOBS_DIR / ticket, str(payload.get("key"))):
                 return self._json(409, "that step is not waiting to be retried")
             return self._json(200, {"ok": True})
+        if self.path.startswith("/api/job-delete/"):
+            ticket = self.path.rsplit("/", 1)[-1]
+            kind, reason = job_removal.problem(ticket)
+            if kind:
+                return self._json({"bad": 400, "missing": 404}.get(kind, 409), reason)
+            try:
+                job_removal.delete(ticket)
+            except job_removal.Refused as e:
+                return self._json(404 if str(e).startswith("no such job") else 409, str(e))
+            except FactoryError as e:
+                return self._json(500, str(e).strip() or "could not delete the job")
+            return self._json(200, {"ok": True})   # the next /api/jobs no longer lists it; the to-do list is not touched
         if self.path.startswith("/api/follow/"):
             ticket = self.path.rsplit("/", 1)[-1]
             if ".." in ticket or not (JOBS_DIR / ticket / "state.json").is_file():

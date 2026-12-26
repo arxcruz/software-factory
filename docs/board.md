@@ -125,6 +125,34 @@ approval or is being reviewed (approve or decline the spec first).
 - Buttons that depend on the phase: **start** and **research** while nobody is working on the task, **check** to
   read CI and comments of its merge requests, and a chat.
 
+### Deleting a finished job
+
+A card in **Done** has a **delete** button in its details. It removes the job's folder (spec, chat, reviews, logs)
+and takes its worktrees (also a left-over `gate-base/` one) off each clone's list; `factory remove job <ticket>`
+does the same from the command line. The board first asks the server whether it can be done and shows the
+reason if not. Otherwise it asks, listing what goes (and the uncommitted files or commits on no branch in a
+worktree) and saying it cannot be undone. **No** sends nothing.
+
+It is refused, with nothing changed, while:
+
+- the job is not in Done;
+- a run or a step holds the job's locks (a chat run too);
+- an approval of the job is pending or being reviewed;
+- a merge request is still open. This is asked of the forge, read only, at that moment, because the record of a
+  Done job can be old: it is never refreshed, a card can be dragged to Done, and a never-merge repository's merge
+  request stays `opened`. Never-merge merge requests and dropped or replaced ones count like the others. Close or
+  merge it on the forge. If the forge does not answer (a timeout, an error, an unknown state), the delete is
+  refused and says to try again; no answer is never taken as closed.
+
+The delete keeps the job's recorded incidents in the ledger first. If it fails halfway it says what is left and
+keeps the job's `state.json`, so the card stays; delete again to finish. A run started on a job while it is
+deleted stops with "no such job".
+
+After the delete the tracker task, the pull requests and the branches stay. A task still open in the tracker
+shows again in To do. With `policy.new_task: start` the board creates a new job for it and runs the spec agent
+by itself, on the old `factory/<ticket>` branch. To avoid that, close the task in the tracker or unassign it first.
+The question always warns about this.
+
 A waiting task shows as a card before it has a job. **start** creates the job; **research** investigates the task
 without starting it.
 

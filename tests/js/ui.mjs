@@ -1480,6 +1480,42 @@ await t("the card detail: merge requests with CI and RCA, dropped ones, reports,
   assert.ok(calls.some(c => c[0] === "openModal" && c[1].ticket === "T-1"));
   render(html`<${Detail} job=${{ticket: "T-9", state: {}}} decisions=${[]} />`, root); await settle(); assert.equal(root.textContent.trim(), "", "an empty job shows nothing");
 });
+await t("deleting a finished job: the button is on a Done card only; a refusal is shown; the question lists what goes and the To do warning; No sends nothing, Yes posts", async root => {
+  const calls = []; window.deleteJob = (...a) => calls.push(a);
+  render(html`<${Detail} job=${{ticket: "T-1", state: {phase: "done"}}} decisions=${[]} />`, root); await settle();
+  assert.ok(button(root, "delete"), "on a Done card");
+  await click(button(root, "delete")); assert.deepEqual(calls, [["T-1"]]);
+  for (const phase of ["review", "submitted", "build", "fetch"]) {
+    render(html`<${Detail} job=${{ticket: "T-1", state: {phase}}} decisions=${[]} />`, root); await settle();
+    assert.equal(button(root, "delete"), undefined, "not on a " + phase + " card");
+  }
+  const host = document.createElement("div"); root.appendChild(host); render(html`<${ConfirmHost} />`, host); await settle();
+  const posts = []; let got = {refusal: null, losses: ["worktree worktrees/app (branch factory/T-1)", "the task T-1 stays in the tracker, and so do its pull requests and branches; if the task is still open there, it shows again in To do", "this cannot be undone"]};
+  let postAnswer = {ok: true, text: async () => ""};
+  globalThis.fetch = async (url, opts) => {
+    if (opts?.method === "POST") { posts.push(url); return postAnswer; }
+    if (url.startsWith("/api/job-delete/")) return {ok: true, status: 200, json: async () => got};
+    return {ok: true, json: async () => ({jobs: [], decisions: [], todo_tickets: [], backlog_tickets: []})};
+  };
+  document.querySelectorAll = () => [];
+  try {
+    const before = toasts.get().list.length;
+    got = {...got, refusal: "app merge request https://h/p/1 is still open (asked h just now): close or merge it on the forge, then try again"};
+    await app.actions.deleteJob("T-1");
+    assert.match(toasts.get().list.at(-1).text, /is still open/); assert.ok(toasts.get().list.length > before); assert.equal(posts.length, 0);
+    assert.equal(host.querySelector(".cm-overlay"), null, "no question when it is refused");
+    got = {...got, refusal: null};
+    let done = app.actions.deleteJob("T-1"); await settle();
+    const q = host.querySelector(".cm-text").textContent;
+    assert.match(q, /T-1/); assert.match(q, /worktrees/); assert.match(q, /branch factory\/T-1/); assert.match(q, /shows again in To do/); assert.match(q, /cannot be undone/);
+    await click(button(host, "Keep it")); await done; assert.equal(posts.length, 0, "No sends nothing");
+    done = app.actions.deleteJob("T-1"); await settle(); await click(button(host, "Delete it")); await done;
+    assert.deepEqual(posts, ["/api/job-delete/T-1"]);
+    postAnswer = {ok: false, status: 409, text: async () => '"something runs for T-1"'};
+    done = app.actions.deleteJob("T-1"); await settle(); await click(button(host, "Delete it")); await done;
+    assert.equal(toasts.get().list.at(-1).text, "something runs for T-1", "the server's text, not a made-up one");
+  } finally { delete document.querySelectorAll; }
+});
 await t("the questions window: answers are state, saving sends them and resumes; a refusal is shown and keeps the answers", async root => {
   const job = {ticket: "T-1", questions: [{id: "a", question: "Which?", why: "unclear", options: ["x", "y"]}, {question: "More?"}]};
   questionsView.set({job}); render(html`<${Questions} />`, root); await settle();

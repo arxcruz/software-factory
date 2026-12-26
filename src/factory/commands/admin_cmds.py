@@ -157,6 +157,38 @@ def remove_project(args):
     print(f"project {args.name} is no longer registered; {folder} was left as it is")
 
 
+def _remove_job_args(parser):
+    parser.add_argument("ticket", help="a job in Done")
+    parser.add_argument("--yes", action="store_true",
+                        help="do not ask (needed when there is no terminal to ask on)")
+
+
+@add_object("remove", "job", "Delete a finished job's folder and its worktrees, for good. The owner's action only.",
+            _remove_job_args)
+def remove_job(args):
+    from factory.core import job_removal
+    if os.environ.get("FACTORY_AGENT"):
+        raise FactoryError("remove job is the owner's action: an agent cannot delete a job")
+    reason = job_removal.refusal(args.ticket)
+    if reason:
+        raise FactoryError(reason)
+    print(f"This deletes {args.ticket} for good, with:")
+    for line in job_removal.losses(args.ticket):
+        print(f"  - {line}")
+    if not args.yes:
+        if not sys.stdin.isatty():
+            raise FactoryError("no terminal to ask on: nothing was changed (pass --yes to delete without asking)")
+        try:
+            answer = input("Delete it? [y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in ("y", "yes"):
+            print("nothing was changed")
+            return
+    job_removal.delete(args.ticket)
+    print(f"job {args.ticket} deleted")
+
+
 @add_object("list", "projects", "The registered projects, with their directories.")
 def list_projects(args):
     for name, folder, state in projects.listing():
