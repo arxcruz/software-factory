@@ -7,7 +7,8 @@
       "Bash(*dash.sh decide*)",
       "Bash(*factory decide*)",
       "Bash(*factory key*)",
-      "Bash(*factory allow*)"
+      "Bash(*factory allow*)",
+      "Bash(*factory remove job*)"
     ]
   }
 }

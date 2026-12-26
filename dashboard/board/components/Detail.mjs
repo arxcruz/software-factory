@@ -38,5 +38,6 @@ export function Detail({job: j, decisions = []}) {
       ${pend ? html` <span class="pill warn">${pend} waiting for you</span>` : null}</div>` : null}
     ${j.findings || j.reviews?.length ? html`<div class="dline" style="color:var(--muted)">${j.findings ? "findings.md " : ""}${j.reviews?.join(" ") || ""}</div>` : null}
     ${s.phase === "needs-refinement" && j.questions?.length ? html`<button data-readonly="1" onClick=${stop(() => window.openModal(j))}>Answer ${j.questions.length} refinement questions</button>` : null}
+    ${s.phase === "done" ? html`<div class="dline" style="margin-top:6px"><button onClick=${stop(() => window.deleteJob(j.ticket))}>delete</button></div>` : null}
   </${"div"}>`;
 }

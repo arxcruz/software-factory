@@ -83,8 +83,20 @@ ALLOW_RULE = "Bash(*factory allow*)"
 
 def test_the_allow_command_is_denied_to_a_claude_session():
     from factory.core import setup
-    assert setup.DENY_RULES == ("Bash(*dash.sh decide*)", "Bash(*factory decide*)", KEY_RULE, ALLOW_RULE)
+    assert setup.DENY_RULES == ("Bash(*dash.sh decide*)", "Bash(*factory decide*)", KEY_RULE, ALLOW_RULE,
+                                REMOVE_JOB_RULE)
     assert ALLOW_RULE in json.loads((ROOT / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+
+
+REMOVE_JOB_RULE = "Bash(*factory remove job*)"
+
+
+def test_the_remove_job_command_is_denied_to_a_claude_session_and_refuses_an_agent(cli, sandbox):
+    from factory.core import setup
+    assert REMOVE_JOB_RULE in setup.DENY_RULES
+    assert REMOVE_JOB_RULE in json.loads((ROOT / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+    r = cli.python("remove", "job", "T-1", env={"FACTORY_AGENT": "1"})
+    assert r.rc == 1 and "owner's action" in (r.err + r.out)
 
 
 def test_setup_gives_a_workspace_the_allow_rule(cli, sandbox, engine):

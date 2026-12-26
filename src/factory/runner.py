@@ -1792,12 +1792,24 @@ def execute(command, ticket=None, *, profile=None, job_name=None, key=None, url=
         if command == "preflight":
             print(prepare(config.load(), job, profile)[0])
             return 0
-        with open(job / ".runner-lock", "w") as lock:
+        try:
+            lock = open(job / ".runner-lock", "w")
+        except FileNotFoundError:   # the job is being deleted: its folder is gone
+            raise FactoryError(f"runner: no such job: {ticket}")
+        with lock:
             try:
                 # An approval waits for the current run; a second check does not.
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB if command == "check" else fcntl.LOCK_EX)
             except OSError:
                 raise FactoryError(f"runner: {ticket} already has a run in progress")
+            if not (job / "state.json").is_file():
+                # the job was deleted while this run waited for the lock (or between the check above and now):
+                # leave nothing behind
+                try:
+                    (job / ".runner-lock").unlink()
+                except OSError:
+                    pass
+                raise FactoryError(f"runner: no such job: {ticket}")
             if command == "execute":
                 errors = run_actions(config.load(), job, profile)
                 if errors:

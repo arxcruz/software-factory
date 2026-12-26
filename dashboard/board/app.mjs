@@ -252,6 +252,20 @@ async function cleanRca(ticket) {
   if (r.ok) refresh(); else showError(refusalText(r.status, await r.text()) || "delete failed");
 }
 
+// delete button of a card in Done — ask the board why not (it asks the forge about open merge requests), then confirm.
+async function deleteJob(ticket) {
+  const said = async (r, fallback) => refusalText(r.status, (await r.text()).replace(/^"|"$/g, "")) || fallback;
+  const r = await fetch("/api/job-delete/" + encodeURIComponent(ticket));
+  if (!r.ok) { showError(await said(r, "could not check whether it can be deleted")); return; }
+  const d = await r.json();
+  if (d.refusal) { showError(refusalText(r.status, d.refusal)); return; }
+  const goes = (d.losses || []).map(l => "- " + l).join("\n");
+  if (!await confirmModal(`Delete ${ticket} for good?\nIts spec, chat, reviews, logs and worktrees go, with:\n${goes}`, {yes: "Delete it", no: "Keep it"})) return;
+  const p = await postJSON("/api/job-delete/" + encodeURIComponent(ticket));
+  if (!p.ok) showError(await said(p, "could not delete"));
+  refresh();
+}
+
 // check buttons — check one job, or every job (the click is the confirmation).
 async function requestCheck(ticket) {
   askNotifications();
@@ -326,4 +340,4 @@ export function start() {
 }
 // what the components call by name (window.*), and what the tests replace
 export const actions = {decide, refresh, closeModal, openModal, viewDecisions, viewSpec, viewOutput, readDiff, viewActivity, viewLessons, viewAgents,
-  viewRca, viewBuildRcas, viewBuildRca, cleanRca, requestRca, requestCheck, requestCheckAll, startTodo, researchTask, startWork, setProfile, follow, viewNewIssue, viewHeld, letThrough};
+  viewRca, viewBuildRcas, viewBuildRca, cleanRca, deleteJob, requestRca, requestCheck, requestCheckAll, startTodo, researchTask, startWork, setProfile, follow, viewNewIssue, viewHeld, letThrough};

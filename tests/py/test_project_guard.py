@@ -79,7 +79,7 @@ def rules(folder):
 
 
 def test_security_every_project_made_by_the_command_line_denies_deciding(two):
-    assert len(setup.DENY_RULES) == 4
+    assert len(setup.DENY_RULES) == 5
     for folder in two.folders.values():
         assert rules(folder) == list(setup.DENY_RULES)
 
