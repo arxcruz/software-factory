@@ -691,9 +691,10 @@ function api(table) {
 }
 const mountSettings = async (root, opts = {}) => {
   const log = api({"/api/projects/demo/settings": body => body ? {data: {settings: opts.settings || SETTINGS, relabeled: opts.relabeled}} : {data: {settings: opts.settings || SETTINGS}},
-    "/api/agents": () => ({data: AGENTS}), "/api/profiles": body => ({data: {...AGENTS, profiles: ["work", body.name || body.agent], made: body.name || body.agent}}), ...(opts.table || {})});
+    "/api/agents": () => ({data: opts.agents || AGENTS}), "/api/profiles": body => ({data: {...AGENTS, profiles: ["work", body.name || body.agent], made: body.name || body.agent}}), ...(opts.table || {})});
   const events = {closed: [], saved: []};
-  const view = () => html`<${Settings} name="demo" agents=${opts.agents || AGENTS} setAgents=${() => {}} onClose=${m => events.closed.push(m)} onSaved=${m => events.saved.push(m)} /><${ConfirmHost} />`;
+  let current = opts.agents || AGENTS;   // what the machine has; "make profile" updates it, as the hub does
+  const view = () => html`<${Settings} name="demo" agents=${current} setAgents=${a => { current = a; render(view(), root); }} onClose=${m => events.closed.push(m)} onSaved=${m => events.saved.push(m)} /><${ConfirmHost} />`;
   render(view(), root); await settle();
   return {log, events};
 };
@@ -817,13 +818,54 @@ await t("settings: a refusal is shown with its problems and the dialog stays; la
   root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
   assert.equal(root.querySelector("#s-err").textContent, "Some labels could not be renamed:\n#4: refused");
 });
-await t("settings: making a profile chooses it", async root => {
-  await mountSettings(root);
+const submitSettings = async root => { root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle(); };
+const savedBody = log => log.find(([u, b]) => u === "/api/projects/demo/settings" && b)[1];
+const boxes = root => root.querySelectorAll("#s-allowed-profiles input");
+const nameBox = root => root.querySelectorAll("input").find(i => i.attrs.placeholder === "same as the agent");
+await t("settings: making a profile when the project has one leaves the choice alone and lists it unticked", async root => {
+  const {log} = await mountSettings(root);
   await click(root.querySelectorAll("#s-tabs button")[4]);
-  const panel = root.querySelectorAll(".panel")[4];
-  const inputs = panel.querySelectorAll("input"); await type(inputs[1], "mine");
+  await type(nameBox(root), "mine");
   await click(button(root, "make profile"));
-  assert.equal(panel.querySelectorAll(".note").pop().textContent, "made mine and chose it; save to keep the choice");
+  assert.match(root.querySelector("#s-made-msg").textContent, /^made mine; the project still uses work\./);
+  assert.deepEqual(texts(root, "#s-allowed-profiles label"), ["work", "mine"]);
+  assert.equal(boxes(root)[1].checked, false);
+  await submitSettings(root);
+  assert.equal(savedBody(log).profiles.default, "work"); assert.deepEqual(savedBody(log).profiles.allowed, ["work"]);
+});
+await t("settings: making a profile when the project has none chooses it", async root => {
+  const settings = {...SETTINGS}; delete settings.profiles;
+  const {log} = await mountSettings(root, {settings, agents: {...AGENTS, profiles: []}});
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  await type(nameBox(root), "mine");
+  await click(button(root, "make profile"));
+  assert.equal(root.querySelector("#s-made-msg").textContent, "made mine and chose it; save to keep the choice");
+  await submitSettings(root);
+  assert.equal(savedBody(log).profiles.default, "mine");
+});
+await t("settings: other profiles are ticked from a list; the project's own is locked", async root => {
+  const agents = {...AGENTS, profiles: ["work", "a", "b"]};
+  const {log} = await mountSettings(root, {agents});
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  assert.deepEqual(texts(root, "#s-allowed-profiles label"), ["work", "a", "b"]);
+  assert.ok(boxes(root)[0].checked); assert.ok(boxes(root)[0].attrs.disabled !== undefined && boxes(root)[0].attrs.disabled !== false);
+  await tick(boxes(root)[1], true); await tick(boxes(root)[2], true);
+  await submitSettings(root);
+  assert.deepEqual(savedBody(log).profiles.allowed, ["work", "a", "b"]);
+});
+await t("settings: a saved profile the machine lacks is kept and marked missing until unticked", async root => {
+  const settings = {...SETTINGS, profiles: {default: "work", allowed: ["work", "old"]}};
+  let {log} = await mountSettings(root, {settings});
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  assert.deepEqual(texts(root, "#s-allowed-profiles label"), ["work", "old (missing)"]);
+  assert.ok(boxes(root)[1].checked);
+  await submitSettings(root);
+  assert.deepEqual(savedBody(log).profiles.allowed, ["work", "old"]);
+  ({log} = await mountSettings(root, {settings}));
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  await tick(boxes(root)[1], false);
+  await submitSettings(root);
+  assert.deepEqual(savedBody(log).profiles.allowed, ["work"]);
 });
 await t("settings: the model of the profile the project uses is shown and saved to that profile, before the settings", async root => {
   const agents = {...AGENTS, profiles: ["work", "oc"], details: {work: {agent: "claude", model: ""}, oc: {agent: "opencode", model: "a/b"}}};

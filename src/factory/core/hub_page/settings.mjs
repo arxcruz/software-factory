@@ -37,6 +37,8 @@ export const CHECKS_SAVE_HELP = "When you change anything in this tab (edit, add
 export const BACKLOG_LIMIT = 20;  // what the server uses when none is set
 export const DEFAULT_PREFIXES = {label: "factory", branch: "factory/"};
 const words = text => text.split(",").map(s => s.trim()).filter(Boolean);
+// names given as a list (the page) or as comma separated text (older callers)
+const names = v => Array.isArray(v) ? v.map(s => String(s).trim()).filter(Boolean) : words(v || "");
 
 // the repositories as the settings tab edits them: text where the file has a list; `forge`, `host` and `path`
 // are kept as they are and sent back. `old` marks a repository that already exists (its name is its identity).
@@ -99,7 +101,7 @@ export function initialValues(data) {
     "tracker.backlog.limit": String(backlog.limit || BACKLOG_LIMIT),
     "ci.type": data.ci.type, "ci.api": data.ci.api || "", "ci.tenant": data.ci.tenant || "",
     "scheduler.enabled": !!data.scheduler.enabled, "scheduler.interval_minutes": String(data.scheduler.interval_minutes),
-    "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).join(", "),
+    "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).slice(),
     "profiles.spec": profiles.spec || "", "profiles.spec_review": profiles.spec_review || "", "profiles.review": profiles.review || "",
     "trust.users": ((data.trust || {}).users || []).join(", "), "trust.by_permission": (data.trust || {}).by_permission !== false,
     repos: repoRows(data.repos)};
@@ -114,12 +116,22 @@ export function initialValues(data) {
 // longer allowed stays in the list, marked, so the page does not look like "same as the job"
 export function reviewerChoices(values, key = "profiles.spec_review") {
   const dflt = (values["profiles.default"] || "").trim();
-  const allowed = [...(dflt ? [dflt] : []), ...words(values["profiles.allowed"] || "").filter(o => o !== dflt)];
+  const allowed = [...(dflt ? [dflt] : []), ...names(values["profiles.allowed"]).filter(o => o !== dflt)];
   const saved = (values[key] || "").trim();
   const labels = {"": "same as the job"};
   const options = ["", ...allowed];
   if (saved && !allowed.includes(saved)) { options.push(saved); labels[saved] = saved + " (not allowed)"; }
   return {options, labels};
+}
+
+// the rows of the "other profiles that may be used" list: the project's own profile (ticked, locked), then this
+// machine's profiles, then saved names the machine no longer has (ticked, marked missing, so a save keeps them)
+export function allowedChoices(values, profiles) {
+  const dflt = (values["profiles.default"] || "").trim(), on = names(values["profiles.allowed"]), have = profiles || [];
+  const rows = dflt ? [{name: dflt, checked: true, missing: false, locked: true}] : [];
+  for (const name of have) if (name !== dflt) rows.push({name, checked: on.includes(name), missing: false, locked: false});
+  for (const name of on) if (name !== dflt && !have.includes(name)) rows.push({name, checked: true, missing: true, locked: false});
+  return rows;
 }
 
 // which fields apply to the chosen tracker, CI and unattended-work setting
@@ -142,7 +154,7 @@ export function changesFor(data, values) {
   if (label !== was.label || branch !== was.branch) changes.prefixes = {label, branch};
   if (changes.scheduler.enabled) changes.scheduler.interval_minutes = get("scheduler.interval_minutes");
   for (const k of Object.keys(data.policy)) changes.policy[k] = get("policy." + k);
-  const dflt = get("profiles.default").trim(), others = words(get("profiles.allowed"));
+  const dflt = get("profiles.default").trim(), others = names(get("profiles.allowed"));
   // spec and spec_review are always sent, "" to clear them: the server keeps the keys a change leaves out
   changes.profiles = dflt ? {default: dflt, allowed: [dflt, ...others.filter(o => o !== dflt)], spec: (get("profiles.spec") || "").trim(), spec_review: (get("profiles.spec_review") || "").trim()} : {};
   // review is sent when it is set, or was set and is being cleared ("" removes it); otherwise left out

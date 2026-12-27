@@ -1,7 +1,7 @@
 import {html, useEffect, useRef, useState, api, problemText} from "/ui/lib.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Check, Choice, Field, Pills, Text} from "/ui/components/Field.mjs";
-import {CHECKS_HELP, CHECKS_SAVE_HELP, POLICY_CHOICES, POLICY_HELP, SANDBOXES, sandboxNote, reviewerChoices, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
+import {CHECKS_HELP, CHECKS_SAVE_HELP, POLICY_CHOICES, POLICY_HELP, SANDBOXES, sandboxNote, reviewerChoices, allowedChoices, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
 
 const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox", "Trust"];
 
@@ -73,14 +73,18 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
     try {
       const r = await api("/api/profiles", {agent: made.agent, name: made.name, model: made.model});
       setAgents(r);
-      set("profiles.default")(r.made);
-      setMade({agent: made.agent, name: "", model: "", msg: "made " + r.made + " and chose it; save to keep the choice", bad: false});
+      const current = (values["profiles.default"] || "").trim();
+      if (!current) set("profiles.default")(r.made);
+      const msg = current ? "made " + r.made + "; the project still uses " + current + ". Tick it above, or choose it for a step, to use it."
+        : "made " + r.made + " and chose it; save to keep the choice";
+      setMade({agent: made.agent, name: "", model: "", msg, bad: false});
     } catch (e) { setMade(m => ({...m, msg: problemText(e), bad: true})); }
   };
   const known = agents.profiles.slice();
   const chosen = values["profiles.default"];
   if (chosen && !known.includes(chosen)) known.push(chosen);
-  const chosenDetails = (agents.details || {})[chosen];
+  const allowedRows = allowedChoices(values, agents.profiles);
+  const chosenDetails =(agents.details || {})[chosen];
   const chosenModel = chosen in models ? models[chosen] : chosenDetails?.model || "";
   const sharedWith = "every project that uses " + chosen;
   const prefixLabel = values["prefixes.label"];
@@ -119,7 +123,9 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
           help=${(chosenDetails.agent === "opencode" ? "provider/model. " : "empty: the agent's default (for claude, the model in your Claude settings). ")
             + "Saved to the profile, so it changes " + sharedWith + "."}>
         <${Text} id="s-profile-model" placeholder="the agent's default" value=${chosenModel} onChange=${v => setModels(m => ({...m, [chosen]: v}))} /><//>` : null}
-      <${Field} label="Other profiles that may be used" help="comma separated; the one above is always allowed">${text("profiles.allowed")}<//>
+      <${Field} label="Other profiles that may be used" help=${(allowedRows.length ? "tick the ones a step may use. The one above is always allowed. A name marked missing is no longer on this machine; untick it to drop it" : "none on this machine yet: make one below")}>
+        <div id="s-allowed-profiles">${allowedRows.map(r => html`<${Check} data-name=${r.name} checked=${r.checked} disabled=${r.locked}
+          onChange=${on => setValues(prev => { const rest = (prev["profiles.allowed"] || []).filter(n => n !== r.name); return {...prev, "profiles.allowed": on ? [...rest, r.name] : rest}; })}>${r.name + (r.missing ? " (missing)" : "")}<//>`)}</div><//>
       <${Field} label="Profile of the spec writer" help="used only to write the spec, which the build and the reviews rest on, so a stronger model is worth it here. The build, fixes and chat keep the job's profile. Empty: the job's own profile">
         <${Choice} id="s-spec-profile" ...${reviewerChoices(values, "profiles.spec")} value=${values["profiles.spec"]} onChange=${set("profiles.spec")} /><//>
       <${Field} label="Profile of the spec reviewer" help="used only when the reviewer reads specs (Approvals). A stronger model is worth it here: it costs more per review but finds more of what is wrong with a spec. Empty: the job's own profile">
