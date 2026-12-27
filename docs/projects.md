@@ -227,7 +227,13 @@ Nothing is rewritten for you; this has been checked for the adoption step only.
   project may use are ticked from a list of this machine's profiles; the project's own is always ticked.
   A saved name the machine no longer has stays in the list, ticked and marked *(missing)*, and saving
   keeps it until you untick it. Making a profile chooses it for the project only when the project has
-  none yet; otherwise the project keeps its profile, and you tick the new one or choose it for a step. A model left empty is
+  none yet; otherwise the project keeps its profile, and you tick the new one or choose it for a step.
+  The *Profiles on this machine* table lists every profile with its agent and a model box (saved with
+  *save*; opencode needs `provider/model`), whether or not this project uses it. Its *delete* button asks
+  first, then removes only the profile's `<name>.env` file (the agent's own login and settings stay; a
+  symlinked profile file loses only the link). Delete is refused while any registered project's settings use
+  the profile, as default, allowed or for a step, and the message names those projects; `factory remove
+  profile NAME` does the same from a terminal (`--yes` skips the question). A model left empty is
   the agent's default (for claude, the model in your Claude settings, often opus). A profile belongs to the
   machine, so its model changes for every project that uses it; for a model of its own, make a new profile
   under another name (`claude` is usually taken). By hand: `factory create profile work --agent codex

@@ -157,6 +157,30 @@ def remove_project(args):
     print(f"project {args.name} is no longer registered; {folder} was left as it is")
 
 
+def _remove_profile_args(parser):
+    parser.add_argument("name", help="the profile to delete (its <name>.env file only)")
+    parser.add_argument("--yes", action="store_true",
+                        help="do not ask (needed when there is no terminal to ask on)")
+
+
+@add_object("remove", "profile", "Delete an agent profile's file. Refused while a project's settings use it. The owner's action only.",
+            _remove_profile_args)
+def remove_profile(args):
+    if os.environ.get("FACTORY_AGENT"):
+        raise FactoryError("remove profile is the owner's action: an agent cannot delete a profile")
+    if not args.yes:
+        if not sys.stdin.isatty():
+            raise FactoryError("no terminal to ask on: nothing was changed (pass --yes to delete without asking)")
+        try:
+            answer = input(f"remove profile {args.name}? [y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer not in ("y", "yes"):
+            print("nothing was changed")
+            return
+    print(f"removed {agent_profiles.remove(args.name)}")
+
+
 def _remove_job_args(parser):
     parser.add_argument("ticket", help="a job in Done")
     parser.add_argument("--yes", action="store_true",

@@ -27,6 +27,7 @@ STATIC = {"/ui/": page.UI_DIR, "/hub/": PAGE_DIR}   # what the page loads: share
 REMOVAL_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/removal$")
 SETTINGS_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/settings$")
 PROFILE_MODEL_PATH = re.compile(r"^/api/profiles/([A-Za-z0-9][A-Za-z0-9_-]*)/model$")
+PROFILE_DELETE_PATH = re.compile(r"^/api/profiles/([A-Za-z0-9][A-Za-z0-9_-]*)/delete$")
 NAME_PATH = re.compile(r"^/api/projects/([A-Za-z0-9][A-Za-z0-9_-]*)/(start|stop|remove)$")
 
 
@@ -263,7 +264,7 @@ def answers_of(form):
 
 def agent_info():
     """The agents a profile can use, and the profiles on this machine, for the pages' choices."""
-    names = agent_profiles.names()
+    names = [n for n in agent_profiles.names() if agent_profiles.NAME.match(n)]
     return {"agents": [{"name": n, "usable": bool(a().capabilities)} for n, a in agents.ADAPTERS.items()],
             "profiles": names, "details": {n: agent_profiles.details(n) for n in names}}
 
@@ -383,6 +384,10 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/profiles":
                 made = make_profile(form)           # first: the list that follows includes it
                 return self._json(200, dict(agent_info(), ok=True, made=made))
+            match = PROFILE_DELETE_PATH.match(path)
+            if match:
+                agent_profiles.remove(match.group(1))
+                return self._json(200, dict(agent_info(), ok=True))
             match = PROFILE_MODEL_PATH.match(path)
             if match:
                 set_profile_model(match.group(1), form)

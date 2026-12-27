@@ -17,6 +17,7 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
   const [tab, setTab] = useState(0);
   const [err, setErr] = useState("");
   const [made, setMade] = useState({agent: "claude", name: "", model: "", msg: "", bad: false});
+  const [deleted, setDeleted] = useState({msg: "", bad: false});
   const [models, setModels] = useState({});     // a profile's model as typed here, by profile name
   const [size, setSize] = useState(() => { const p = savedPrefs(); return {zoom: p.zoom || 1, w: p.w || 0, h: p.h || 0}; });
   const card = useRef(null), pressed = useRef(false);
@@ -80,13 +81,18 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
       setMade({agent: made.agent, name: "", model: "", msg, bad: false});
     } catch (e) { setMade(m => ({...m, msg: problemText(e), bad: true})); }
   };
+  const deleteProfile = async n => {
+    if (!await confirmModal(`Delete profile ${n}?\n\nOnly its file in the profiles folder goes; the agent's own login and settings stay. A profile a project uses cannot be deleted.`, {yes: "Delete it", no: "Keep it"})) return;
+    try {
+      setAgents(await api("/api/profiles/" + encodeURIComponent(n) + "/delete", {}));
+      setModels(m => { const rest = {...m}; delete rest[n]; return rest; });
+      setDeleted({msg: "deleted " + n, bad: false});
+    } catch (e) { setDeleted({msg: problemText(e), bad: true}); }
+  };
   const known = agents.profiles.slice();
   const chosen = values["profiles.default"];
   if (chosen && !known.includes(chosen)) known.push(chosen);
   const allowedRows = allowedChoices(values, agents.profiles);
-  const chosenDetails =(agents.details || {})[chosen];
-  const chosenModel = chosen in models ? models[chosen] : chosenDetails?.model || "";
-  const sharedWith = "every project that uses " + chosen;
   const prefixLabel = values["prefixes.label"];
   const rows = values.repos || [];
   const setRow = (i, patch) => setValues(prev => ({...prev, repos: prev.repos.map((r, n) => n === i ? {...r, ...patch, ...(patch.fork === false ? {upstream: ""} : {})} : r)}));
@@ -119,10 +125,16 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
       <${Pills} options=${POLICY_CHOICES[k] || ["auto", "ask", "never"]} value=${values["policy." + k]} onChange=${set("policy." + k)} /><//>`)}`,
     html`<${Field} label="Profile this project uses" help=${known.length ? "the profiles found on this machine" : "none on this machine yet: make one below"}>
         <${Choice} options=${["", ...known]} value=${values["profiles.default"]} onChange=${set("profiles.default")} /><//>
-      ${chosenDetails ? html`<${Field} label=${"Model of " + chosen + " (" + chosenDetails.agent + ")"}
-          help=${(chosenDetails.agent === "opencode" ? "provider/model. " : "empty: the agent's default (for claude, the model in your Claude settings). ")
-            + "Saved to the profile, so it changes " + sharedWith + "."}>
-        <${Text} id="s-profile-model" placeholder="the agent's default" value=${chosenModel} onChange=${v => setModels(m => ({...m, [chosen]: v}))} /><//>` : null}
+      <${Field} label="Profiles on this machine"
+          help=${"Profiles belong to this machine: a changed model applies to every project that uses the profile. Empty model: the agent's default."
+            + (agents.profiles.some(n => ((agents.details || {})[n] || {}).agent === "opencode") ? " For opencode the model is provider/model." : "")}>
+        <table id="s-profiles"><tbody>${agents.profiles.map(n => {
+          const d = (agents.details || {})[n] || {};
+          return html`<tr data-profile=${n}><td>${n}</td><td>${d.agent || ""}</td>
+            <td><${Text} id=${"s-model-" + n} placeholder="the agent's default" value=${n in models ? models[n] : d.model || ""} onChange=${v => setModels(m => ({...m, [n]: v}))} /></td>
+            <td><button type="button" data-delete=${n} onClick=${() => deleteProfile(n)}>delete</button></td></tr>`;
+        })}</tbody></table>
+        <div class=${deleted.bad ? "err" : "note"} id="s-profile-msg">${deleted.msg}</div><//>
       <${Field} label="Other profiles that may be used" help=${(allowedRows.length ? "tick the ones a step may use. The one above is always allowed. A name marked missing is no longer on this machine; untick it to drop it" : "none on this machine yet: make one below")}>
         <div id="s-allowed-profiles">${allowedRows.map(r => html`<${Check} data-name=${r.name} checked=${r.checked} disabled=${r.locked}
           onChange=${on => setValues(prev => { const rest = (prev["profiles.allowed"] || []).filter(n => n !== r.name); return {...prev, "profiles.allowed": on ? [...rest, r.name] : rest}; })}>${r.name + (r.missing ? " (missing)" : "")}<//>`)}</div><//>
