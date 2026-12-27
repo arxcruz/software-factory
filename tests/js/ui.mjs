@@ -871,16 +871,58 @@ await t("settings: the model of the profile the project uses is shown and saved 
   const agents = {...AGENTS, profiles: ["work", "oc"], details: {work: {agent: "claude", model: ""}, oc: {agent: "opencode", model: "a/b"}}};
   const {log, events} = await mountSettings(root, {agents, table: {"/api/profiles/work/model": body => ({data: {...agents, details: {...agents.details, work: {agent: "claude", model: body.model}}}})}});
   await click(root.querySelectorAll("#s-tabs button")[4]);
-  const field = root.querySelector("#s-profile-model");
+  const field = root.querySelector("#s-model-work");
   assert.equal(field.value, ""); assert.equal(field.attrs.placeholder, "the agent's default");
-  assert.ok(root.querySelectorAll("label").some(l => l.textContent === "Model of work (claude)"));
-  assert.match(root.querySelector(".panel:not([hidden])").textContent, /changes every project that uses work/, "it says the profile is shared");
+  assert.match(root.querySelector(".panel:not([hidden])").textContent, /Profiles belong to this machine: a changed model applies to every project that uses the profile/, "it says the profile is shared");
   await type(field, " claude-sonnet-5-5 ");
   root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
   const urls = log.filter(([, b]) => b).map(([u]) => u);
   assert.deepEqual(urls, ["/api/profiles/work/model", "/api/projects/demo/settings"], "the model first, then the settings");
   assert.deepEqual(log.find(([u]) => u === "/api/profiles/work/model")[1], {model: "claude-sonnet-5-5"});
   assert.equal(events.saved.length, 1);
+});
+await t("settings: the model of a profile the project does not use is saved to that profile", async root => {
+  const agents = {...AGENTS, profiles: ["work", "spare"], details: {work: {agent: "claude", model: ""}, spare: {agent: "claude", model: ""}}};
+  const {log} = await mountSettings(root, {agents, table: {"/api/profiles/spare/model": () => ({data: agents})}});
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  await type(root.querySelector("#s-model-spare"), "opus");
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  assert.deepEqual(log.find(([u]) => u === "/api/profiles/spare/model")[1], {model: "opus"});
+  assert.ok(!log.some(([u]) => u === "/api/profiles/work/model"));
+});
+await t("settings: deleting a profile asks first; no sends nothing; a refusal shows the server's message", async root => {
+  const agents = {...AGENTS, profiles: ["work", "spare"], details: {work: {agent: "claude", model: ""}, spare: {agent: "claude", model: ""}}};
+  const {log} = await mountSettings(root, {agents, table: {"/api/profiles/spare/delete": () => ({ok: false, data: {error: "profile 'spare' is used by: demo (allowed)"}})}});
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  const del = () => root.querySelector("[data-delete=spare]");
+  await click(del());
+  assert.match(root.querySelector(".cm-text").textContent, /Delete profile spare\?/);
+  await click(button(root, "Keep it"));
+  assert.ok(!log.some(([u]) => u.endsWith("/delete")), "no: nothing is sent");
+  await click(del()); await click(button(root, "Delete it"));
+  assert.ok(log.some(([u]) => u === "/api/profiles/spare/delete"));
+  assert.match(root.querySelector("#s-profile-msg").textContent, /used by: demo/);
+});
+await t("settings: a deleted profile leaves the table and the tab says so", async root => {
+  const agents = {...AGENTS, profiles: ["work", "spare"], details: {work: {agent: "claude", model: ""}, spare: {agent: "claude", model: ""}}};
+  const after = {...agents, profiles: ["work"], details: {work: agents.details.work}};
+  const {log} = await mountSettings(root, {agents, table: {"/api/profiles/spare/delete": () => ({data: {...after, ok: true}})}});
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  assert.ok(root.querySelector("[data-delete=spare]"));
+  await click(root.querySelector("[data-delete=spare]")); await click(button(root, "Delete it"));
+  assert.ok(log.some(([u]) => u === "/api/profiles/spare/delete"));
+  assert.equal(root.querySelector("[data-delete=spare]"), null, "the row is gone");
+  assert.equal(root.querySelector("#s-model-spare"), null);
+  assert.match(root.querySelector("#s-profile-msg").textContent, /deleted spare/);
+});
+await t("settings: an opencode row the project does not use, set without provider/model, shows the server's refusal and stops the save", async root => {
+  const agents = {...AGENTS, profiles: ["work", "oc"], details: {work: {agent: "claude", model: ""}, oc: {agent: "opencode", model: "a/b"}}};
+  const {log} = await mountSettings(root, {agents, table: {"/api/profiles/oc/model": () => ({ok: false, data: {error: "an opencode profile needs a model, provider/model"}})}});
+  await click(root.querySelectorAll("#s-tabs button")[4]);
+  await type(root.querySelector("#s-model-oc"), "justamodel");
+  root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
+  assert.match(root.querySelector("#s-err").textContent, /provider\/model/);
+  assert.ok(!log.some(([u, b]) => u === "/api/projects/demo/settings" && b));
 });
 await t("settings: the spec reviewer's profile is shown while spec review is `ask`, a removed one by name, and saving keeps or clears it", async root => {
   const settings = {...SETTINGS, policy: {...SETTINGS.policy, spec_review: "ask"}, profiles: {default: "work", allowed: ["work"], spec_review: "old"}};
@@ -898,7 +940,7 @@ await t("settings: an unchanged model is not sent; a refused one stops the save 
   root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
   assert.ok(!log.some(([u]) => u.includes("/model")), "nothing changed: the profile is left alone");
   ({log} = await mountSettings(root, {agents, table: {"/api/profiles/work/model": () => ({ok: false, data: {error: "an opencode profile needs a model, provider/model"}})}}));
-  await click(root.querySelectorAll("#s-tabs button")[4]); await type(root.querySelector("#s-profile-model"), "x");
+  await click(root.querySelectorAll("#s-tabs button")[4]); await type(root.querySelector("#s-model-work"), "x");
   root.querySelector("form").dispatchEvent(new Event("submit", {bubbles: true})); await settle();
   assert.match(root.querySelector("#s-err").textContent, /needs a model/); assert.ok(!log.some(([u, b]) => u === "/api/projects/demo/settings" && b));
 });

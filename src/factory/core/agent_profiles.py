@@ -108,6 +108,53 @@ def set_model(name, model):
     _write(path, "\n".join(lines) + "\n")
 
 
+USER_ROLES = ("default", "spec", "spec_review", "review")
+
+
+def users(name):
+    """[(project, [roles])] for every registered project whose settings use the profile. A project whose
+    config cannot be read is listed with the role "could not be read" (nothing of its text is kept)."""
+    import yaml
+    found = []
+    for project, directory in sorted(paths.registered_projects().items()):
+        try:
+            data = yaml.safe_load((Path(directory) / "config.yaml").read_text()) or {}
+        except Exception:
+            found.append((project, ["could not be read"]))
+            continue
+        section = data.get("profiles") if isinstance(data, dict) else None
+        if not isinstance(section, dict):
+            continue
+        roles = [r for r in USER_ROLES if section.get(r) == name]
+        allowed = section.get("allowed")
+        if isinstance(allowed, list) and name in allowed:
+            roles.insert(1 if roles[:1] == ["default"] else 0, "allowed")
+        if roles:
+            found.append((project, roles))
+    return found
+
+
+def remove(name):
+    """Delete the profile's own entry, <name>.env, and nothing else. A symlink loses only the link.
+    Refused while a registered project's settings use the profile. Returns the (unresolved) path."""
+    if not NAME.match(name or ""):
+        raise FactoryError("profile names are letters, digits, '_' and '-', starting with a letter or digit")
+    path = folder() / f"{name}.env"
+    if path.parent.resolve() != folder().resolve():
+        raise FactoryError("profile names are letters, digits, '_' and '-', starting with a letter or digit")
+    if not (path.is_symlink() or path.is_file()):
+        if path.exists():
+            raise FactoryError(f"{path} is not a profile file")
+        raise FactoryError(f"no profile named '{name}'", code=404)
+    using = users(name)
+    if using:
+        parts = [f"{p} (could not be read)" if roles == ["could not be read"] else f"{p} ({', '.join(roles)})"
+                 for p, roles in using]
+        raise FactoryError(f"profile '{name}' is used by: {', '.join(parts)}; change those projects' settings first")
+    path.unlink()
+    return path
+
+
 def import_current(name):
     """A profile from this clone's agent.env."""
     target = _target(name)
