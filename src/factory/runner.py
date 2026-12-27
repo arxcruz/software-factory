@@ -48,7 +48,7 @@ from factory import useragents
 from factory.core import decisions as board
 from factory.core import download, drafts, held, launcher, paths, refresh, tasks, worktrees
 from factory.core import fix_rounds as rounds
-from factory.core import fix_state
+from factory.core import fix_state, pending_description
 from factory.core import refine as refinement
 from factory.core import state as jobstate
 from factory.errors import FactoryError, UsageError
@@ -1468,6 +1468,20 @@ def push_info(job, repo, sha, asked=""):
             "now": sha[:10], "asked": asked}
 
 
+def description_card(job, repo):
+    """For a push card that carries a new merge request description: whether it will be written. The forge's
+    text is only compared with what the factory wrote; when that cannot be checked it is as if it was edited."""
+    number = actions.mr_number(job, repo)
+    try:
+        edited = number is None or forge.owner_edited(job, repo, number)
+    except Exception:
+        edited = True
+    if edited:
+        return (" and the description was edited on the forge (or could not be checked) since the factory "
+                "wrote it: it will not be overwritten")
+    return " and update the description"
+
+
 def unapproved_note(entries):
     """For a push card: this branch may hold a fix the AI review did not approve, with what it found."""
     said = " | ".join(" ".join(str(e.get("text", "")).split())[:400] for e in entries)
@@ -1511,13 +1525,18 @@ def run_actions(cfg, job, requested=None):
             if kept:
                 report += ("\n\n**An earlier fix on this repository was committed without the AI review's approval; "
                            "this push always asks you.**\n\n" + fix_state.record_text(kept) + "\n")
+            carried = pending_description.peek(job, repo)   # a new description still waiting for the forge
+            if carried:
+                report += "\n\n" + fixer.description_section(job, repo, carried)
             (job / "fixes" / f"{stamp}.md").write_text(report)
             actions.propose(cfg, job, f"push:{repo}:{sha[:12]}", "push", repo, sha=sha,
                             description=f"force-push {sha[:10]} to {repo} with the new commit "
                                         "message (read it first: the button on this card)"
+                                        + (description_card(job, repo) if carried else "")
                                         + (unapproved_note(kept) if kept else ""),
                             info=push_info(job, repo, sha, "only the commit message"),
-                            ci_round=ci_round, **({"always_ask": True} if kept else {}))
+                            ci_round=ci_round, **({"mr_description": carried} if carried else {}),
+                            **({"always_ask": True} if kept else {}))
             return
         name, env, adapter = prepare(cfg, job, requested)
         if "edit_files" not in adapter.capabilities:
@@ -1539,6 +1558,12 @@ def run_actions(cfg, job, requested=None):
                                   lambda step: dash("note", job.name, f"{repo}: {step}"),
                                   message=action.get("message"), review=review, outcome=outcome)
         (job / "fixes").mkdir(exist_ok=True)
+        # this fix's new description, else the one still waiting for the forge (a "still true" fix, a fix with
+        # a message of its own, or one after a push whose description update failed)
+        new_description = outcome.get("description")
+        carried = new_description or pending_description.peek(job, repo)
+        if carried and not new_description:     # a new one is in the report already
+            report += "\n\n" + fixer.description_section(job, repo, carried)
         (job / "fixes" / f"{stamp}.md").write_text(report)
         unapproved = outcome.get("unapproved")
         if unapproved:
@@ -1547,10 +1572,12 @@ def run_actions(cfg, job, requested=None):
                         description=(unapproved_lead(unapproved) if unapproved else "")
                                     + f"force-push {sha[:10]} to {repo} in the existing MR "
                                     "(read the diff first: the button on this card)"
+                                    + (description_card(job, repo) if carried else "")
                                     + fixer.card_warning(job, [repo])
                                     + (unapproved_note([{"n": 1, "at": "now", "text": unapproved}]) if unapproved else ""),
                         info=push_info(job, repo, sha, action.get("instructions", "")),
-                        ci_round=ci_round, **({"always_ask": True} if unapproved else {}))
+                        ci_round=ci_round, **({"mr_description": carried} if carried else {}),
+                        **({"always_ask": True} if unapproved else {}))
 
     return actions.execute(cfg, job, {"fix": fix, **handlers(cfg, job, requested)})
 

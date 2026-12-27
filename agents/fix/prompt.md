@@ -18,3 +18,10 @@ and then say exactly what and why.
 
 If the fix cannot be made safely, change nothing and say why. Otherwise
 finish with a short summary of what you changed.
+
+When the prompt has a section about the description of the merge request,
+also end with a `factory` block that says whether that description is still true
+after your change: `{"description_ok": true}`, or
+`{"description": "<the new why and what>"}` with the whole new body (no
+title, no `Related-Issue:` or `Depends-On:` lines, no footer: the factory
+adds them). Without a block, the description is taken as still true.

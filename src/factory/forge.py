@@ -76,6 +76,44 @@ def reply(cfg, job, repo, number, text, comment_id=None, resolve=False):
         _run([*api, "-X", "PUT", f"{base}/discussions/{thread['id']}?resolved=true"])
 
 
+# --- the description of the merge request the factory opened -----------------
+
+def read_description(job, repo, number):
+    """The merge request's description as it is on the forge now. Only ever compared, never shown to an agent."""
+    host, path = _upstream(job, repo)
+    if "github" in host:
+        mr = _run(["gh", "api", "--hostname", host, f"repos/{path}/pulls/{int(number)}"])
+        return (mr or {}).get("body") or ""
+    mr = _run(["glab", "api", "--hostname", host,
+               f"projects/{quote(path, safe='')}/merge_requests/{int(number)}"])
+    return (mr or {}).get("description") or ""
+
+
+def update_description(job, repo, number, text):
+    host, path = _upstream(job, repo)
+    if "github" in host:
+        _run(["gh", "api", "--hostname", host, "-X", "PATCH", f"repos/{path}/pulls/{int(number)}",
+              "-f", f"body={text}"])
+    else:
+        _run(["glab", "api", "--hostname", host, "-X", "PUT",
+              f"projects/{quote(path, safe='')}/merge_requests/{int(number)}", "-f", f"description={text}"])
+
+
+def _same_text(text):
+    return (text or "").replace("\r\n", "\n").rstrip()
+
+
+def owner_edited(job, repo, number):
+    """True when the forge's description is not what the factory last wrote (`mr-<repo>-description.md`), or
+    when there is no such record: then it is not known to be safe to overwrite. Raises ForgeError when the
+    forge cannot be read."""
+    try:
+        written = (job / f"mr-{repo}-description.md").read_text()
+    except OSError:
+        return True
+    return _same_text(read_description(job, repo, number)) != _same_text(written)
+
+
 # --- reading (for agents, which have no network access) ----------------------
 
 MR_URL = re.compile(r"https://([^/\s]+)/([\w./-]+?)/(?:-/merge_requests|pull)/(\d+)")

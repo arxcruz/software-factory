@@ -15,7 +15,7 @@ from factory import forge
 from factory import incidents
 from factory import tracker
 from factory.core import decisions as board
-from factory.core import fix_rounds, fix_state, paths, recheck, relabel, report
+from factory.core import fix_rounds, fix_state, paths, pending_description, recheck, relabel, report
 from factory.errors import FactoryError
 
 ENGINE = Path(__file__).resolve().parents[2]
@@ -213,6 +213,8 @@ def execute(cfg, job, handlers=None):
                 tracker.comment(cfg, job.name, action["value"])
             elif action["kind"] == "push":
                 fixer.push(cfg, job, action["value"], action["sha"])
+                if action.get("mr_description"):      # never raises: a failed update does not undo the push
+                    _update_description(job, key, action)
                 if action.get("decision"):
                     # the owner approved this push by hand (a push policy approved by itself has no card, so no
                     # decision): the branch has been read and accepted, so its unapproved-fix record ends
@@ -248,6 +250,54 @@ def execute(cfg, job, handlers=None):
             _note(job.name, f"could not run {key}: {headline(e)}")
         with _store(job) as (data, _):
             data[key]["status"] = status
+
+
+def mr_number(job, repo):
+    """The number of the repository's merge request, from the job's state; None when it has none."""
+    try:
+        state = json.loads((job / "state.json").read_text())
+        number = next((r.get("mr") or {} for r in state.get("repos", []) if r.get("name") == repo), {}).get("number")
+        return int(number) if number is not None else None
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def _update_description(job, key, action):
+    """After a push: write the approved description to the merge request, unless the owner edited it there.
+    Whatever happens the push stays `done`; a failure is said in the activity and stored on the action."""
+    repo, text, sha = action["value"], action["mr_description"], action["sha"]
+    number = mr_number(job, repo)
+    label = f"!{number}" if number is not None else repo
+    problem, keep = None, False
+    try:
+        if number is None:
+            problem, keep = "no merge request number is recorded for it", True
+        elif forge.owner_edited(job, repo, number):
+            problem = "edited on the forge (or not known to be the factory's text)"
+        else:
+            forge.update_description(job, repo, number, text)
+            target = fixer.description_file(job, repo)
+            temporary = target.with_name(target.name + ".tmp")
+            temporary.write_text(text)
+            temporary.replace(target)
+    except Exception as e:      # the forge could not be read, or the update failed: kept for the next push
+        problem, keep = str(e).strip()[:300] or type(e).__name__, True
+    try:
+        if keep and problem:
+            pending_description.rehead_if(job, repo, text, sha)
+        else:       # written, or refused because of the owner's edit
+            pending_description.drop_if(job, repo, text)
+    except OSError as e:
+        problem = (problem or "") + f" (the pending description could not be updated: {e})"
+    try:        # an OSError here must not turn a successful push into "stopped"
+        if problem:
+            _note(job.name, f"pushed; did not update the description of {label}: {problem}")
+            with _store(job) as (data, _):
+                data[key]["description_error"] = problem
+        else:
+            _note(job.name, f"pushed; updated the description of {label}")
+    except OSError:
+        pass
 
 
 def _stage_of(cfg, value):

@@ -119,6 +119,26 @@ chat (`repo~name`) is judged by the fix instructions and that merge request's ow
 committed, and the action is done (there is no Retry of only the review), but its push **always asks you**, also with
 `push: auto`, and the card shows the findings or the reason. See [approvals.md](approvals.md#fixes-the-ai-review-did-not-approve).
 
+### The fix agent and the merge request's description
+
+The fix prompt has a section "The merge request's description": the **current description** (the pending one, below,
+else the text the factory last wrote to `mr-<repo>-description.md`) without its `Related-Issue:` / `Depends-On:` lines
+and footer. The text read from the forge is never put in a prompt. The agent ends with a `factory` block:
+`{"description_ok": true}` or `{"description": "<the new why and what>"}`. Only the answer of the **last** edit counts
+(the last review round's); no block, or an unreadable one, means "still true" and nothing changes.
+
+With a new description and no message of your own, the commit is amended as: the old subject, a blank line, the new
+body, a blank line, then the trailers, each once: the old message's `Related-Issue:` lines, the `Depends-On:` lines of
+`mr-<repo>-description.md` (the same list that the description uses, in the same order), then the old `Assisted-by:`
+lines. The description itself is the body, the `Related-Issue:` and `Depends-On:` lines, a blank line and the footer.
+A message of your own still wins for the commit; "still true" keeps the commit message as it is.
+
+**The pending description** is a new description that has not reached the forge yet: `fixes/pending-description-<repo>.md`,
+the full text and the *recorded head*, the pushed branch head it belongs to. It is **in use** while that head is the
+one fetched at the start of a fix (also after a successful push whose update failed: the push then records the pushed
+sha). If someone else pushed, the heads differ, the file is stale and is ignored and removed. See
+[approvals.md](approvals.md#the-description-of-the-merge-request-after-a-fix) for what the push does with it.
+
 Choose the review's profile with `profiles.review` ([config.md](config.md#profiles)); unset, the job's profile is used.
 
 ## Lessons
