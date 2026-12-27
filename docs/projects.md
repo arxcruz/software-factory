@@ -223,7 +223,11 @@ Nothing is rewritten for you; this has been checked for the adoption step only.
   Choose it when you make the project (the form's *Agent* box, or the interview's question): that
   makes a profile named after the agent, or reuses the one that exists, and sets it as the project's
   default. Later, the settings window's *Agent accounts* tab lists the profiles on this machine,
-  switches the project's, changes the model of the one it uses, and makes new ones. A model left empty is
+  switches the project's, changes the model of the one it uses, and makes new ones. The other profiles the
+  project may use are ticked from a list of this machine's profiles; the project's own is always ticked.
+  A saved name the machine no longer has stays in the list, ticked and marked *(missing)*, and saving
+  keeps it until you untick it. Making a profile chooses it for the project only when the project has
+  none yet; otherwise the project keeps its profile, and you tick the new one or choose it for a step. A model left empty is
   the agent's default (for claude, the model in your Claude settings, often opus). A profile belongs to the
   machine, so its model changes for every project that uses it; for a model of its own, make a new profile
   under another name (`claude` is usually taken). By hand: `factory create profile work --agent codex

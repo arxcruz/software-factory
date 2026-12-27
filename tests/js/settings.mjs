@@ -1,7 +1,7 @@
 // The settings logic of the hub page (src/factory/core/hub_page/settings.mjs), with no DOM: which fields apply,
 // and what a save sends. usage: node --import ./register.mjs settings.mjs
 import assert from "node:assert/strict";
-import {POLICY_CHOICES, POLICY_HELP, applies, checksLauncherFor, reviewerChoices, sandboxNote, sandboxOf, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile} from "/hub/settings.mjs";
+import {POLICY_CHOICES, POLICY_HELP, allowedChoices, applies, checksLauncherFor, reviewerChoices, sandboxNote, sandboxOf, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile} from "/hub/settings.mjs";
 
 let failed = 0;
 const t = (name, fn) => { try { fn(); console.log("ok   " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n" + (e.stack || e)); } };
@@ -66,6 +66,22 @@ t("the profile choice: sent as the default and the only one allowed; none sends 
   assert.deepEqual(changesFor(data, v).profiles, {default: "work", allowed: ["work"], spec: "", spec_review: ""});
   assert.deepEqual(changesFor(data, {...v, "profiles.allowed": "a, work, b"}).profiles, {default: "work", allowed: ["work", "a", "b"], spec: "", spec_review: ""});
   assert.deepEqual(changesFor(data, {...v, "profiles.default": ""}).profiles, {});
+});
+t("the allowed profiles are a list; a list and the old comma text give the same save and the same reviewer choices", () => {
+  const data = base(), v = initialValues(data);
+  assert.deepEqual(v["profiles.allowed"], ["work"]);
+  assert.deepEqual(changesFor(data, {...v, "profiles.allowed": ["a", "work", "b"]}).profiles.allowed, ["work", "a", "b"]);
+  assert.deepEqual(reviewerChoices({...v, "profiles.allowed": ["work", "x"]}).options, ["", "work", "x"]);
+});
+t("allowedChoices: the default is locked, ticked ones checked, a saved name the machine lacks is kept and marked missing", () => {
+  const v = {"profiles.default": "work", "profiles.allowed": ["work", "b", "old"]};
+  assert.deepEqual(allowedChoices(v, ["work", "a", "b"]), [
+    {name: "work", checked: true, missing: false, locked: true},
+    {name: "a", checked: false, missing: false, locked: false},
+    {name: "b", checked: true, missing: false, locked: false},
+    {name: "old", checked: true, missing: true, locked: false}]);
+  assert.deepEqual(allowedChoices({"profiles.default": "", "profiles.allowed": []}, ["a"]), [{name: "a", checked: false, missing: false, locked: false}]);
+  assert.deepEqual(allowedChoices({"profiles.default": "", "profiles.allowed": []}, []), []);
 });
 t("the spec reviewer's profile: loaded, kept when other settings are saved, cleared with an empty text", () => {
   const data = {...base(), profiles: {default: "work", allowed: ["work", "strong"], spec_review: "strong"}}, v = initialValues(data);
