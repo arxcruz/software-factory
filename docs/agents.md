@@ -153,3 +153,8 @@ A *pack* is a private set of roles and lessons kept outside the engine, so you c
 without editing the factory. `factory init pack <directory>` makes a local one, `factory pull pack` fetches a remote one at a
 pinned version, and `factory show pack` says which one is in use and why. With no pack, the built-in roles are
 used.
+
+Approving a lesson needs a local pack, and a project uses one only once it is set. Make it with
+`factory init pack <directory>`, then set it in the project's settings in the hub (**Lessons → Pack**; saving a
+missing or empty folder asks whether to make the pack there) or with
+`factory edit project <name> --set pack=<directory>`. No restart is needed. See [config.md](config.md#pack).

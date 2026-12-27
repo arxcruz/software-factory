@@ -101,7 +101,8 @@ project chosen:
   from and which ones are waiting), *CI*, *Unattended work*, *Approvals* (what the factory may do
   without asking, each with a line of help), *Agent accounts*, *Repositories* and *Sandbox* (where the
   repositories' checks run: no sandbox, Arapuca, macOS's sandbox-exec or a command of your own; see
-  [sandbox.md](sandbox.md)). Cancel, Escape or a click outside
+  [sandbox.md](sandbox.md)), *Trust* and *Lessons* (the **Pack** folder where approved lessons are
+  stored; see [config.md](config.md#pack)). Cancel, Escape or a click outside
   closes it. Only the fields that apply to the chosen tracker and CI are shown (Zuul's only for Zuul,
   a repository only for GitHub and GitLab). The same as `factory edit project` (below);
 - a **remove** button (and `factory remove project <name>`): takes the project out of the list. It is

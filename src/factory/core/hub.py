@@ -191,6 +191,7 @@ def save_settings(name, form):
         raise FactoryError("expected an object")
     form = dict(form)
     relabel_wanted = form.pop("relabel", False) is True     # the page asked, after warning, to rename existing labels
+    create_pack = form.pop("create_pack", False) is True    # the page asked, after the owner said yes, to make the pack
     file = _config_file(name)
     said = []
     repos = form.get("repos")
@@ -203,7 +204,7 @@ def save_settings(name, form):
             raise project_config.InvalidAnswers(problems)
         made = repo_edit.prepare(file.parent, before, wanted, said.append)
     try:
-        result = relabel.edit(file, form, relabel_wanted, said.append, file.parent / "jobs")
+        result = relabel.edit(file, form, relabel_wanted, said.append, file.parent / "jobs", create_pack=create_pack)
     except Exception:
         import shutil
         for clone in made:               # the edit failed: take the clones this made away again
@@ -400,6 +401,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"ok": True, "output": board_action(*match.groups(), form)})
         except project_config.InvalidAnswers as e:
             return self._json(400, {"error": "some answers are not valid", "problems": e.problems})
+        except project_config.PackNeeded as e:     # nothing was written: the page asks whether to make a pack there
+            return self._json(400, {"error": str(e), "ask": "create_pack", "path": e.path})
         except FactoryError as e:
             return self._json(404 if e.code == 404 else 400, {"error": str(e)})
         except Exception as e:  # e.g. a folder that cannot be written: say so, do not drop the connection

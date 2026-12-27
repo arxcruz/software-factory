@@ -34,6 +34,7 @@ import sys
 from pathlib import Path
 
 from factory import config
+from factory.errors import FactoryError
 
 ENGINE = Path(__file__).resolve().parents[2]
 FORMAT = 1
@@ -91,31 +92,60 @@ def root_of(s, cfg_dir):
         warn("a remote pack must pin a ref (a tag or a commit); ignoring it")
         return None
     if not (root / ".git").exists():
-        warn(f"the remote pack is not cloned yet: run {ENGINE}/bin/pack.sh sync")
+        warn("the remote pack is not cloned yet: sync it with `factory pull pack`")
         return None
     want, have = _rev(root, str(s["ref"])), _git(root, "rev-parse", "HEAD")[1]
     if not want or want != have:
-        warn(f"the checkout is not at the pinned ref {s['ref']}: run {ENGINE}/bin/pack.sh sync")
+        warn(f"the checkout is not at the pinned ref {s['ref']}: sync it with `factory pull pack`")
         return None
     return root
 
 
-def manifest(root):
-    """The pack's pack.yaml as a dict, or None (with a message)."""
+def _read_manifest(root):
+    """(pack.yaml as a dict, None), or (None, why it is unusable)."""
     try:
         import yaml
         data = yaml.safe_load((root / "pack.yaml").read_text()) or {}
     except Exception as e:
-        warn(f"cannot read {root}/pack.yaml ({type(e).__name__}); using the built-in agents")
-        return None
+        return None, f"cannot read {root}/pack.yaml ({type(e).__name__})"
     fmt = data.get("format") if isinstance(data, dict) else None
     if type(fmt) is not int or fmt < 1:
-        warn(f"{root}/pack.yaml has no positive integer `format`; using the built-in agents")
-        return None
+        return None, f"{root}/pack.yaml has no positive integer `format`"
     if fmt > FORMAT:
-        warn(f"{root} is pack format {fmt}, this engine reads up to {FORMAT}; using the built-in agents")
-        return None
+        return None, f"{root} is pack format {fmt}, this engine reads up to {FORMAT}"
+    return data, None
+
+
+def manifest(root):
+    """The pack's pack.yaml as a dict, or None (with a message)."""
+    data, why = _read_manifest(root)
+    if why:
+        warn(f"{why}; using the built-in agents")
     return data
+
+
+class PackError(FactoryError):
+    """A folder cannot be a pack, or a pack cannot be made there."""
+
+
+def check_local(path):
+    """What a local pack folder is: "pack" (a usable pack.yaml), or "empty" (missing or empty: a pack
+    can be made there). Raises PackError for a file, a folder with other files and no pack.yaml, or a
+    pack.yaml this engine cannot use. Writes nothing."""
+    path = Path(path)
+    if not path.exists():
+        return "empty"
+    if not path.is_dir():
+        raise PackError(f"{path} is a file, not a folder")
+    if (path / "pack.yaml").exists():
+        _, why = _read_manifest(path)
+        if why:
+            raise PackError(f"{why}: fix it, or choose another folder")
+        return "pack"
+    if any(path.iterdir()):
+        raise PackError(f"{path} has files in it and no pack.yaml, so it is not a pack: "
+                        "choose an empty or missing folder to make a new one")
+    return "empty"
 
 
 def active(cfg=None):
@@ -175,17 +205,30 @@ def prompt(name, cfg=None):  # pass the caller's cfg: the pack and project then 
     return text
 
 
-def init(target):
+def create(target, notes=None):
+    """Make a private local pack in a missing or empty folder and return its path. Raises PackError
+    when the folder is not empty. A failed `git init` is not a failure: it is added to `notes`."""
     target = Path(target).expanduser().resolve()
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
-        sys.exit(f"pack: {target} is not an empty directory")
+        raise PackError(f"{target} is not an empty directory")
     (target / "agents").mkdir(parents=True, exist_ok=True)
     (target / "lessons" / "_shared").mkdir(parents=True, exist_ok=True)
     for keep in (target / "agents", target / "lessons" / "_shared"):
         (keep / ".gitkeep").write_text("")
     (target / "pack.yaml").write_text(f"name: {json.dumps(target.name)}\nformat: {FORMAT}\n")
     code, out = _git(target, "init", "-q")
-    print(f"created {target}" + ("" if code == 0 else f" (git init failed: {out})"))
+    if code != 0 and notes is not None:
+        notes.append(f"git init failed: {out}")
+    return target
+
+
+def init(target):
+    notes = []
+    try:
+        target = create(target, notes)
+    except PackError as e:
+        sys.exit(f"pack: {e}")
+    print(f"created {target}" + (f" ({notes[0]})" if notes else ""))
     print(f"no remote is configured: this pack stays on this machine.\nuse it with:\n  pack: {target}")
 
 

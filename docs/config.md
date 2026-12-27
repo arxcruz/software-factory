@@ -136,6 +136,29 @@ and nothing is spent. It never falls back to the job's profile. A stronger model
 writer* choice and a *Profile of the spec reviewer* choice that are always shown, also while the reviewer is off. Saving an empty profiles section
 (`profiles: {}` from the page) still switches the section off.
 
+## `pack`
+
+The pack of agents and lessons (see [agents.md](agents.md#your-own-pack)). Lessons can only be approved when
+the project has a **local** pack. It has three shapes:
+
+```yaml
+pack: ~/packs/mine                                     # a folder: a local pack (git optional)
+pack: {path: ~/packs/mine, commit: ask}                # the same, with the commit mode
+pack: {url: git@host:me/pack.git, ref: v1, commit: ask} # a remote pack at a pinned ref
+```
+
+A relative folder, and `~`, are read from the project's folder (the one holding `config.yaml`), not from the
+shell's current directory. Two projects may point at the same folder and then share the pack.
+
+The settings page (**Lessons → Pack**) and `factory edit project <name> --set pack=<dir>` set or clear only the
+string form. The text is stored as you typed it, and an empty value removes the key. A folder must hold a usable
+`pack.yaml`, or be missing or empty. The page offers to make a pack there (the same as `factory init pack`), and
+asks first; the command never makes one, so run `factory init pack <dir>` first. A folder with other files and no
+`pack.yaml`, a file, a pack made by a newer engine, and a folder inside the factory's own checkout are refused.
+A dict-shaped `pack:` is kept as it is by every other save; the page shows it read-only, and only
+`--set pack=<dir>` replaces it. Setting up or syncing a remote pack is done in the file and with `factory pull pack`.
+A change takes effect on the next request: the board does not need a restart.
+
 ## `agent`
 
 Running in a sandbox (see [sandbox.md](sandbox.md#the-launcher)). Not in the hub's settings: write it in the file.
