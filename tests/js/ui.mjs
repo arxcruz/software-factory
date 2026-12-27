@@ -707,7 +707,7 @@ await t("settings: the Repositories tab shows the checks help and warns that sav
 });
 await t("settings: the tabs show only the fields that apply, and switching the tracker changes them", async root => {
   await mountSettings(root);
-  assert.deepEqual(texts(root, "#s-tabs button"), ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox", "Trust"]);
+  assert.deepEqual(texts(root, "#s-tabs button"), ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox", "Trust", "Lessons"]);
   const visible = () => texts(root, ".panel:not([hidden]) label").filter(Boolean);
   const panels = root.querySelectorAll(".panel"); assert.equal(panels[0].attrs.hidden, undefined); assert.equal(panels[1].attrs.hidden, "");
   assert.ok(visible().includes("Repository with the issues") === false || true);
@@ -1481,7 +1481,7 @@ await t("lessons: the pack, the curator, the inbox with guards read-only, active
 });
 await t("lessons: a read-only or missing pack says so; approving needs a writable pack", async root => {
   const d = LES(); d.pack = {configured: false}; lessonsView.set({d}); render(html`<${Lessons} />`, root); await settle();
-  assert.match(root.textContent, /no pack/); assert.match(root.textContent, /bin\/pack\.sh init <dir>/);
+  assert.match(root.textContent, /no pack/); assert.match(root.textContent, /factory init pack <dir>/);
   d.pack = {configured: true, usable: false}; lessonsView.set({d: {...d}}); await settle(); assert.match(root.textContent, /pack not usable/);
   d.pack = {configured: true, usable: true, writable: false, uncommitted: false}; lessonsView.set({d: {...d}}); await settle();
   assert.match(root.textContent, /read-only pack/); assert.ok(button(root, "Approve").disabled); assert.equal(button(root, "commit pack changes"), undefined);

@@ -89,6 +89,21 @@ export function sandboxNote(values, agent, tools) {
   return {bad: true, text: "No sandbox: the checks run on this machine as you. An agent may have written the code they run."};
 }
 
+// the project's pack as the server reports it: {path, editable: true} (a folder, or "" for none) or
+// {raw, editable: false} (a remote or otherwise written by hand: kept as it is)
+export const packOf = data => (data && data.pack) || {path: "", editable: true};
+export const PACK_HELP = "The folder of a local pack: approved lessons are stored there, and a pack may also hold agents. Empty means no pack. "
+  + "A relative folder starts at the project's folder, ~ is your home. Two projects may share one pack.";
+export const PACK_KEPT = "set in config.yaml; kept as it is";
+// what a dict-shaped pack says in the read-only field
+export function packSummary(data) {
+  const raw = packOf(data).raw;
+  if (raw && typeof raw === "object") return Object.entries(raw).map(([k, v]) => k + ": " + v).join(", ");
+  return raw === undefined ? "" : String(raw);
+}
+// the question asked when the folder has no pack yet: [text, buttons] for confirmModal
+export const packQuestion = path => [`There is no pack at ${path}. Create one there?`, {yes: "Create it", no: "Go back"}];
+
 // every field's starting value, keyed "section.name"
 export function initialValues(data) {
   const todo = data.tracker.todo || {}, backlog = data.tracker.backlog || {}, prefixes = data.prefixes || DEFAULT_PREFIXES, profiles = data.profiles || {};
@@ -104,6 +119,7 @@ export function initialValues(data) {
     "profiles.default": profiles.default || "", "profiles.allowed": (profiles.allowed || []).slice(),
     "profiles.spec": profiles.spec || "", "profiles.spec_review": profiles.spec_review || "", "profiles.review": profiles.review || "",
     "trust.users": ((data.trust || {}).users || []).join(", "), "trust.by_permission": (data.trust || {}).by_permission !== false,
+    "pack.path": packOf(data).path || "",
     repos: repoRows(data.repos)};
   const agent = data.agent || {}, sandbox = sandboxOf(agent.checks_launcher);
   values["sandbox.kind"] = sandbox.kind; values["sandbox.flags"] = sandbox.flags; values["sandbox.command"] = sandbox.command;
@@ -190,6 +206,9 @@ export function changesFor(data, values) {
   const trust = data.trust || {}, users = words(get("trust.users")), byPermission = !!get("trust.by_permission");
   if (JSON.stringify(users) !== JSON.stringify(trust.users || []) || byPermission !== (trust.by_permission !== false))
     changes.trust = {users, by_permission: byPermission};
+  // the pack folder: sent only when its text changed, never over a pack written by hand (a remote one); "" removes it
+  const pack = packOf(data);
+  if (pack.editable !== false && (get("pack.path") || "").trim() !== (pack.path || "").trim()) changes.pack = (get("pack.path") || "").trim();
   // the repositories are sent as a whole list, and only when the owner changed something in it
   if (JSON.stringify(repoAnswers(get("repos"))) !== JSON.stringify(repoAnswers(repoRows(data.repos)))) changes.repos = repoAnswers(get("repos"));
   return changes;

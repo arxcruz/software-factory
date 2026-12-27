@@ -1,7 +1,7 @@
 // The settings logic of the hub page (src/factory/core/hub_page/settings.mjs), with no DOM: which fields apply,
 // and what a save sends. usage: node --import ./register.mjs settings.mjs
 import assert from "node:assert/strict";
-import {POLICY_CHOICES, POLICY_HELP, allowedChoices, applies, checksLauncherFor, reviewerChoices, sandboxNote, sandboxOf, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile} from "/hub/settings.mjs";
+import {POLICY_CHOICES, POLICY_HELP, allowedChoices, applies, checksLauncherFor, reviewerChoices, sandboxNote, sandboxOf, blankRepoRow, changesFor, initialValues, modelChanges, prefixQuestions, repoAnswers, unmadeProfile, packQuestion, packSummary} from "/hub/settings.mjs";
 
 let failed = 0;
 const t = (name, fn) => { try { fn(); console.log("ok   " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n" + (e.stack || e)); } };
@@ -219,6 +219,25 @@ t("the AI review's profile: loaded, sent when set or cleared, left out when neve
   assert.deepEqual(reviewerChoices(v, "profiles.review").options, ["", "work", "strong"]);
   const gone = reviewerChoices({...v, "profiles.allowed": "work", "profiles.review": "old"}, "profiles.review");
   assert.equal(gone.labels.old, "old (not allowed)");
+});
+t("the pack folder: sent only when its text changed, \"\" clears it, never sent over a remote pack", () => {
+  const none = base(), v = initialValues(none);
+  assert.equal(v["pack.path"], ""); assert.equal(changesFor(none, v).pack, undefined, "untouched: not sent");
+  assert.equal(changesFor(none, {...v, "pack.path": " ~/packs/mine "}).pack, "~/packs/mine");
+  const had = {...base(), pack: {path: "../packs/x", editable: true}}, hv = initialValues(had);
+  assert.equal(hv["pack.path"], "../packs/x"); assert.equal(changesFor(had, hv).pack, undefined);
+  assert.equal(changesFor(had, {...hv, "pack.path": ""}).pack, "", "cleared: \"\" removes it");
+  for (const raw of [{url: "git@h:o/p.git", ref: "v1", commit: "ask"}, {path: "/p", commit: "never"}]) {
+    const remote = {...base(), pack: {raw, editable: false}}, rv = initialValues(remote);
+    assert.equal(changesFor(remote, rv).pack, undefined);
+    assert.equal(changesFor(remote, {...rv, "pack.path": "/other"}).pack, undefined, "a hand-written pack is never replaced from the page");
+  }
+  assert.ok(packSummary({pack: {raw: {url: "u", ref: "v1"}, editable: false}}).includes("ref: v1"));
+});
+t("the question for a folder with no pack names the folder and offers Create it / Go back", () => {
+  const [text, buttons] = packQuestion("/tmp/p");
+  assert.ok(text.includes("There is no pack at /tmp/p"));
+  assert.deepEqual(buttons, {yes: "Create it", no: "Go back"});
 });
 console.log(failed ? failed + " failed" : "all passed");
 process.exit(failed ? 1 : 0);

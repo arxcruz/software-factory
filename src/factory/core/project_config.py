@@ -408,7 +408,68 @@ def write(path, data, say=print):
 # are. Only the text of the sections being changed is replaced, then the result is read back and
 # checked before anything is written.
 
-EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci", "prefixes", "repos", "agent", "trust")
+EDITABLE = ("scheduler", "policy", "profiles", "tracker", "ci", "prefixes", "repos", "agent", "trust", "pack")
+
+
+class PackNeeded(FactoryError):
+    """The pack folder is missing or empty: nothing is written until the caller says to make a pack there."""
+
+    def __init__(self, path):
+        self.path = str(path)
+        super().__init__(f"there is no pack at {path}")
+
+
+def _pack_folder(text, config_dir):
+    """Where a typed pack folder is: `~` is the home folder, a relative path starts at the project's folder
+    (the way pack.root_of reads it)."""
+    p = Path(text).expanduser()
+    return p if p.is_absolute() else config_dir / p
+
+
+def _check_pack(problems, text, config_dir):
+    """The pack folder as the owner typed it, checked. Returns (folder, state): state is "pack" (use it
+    as it is), "empty" (a pack can be made there) or None (a problem was added)."""
+    from factory import pack
+    folder = _pack_folder(text, config_dir)
+    try:
+        state = pack.check_local(folder)
+    except FactoryError as e:
+        problems.append(f"pack: {e}")
+        return folder, None
+    if state == "empty":
+        resolved = folder.resolve()
+        if resolved == pack.ENGINE or pack.ENGINE in resolved.parents:
+            problems.append(f"pack: {resolved} is inside the factory's own checkout; choose another folder")
+            return folder, None
+    return folder, state
+
+
+def _unmake_pack(folder, existed, top=None):
+    """Take away what pack.create made in a folder that was missing or empty. `top` is the topmost
+    folder that was missing before: the folders from `folder` up to it go too, when they are empty."""
+    def drop(p):
+        try:
+            if p.is_dir() and not p.is_symlink():
+                shutil.rmtree(p, ignore_errors=True)
+            elif p.exists() or p.is_symlink():
+                p.unlink()
+        except OSError:
+            pass
+    # only what pack.create makes: any other file is somebody else's and stays
+    for name in ("agents", "lessons", "pack.yaml", ".git"):
+        drop(folder / name)
+    if existed or top is None:
+        return
+    here = folder
+    while True:
+        try:
+            here.rmdir()
+        except OSError:                     # missing already, or something else is in it: leave it
+            if here.exists():
+                break
+        if here == top or here.parent == here:
+            break
+        here = here.parent
 
 
 def _load(path):
@@ -433,7 +494,10 @@ def current(path):
     trust = data.get("trust") if isinstance(data.get("trust"), dict) else {}
     users = trust.get("users") or []
     users = [users] if isinstance(users, str) else users
-    return {"scheduler": scheduler, "policy": policy, "profiles": data.get("profiles") or {},
+    pack = data.get("pack")
+    pack = ({"path": pack, "editable": True} if isinstance(pack, str)
+            else {"path": "", "editable": True} if pack is None else {"raw": pack, "editable": False})
+    return {"pack": pack, "scheduler": scheduler, "policy": policy, "profiles": data.get("profiles") or {},
             "trust": {"users": [str(u) for u in users] if isinstance(users, list) else [],
                       "by_permission": trust.get("by_permission", True) is not False},
             "prefixes": {"label": prefixes["label"], "branch": prefixes["branch"]},
@@ -464,13 +528,21 @@ def _splice(text, key, value):
         if lines[end].strip() and not lines[end].lstrip().startswith("#") or lines[end].startswith("-"):
             last = end
         end += 1
-    return "\n".join(lines[:start] + new + lines[last + 1:]) + "\n"
+    head, tail = lines[:start], lines[last + 1:]
+    if value is None and not any(l.strip() for l in tail):      # the last section goes: so does the blank line before it
+        while head and not head[-1].strip():
+            head.pop()
+        tail = []
+    return "\n".join(head + new + tail) + "\n"
 
 
-def edit(path, changes, say=print):
+def edit(path, changes, say=print, create_pack=False):
     """Apply `changes` ({section: {key: value}}, sections from EDITABLE) to the config.yaml at
     `path`. Values are checked by the same code as a new project's answers and every problem is
-    reported at once. Raises InvalidAnswers; writes a backup first."""
+    reported at once. Raises InvalidAnswers; writes a backup first.
+    `pack` is a string (the folder of a local pack, "" or None removes the setting). A missing or empty
+    folder raises PackNeeded unless `create_pack`: then a pack is made there, once everything else has been
+    checked and just before the file is written."""
     path = Path(path)
     before = _load(path)
     problems = []
@@ -481,15 +553,27 @@ def edit(path, changes, say=print):
         if key == "repos":
             if not isinstance(change, list) or not all(isinstance(r, dict) for r in change):
                 problems.append("repos: expected a list of repositories")
+        elif key == "pack":
+            if change is not None and not isinstance(change, str):
+                problems.append("pack: expected the folder of a pack as text (empty for none)")
         elif not isinstance(change, dict):
             problems.append(f"{key}: expected an object")
     if problems:
         raise InvalidAnswers(problems)
     merged = current(path)
     wanted = {}
+    to_make = None                          # a pack folder to make once everything else is valid
     for key, change in changes.items():
         if key == "repos":                  # the list is set as a whole: what is not in it is removed
             wanted[key] = [_repo_entry(r) for r in _repos(problems, {"repos": change})]
+            continue
+        if key == "pack":                   # kept as typed; "" removes it
+            text = (change or "").strip()
+            wanted[key] = text or None
+            if text:
+                folder, state = _check_pack(problems, text, path.parent)
+                if state == "empty":
+                    to_make = folder
             continue
         answers = dict(merged[key])
         answers.update(change)
@@ -505,6 +589,8 @@ def edit(path, changes, say=print):
         wanted[key] = builders[key](problems, {key: answers})
     if problems:
         raise InvalidAnswers(problems)
+    if to_make is not None and not create_pack:
+        raise PackNeeded(to_make.resolve())
     import yaml
     text = path.read_text()
     for key, value in wanted.items():
@@ -519,13 +605,37 @@ def edit(path, changes, say=print):
             expected[key] = value
     if after != expected:
         raise FactoryError(f"{path}: the edit would change something else; nothing was written")
-    if text == path.read_text():
-        say("nothing to change")
-        return False
-    backup = path.with_name(f"{path.name}.bak-{int(time.time())}")
-    shutil.copy2(path, backup)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(text)
-    tmp.replace(path)
+    made = None
+    if to_make is not None:                 # create_pack is set: make the pack, and take it away if anything fails
+        from factory import pack
+        made = to_make.resolve()            # where pack.create makes it
+        existed = made.exists()
+        top = None                          # the topmost folder that is missing now: the ones this call makes
+        if not existed:
+            top = made
+            while not top.parent.exists() and top.parent != top:
+                top = top.parent
+        notes = []
+        try:
+            pack.create(made, notes)
+        except pack.PackError as e:         # the folder stopped being empty: it is not ours, touch nothing
+            raise InvalidAnswers([f"pack: {e}"])
+        except BaseException:
+            _unmake_pack(made, existed, top)
+            raise
+        say(f"created the pack {made}" + (f" ({notes[0]})" if notes else ""))
+    try:
+        if text == path.read_text():
+            say("nothing to change")
+            return False
+        backup = path.with_name(f"{path.name}.bak-{int(time.time())}")
+        shutil.copy2(path, backup)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(text)
+        tmp.replace(path)
+    except Exception:
+        if made is not None:
+            _unmake_pack(made, existed, top)
+        raise
     say(f"backup: {backup}\nwrote {path}")
     return True

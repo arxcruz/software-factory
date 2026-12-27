@@ -62,7 +62,7 @@ export function refusalText(status, body) {
 export async function api(path, body) {
   const r = await (body === undefined ? fetch(path, {}) : postJSON(path, body));
   const data = await r.json().catch(() => ({error: "bad answer"}));
-  if (!r.ok) throw Object.assign(new Error(refusalText(r.status, data) || data.error || r.statusText), {problems: data.problems});
+  if (!r.ok) throw Object.assign(new Error(refusalText(r.status, data) || data.error || r.statusText), {problems: data.problems, ask: data.ask, path: data.path});
   return data;
 }
 

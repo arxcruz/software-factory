@@ -1704,7 +1704,7 @@ def run_pack_agent(cfg, job, name, hook, event, requested):
     defs, _ = agentdefs.load(cfg)
     d = defs.get(name)
     if not d or d["source"] != "pack":
-        raise RunnerError(f"'{name}' is not an agent of the pack (see bin/pack.sh agents)")
+        raise RunnerError(f"'{name}' is not an agent of the pack (see `factory list agents`)")
     if d["permissions"] != "read_only":
         raise RunnerError(f"{name} asks for {d['permissions']}: only read-only agents run for now")
     if d["output"] == "diff":

@@ -186,8 +186,9 @@ def approve(lesson_id, rule=None, cfg=None):
             raise ValueError(f"a lesson is 1 to {RULE_MAX} characters")
         s = pack.settings(cfg)
         if not s:
-            raise ValueError("no pack is configured: create one with bin/pack.sh init <dir> and set `pack:` "
-                             "in config.yaml; lessons are stored there")
+            raise ValueError("no pack is configured: create one with `factory init pack <dir>`, then set it in the "
+                             "project's settings in the hub (Pack) or with `factory edit project <name> --set pack=<dir>`; "
+                             "lessons are stored there")
         if not s.get("path"):
             raise ValueError("this pack is a pinned remote checkout: lessons are written to a local pack")
         found = pack.active(cfg)

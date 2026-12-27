@@ -76,15 +76,16 @@ verb("edit", "Change a setting of something that exists.")
 
 def _edit_args(parser):
     parser.add_argument("name", help="a registered project")
-    parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE", dest="sets",
+    parser.add_argument("--set", action="append", default=[], metavar="SECTION.KEY=VALUE or pack=DIR", dest="sets",
                         help="repeatable, e.g. scheduler.enabled=yes policy.push=never ci.type=none; "
-                             "sections: " + ", ".join(project_config.EDITABLE))
+                             "pack=DIR sets the folder of a local pack (made with `factory init pack`; empty "
+                             "removes it); sections: " + ", ".join(project_config.EDITABLE))
     parser.add_argument("--relabel", choices=("yes", "no"),
                         help="when prefixes.label changes: rename the labels already on the project's tasks (yes) "
                              "or leave them (no). Asked on a terminal; without a terminal the answer is no")
 
 
-@add_object("edit", "project", "A project's scheduler, policy, profiles, tracker, CI or prefixes; the rest of its config.yaml is kept.",
+@add_object("edit", "project", "A project's scheduler, policy, profiles, tracker, CI, prefixes or pack folder; the rest of its config.yaml is kept.",
             _edit_args)
 def edit_project(args):
     import yaml
@@ -96,6 +97,9 @@ def edit_project(args):
     changes = {}
     for item in args.sets:
         key, eq, value = item.partition("=")
+        if key == "pack" and eq:             # a folder, taken as typed (not parsed: pack=123 is a folder)
+            changes["pack"] = value.strip() or None
+            continue
         section, dot, field = key.partition(".")
         if not (eq and dot and field):
             raise UsageError(f"--set {item!r}: use SECTION.KEY=VALUE")
@@ -111,7 +115,11 @@ def edit_project(args):
                                     ).strip().lower() in ("y", "yes") else "no"
         elif answer is None:
             print("not renaming them (no terminal to ask; pass --relabel yes to rename)")
-    relabel.edit(folder / "config.yaml", changes, answer == "yes", lambda s: print(s), folder / "jobs")
+    try:
+        relabel.edit(folder / "config.yaml", changes, answer == "yes", lambda s: print(s), folder / "jobs")
+    except project_config.PackNeeded as e:      # this command never makes a pack
+        raise FactoryError(f"there is no pack at {e.path}: make one with `factory init pack {e.path}`, "
+                           "then run this command again")
 
 
 verb("remove", "Take something out of the factory's registry.")

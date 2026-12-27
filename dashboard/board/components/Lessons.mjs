@@ -33,7 +33,7 @@ export function runLine(d, live) {
 }
 
 function Pack({p}) {
-  if (!p.configured) return html`<span class="pill warn">no pack</span> Lessons are stored in a pack. Create a private one with <code>${"bin/pack.sh init <dir>"}</code> and set <code>${"pack: <dir>"}</code> in config.yaml; until then you can still reject a proposal or file it as an issue.`;
+  if (!p.configured) return html`<span class="pill warn">no pack</span> Lessons are stored in a pack. Create a private one with <code>${"factory init pack <dir>"}</code>, then set it in this project's settings in the hub (the Pack field, under Lessons) or with <code>${"factory edit project <name> --set pack=<dir>"}</code>; until then you can still reject a proposal or file it as an issue.`;
   if (!p.usable) return html`<span class="pill crit">pack not usable</span> see the dashboard log`;
   if (!p.writable) return html`<span class="pill warn">read-only pack</span> a pinned remote pack cannot take lessons; use a local pack`;
   return html`pack <code>${p.root}</code> · commit: ${p.commit}`;

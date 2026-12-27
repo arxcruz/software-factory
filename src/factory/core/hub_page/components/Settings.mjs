@@ -1,9 +1,9 @@
 import {html, useEffect, useRef, useState, api, problemText} from "/ui/lib.mjs";
 import {confirmModal} from "/ui/components/Confirm.mjs";
 import {Check, Choice, Field, Pills, Text} from "/ui/components/Field.mjs";
-import {CHECKS_HELP, CHECKS_SAVE_HELP, POLICY_CHOICES, POLICY_HELP, SANDBOXES, sandboxNote, reviewerChoices, allowedChoices, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions} from "/hub/settings.mjs";
+import {CHECKS_HELP, CHECKS_SAVE_HELP, POLICY_CHOICES, POLICY_HELP, SANDBOXES, sandboxNote, reviewerChoices, allowedChoices, applies, modelChanges, unmadeProfile, blankRepoRow, changesFor, initialValues, prefixQuestions, packOf, packSummary, packQuestion, PACK_HELP, PACK_KEPT} from "/hub/settings.mjs";
 
-const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox", "Trust"];
+const TABS = ["Tasks", "CI", "Unattended work", "Approvals", "Agent accounts", "Repositories", "Sandbox", "Trust", "Lessons"];
 
 // text size and window size, remembered in the browser, like the board's windows
 const KEY = "factory.settings";
@@ -64,10 +64,19 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
         if (!await confirmModal(...ask.change)) return;
         changes.relabel = await confirmModal(...ask.rename);
       }
-      const answer = await api("/api/projects/" + encodeURIComponent(name) + "/settings", changes);
+      const url = "/api/projects/" + encodeURIComponent(name) + "/settings";
+      let answer;
+      try { answer = await api(url, changes); }
+      catch (e) {
+        if (e.ask !== "create_pack") throw e;      // nothing was written: ask, then send the same changes again
+        if (!await confirmModal(...packQuestion(e.path))) return;
+        answer = await api(url, {...changes, create_pack: true});
+      }
       const done = answer.relabeled;
       if (done && done.errors && done.errors.length) throw Object.assign(new Error("Some labels could not be renamed:"), {problems: done.errors});
-      onSaved(done ? `Renamed ${done.labels} label(s) on ${done.tasks} task(s).` : "");
+      const madePack = (answer.notes || []).filter(n => String(n).startsWith("created the pack"));
+      const parts = [done ? `Renamed ${done.labels} label(s) on ${done.tasks} task(s).` : "", ...madePack];
+      onSaved(parts.filter(Boolean).join("\n"));
     } catch (e) { setErr(problemText(e)); }
   };
   const makeProfile = async () => {
@@ -167,12 +176,16 @@ export function Settings({name, agents, setAgents, onClose, onSaved}) {
       <div class=${note.bad ? "err" : "note"} id="s-sandbox-note">${note.text}</div>
       <${Field} label="Refuse to run the checks without a sandbox"><${Check} id="s-sandbox-required" checked=${values["sandbox.required"]} onChange=${set("sandbox.required")} /><//>`,
     html`<${Field} label="Trusted logins" help="comma separated: people whose comments and issues reach the agents besides the owner">${text("trust.users", {id: "s-trust-users", placeholder: "none"})}<//>
-      <${Field} label="Trust anyone who can write to the repository"><${Check} id="s-trust-permission" checked=${values["trust.by_permission"]} onChange=${set("trust.by_permission")} /><//>`];
+      <${Field} label="Trust anyone who can write to the repository"><${Check} id="s-trust-permission" checked=${values["trust.by_permission"]} onChange=${set("trust.by_permission")} /><//>`,
+    packOf(data).editable === false
+      ? html`<${Field} label="Pack" help=${PACK_KEPT}><${Text} id="s-pack" disabled=${true} value=${packSummary(data)} onChange=${() => {}} /><//>`
+      : html`<${Field} label="Pack" help=${PACK_HELP}>${text("pack.path", {id: "s-pack", placeholder: "none: lessons cannot be approved"})}<//>`];
   const helps = {2: "Off: nothing starts unless you start it from the board. On: the factory looks for waiting tasks on its own and works on them, within the approvals below.",
     3: "What the factory may do without asking. ask = it waits for you on the board; auto = it just does it; never = it does not. Merging is always never.",
     5: "The code the project works on. A new repository is cloned when you save (a wrong address stops the save). Changing own repository / fork or the upstream updates the existing clone's remotes. Removing one keeps its clone and worktrees on disk. The name of an existing repository cannot be changed: remove it and add it again.",
     6: "Each repository's checks run code an agent may have written. A sandbox keeps that code to the job's worktree, away from your logins, keys and other files. Arapuca works on macOS and Linux and is installed by you; sandbox-exec is macOS's own. Chosen per project.",
     7: "Text from anyone else (comments, issues, merge requests) is held back from the agents until you let it through on the board. The owner is always trusted. Reviewers on a merge request from a fork cannot be looked up by permission: list them here.",
+    8: "Lessons the curator proposes are approved on the board and stored in a local pack. Make one with `factory init pack <folder>`, or let saving make it in a missing or empty folder.",
     4: "An agent profile says which agent works on the project's tasks (claude, opencode, codex or agy) and with which model. One is needed before any task can start. Profiles belong to this machine: every project can use them."};
   // a drag that starts inside the window (the resize corner, a text selection) and ends outside it is not a backdrop click
   const style = {"--mz": size.zoom};

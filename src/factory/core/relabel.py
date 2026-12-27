@@ -65,7 +65,7 @@ def rename(cfg, ticket_list, old, new, say):
     return done
 
 
-def edit(path, changes, relabel, say, jobs_dir=None):
+def edit(path, changes, relabel, say, jobs_dir=None, create_pack=False):
     """project_config.edit, and when the label prefix changes and `relabel` is true, the rename too.
     Returns {"changed": bool, "from": old, "to": new, "relabeled": {...} or None}."""
     path = Path(path)
@@ -77,7 +77,7 @@ def edit(path, changes, relabel, say, jobs_dir=None):
     if (cfg_before.get("policy") or {}).get("tracker_label") == "never":
         asked = False                       # the owner said the factory never writes labels
     todo = tickets(cfg_before, jobs_dir or path.parent / "jobs") if asked else []
-    changed = project_config.edit(path, changes, say)
+    changed = project_config.edit(path, changes, say, create_pack=create_pack)
     result = {"changed": changed, "from": old, "to": label_prefix(path), "relabeled": None}
     if moving and relabel and not asked:
         say("labels left as they are: policy.tracker_label is never")
