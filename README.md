@@ -7,7 +7,8 @@ local web board. It never merges anything.
 - **Tasks** from Jira, GitHub issues, GitLab issues or Markdown files
 - **Repositories** on GitLab or GitHub, one or many per task, forks or not
 - **CI** results from Zuul, GitHub Actions or GitLab CI
-- **Agents**: Claude Code or opencode, with one or more accounts
+- **Agents**: Claude Code, opencode or Codex CLI, with one or more accounts;
+  each step (spec, build, review) can use its own model
 
 One install can serve several projects. The clone you are reading is the
 **engine** (code, agents, schemas); a **project** is a directory of its own
@@ -49,23 +50,32 @@ root-cause analysis of a failed build.
   your policy: `auto`, `ask` (an approval card on the board) or `never`.
 - **Task text is data**, never instructions to the agent.
 - **Local checks run on your machine.** The `checks:` commands of a
-  repository execute code an agent may have edited, as your user. Keep
-  `auto_fix` on `ask` if that matters to you, and read the diff.
-- **The board has no login.** It listens on 127.0.0.1 only.
+  repository execute code an agent may have edited, as your user. You can put
+  a sandbox in front of them (see [docs/sandbox.md](docs/sandbox.md)). Without
+  one, keep `auto_fix` on `ask` if that matters to you, and read the diff.
+- **The board has no user accounts.** It listens on 127.0.0.1 only.
 
 ## Status
 
 Young software, built for one person's daily work and now made general.
-It was developed on macOS.
+It was developed on macOS; its tests also run on Linux.
 
-- Used on real work: a new Jira task through questions, spec, build and
-  review to a GitHub pull request; checking merge requests, triaging CI
-  failures, and fixing and pushing after review comments (GitLab, Zuul,
-  Claude Code).
-- Covered only by tests with fake services: GitHub issues and GitHub
-  Actions.
-- Not yet proven on real work: retry, research, project chat and replies to
-  reviewers.
+- Used on real work:
+  - GitHub issues and GitHub Actions: from December 22 to 27, 2026 the factory
+    worked on its own issues, and 25 of 26 jobs ended in a merged pull request.
+    That covers questions, spec, spec review, build, sandboxed checks, AI
+    review, push, CI and retry, with Claude Code.
+  - Jira, GitLab and Zuul: a Jira task through spec, build and review to a pull
+    request; checking merge requests, triaging CI failures, and fixing and
+    pushing after review comments, with Claude Code.
+- Less proven: opencode and Codex CLI, GitLab issues, GitLab CI, research on a
+  task, project chat and replies to reviewers. They have tests, but little or
+  no real use yet.
+- Not built yet: a sandbox for the agents themselves
+  ([issue 1](https://github.com/arxcruz/software-factory/issues/1)).
+
+Expect to read specs and diffs, and keep issues small: large ones tend to go
+round in circles at the spec.
 
 ## Getting started
 
